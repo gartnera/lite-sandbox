@@ -54,6 +54,12 @@ func commandTable() map[string]commandSpec {
 		},
 		"source": source,
 		".":      source,
+		// eval runs its arguments as shell code in the calling shell: the
+		// static pass validates a literal script before anything runs, and
+		// the CallHandler validates the expanded text again (evalsArgs).
+		// The arguments are code, not paths; a wrapper would exec a host
+		// program named eval, none of which exists (notWrappable).
+		"eval": {evalsArgs: true, nonPathArgs: allArgsNonPaths, notWrappable: true},
 		// At the top level `time` is a shell keyword (a TimeClause whose
 		// inner command is walked and validated); as a real /usr/bin/time
 		// exec it is a command wrapper of its own (and -o can write files),

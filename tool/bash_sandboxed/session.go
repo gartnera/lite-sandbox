@@ -128,6 +128,13 @@ func (ss *Session) Run(ctx context.Context, command string) (status int, exited 
 		readAllowedPaths:  ss.readPaths,
 		writeAllowedPaths: ss.writePaths,
 	})
+	// An eval may call the functions earlier lines defined, as well as this
+	// line's.
+	funcs := collectDeclaredFunctions(f, ss.dir)
+	for name := range ss.runner.Funcs {
+		funcs[name] = true
+	}
+	ctx = withDeclaredFuncs(ctx, funcs)
 
 	// Statements run one at a time rather than as a *syntax.File, which the
 	// interpreter treats as a whole script ending (running the EXIT trap).

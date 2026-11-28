@@ -380,13 +380,13 @@ func TestDynamicCommandName_RuntimeEnforcement(t *testing.T) {
 	})
 
 	t.Run("disallowed builtin blocked", func(t *testing.T) {
-		// eval is a builtin and is not whitelisted; the ExecHandler never sees
+		// exec is a builtin and is not whitelisted; the ExecHandler never sees
 		// builtins, so the CallHandler must be the layer that rejects it.
-		_, err := executeInDirWithSandbox(t, newTestSandbox(), dir, `CMD=eval; $CMD 'echo hi'`)
+		_, err := executeInDirWithSandbox(t, newTestSandbox(), dir, `CMD=exec; $CMD echo hi`)
 		if err == nil {
-			t.Fatal("expected dynamically-named eval to be blocked at runtime")
+			t.Fatal("expected dynamically-named exec to be blocked at runtime")
 		}
-		if !strings.Contains(err.Error(), `"eval" is not allowed`) {
+		if !strings.Contains(err.Error(), `"exec" is not allowed`) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})

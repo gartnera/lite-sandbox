@@ -155,8 +155,8 @@ func TestCommandNames(t *testing.T) {
 			t.Errorf("CommandNames() lacks %q", want)
 		}
 	}
-	if slices.Contains(names, "eval") {
-		t.Error("CommandNames() offers eval, which is not allowed")
+	if slices.Contains(names, "exec") {
+		t.Error("CommandNames() offers exec, which is not allowed")
 	}
 	if !slices.IsSorted(names) {
 		t.Error("CommandNames() is not sorted")
