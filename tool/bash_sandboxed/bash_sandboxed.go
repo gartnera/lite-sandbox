@@ -1287,7 +1287,7 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 		}
 
 		// `builtin eval` and `command eval` run eval as surely as eval does.
-		if inner := staticInvokedBuiltin(ce.Args); len(inner) > 0 && lookupCommand(inner[0].Lit()).evalsArgs {
+		if inner := staticInvokedBuiltin(ce.Args); len(inner) > 0 && isEvalWord(inner[0]) {
 			script, ok := evalScript(inner)
 			if !ok {
 				return true
@@ -1430,24 +1430,52 @@ func evalScript(args []*syntax.Word) (string, bool) {
 	return script, script != ""
 }
 
-// staticInvokedBuiltin is invokedBuiltin on the words of a command line: the
-// words from the builtin that `builtin NAME` or `command [--] NAME` runs, or
-// args itself; nil when a word it needs is not literal or command takes an
-// option (-v only prints).
+// isEvalWord reports whether w, once quotes are removed, names a command
+// that runs its arguments as a script (eval, "eval", 'eval').
+func isEvalWord(w *syntax.Word) bool {
+	v, bad := literalWord(w)
+	return bad == nil && !v.glob && lookupCommand(v.val).evalsArgs
+}
+
+// staticInvokedBuiltin is invokedBuiltin on the words of a command line, as
+// bash reads them: the words from the builtin that `builtin NAME` or
+// `command [-p] [--] NAME` runs, or args itself. Each word is read by its
+// value once quotes are removed ("eval" is eval). It returns nil when a word
+// it needs is not literal, or command is given -v or -V, which only print.
+// Any other option is taken as still running NAME: bash's -p does, and an
+// option it does not know is an error there, so erring toward checking the
+// script costs nothing.
 func staticInvokedBuiltin(args []*syntax.Word) []*syntax.Word {
+	name := func(w *syntax.Word) (string, bool) {
+		v, bad := literalWord(w)
+		return v.val, bad == nil && !v.glob
+	}
 	for len(args) > 0 {
-		switch args[0].Lit() {
+		n, ok := name(args[0])
+		if !ok {
+			return nil
+		}
+		switch n {
 		case "builtin":
 			args = args[1:]
 		case "command":
 			args = args[1:]
-			if len(args) > 0 && args[0].Lit() == "--" {
+		options:
+			for len(args) > 0 {
+				opt, ok := name(args[0])
+				switch {
+				case !ok:
+					return nil
+				case opt == "--":
+					args = args[1:]
+					break options
+				case len(opt) < 2 || (opt[0] != '-' && opt[0] != '+'):
+					break options
+				case strings.ContainsAny(opt[1:], "vV"):
+					return nil
+				}
 				args = args[1:]
-			} else if len(args) > 0 && (args[0].Lit() == "" || strings.HasPrefix(args[0].Lit(), "-") || strings.HasPrefix(args[0].Lit(), "+")) {
-				return nil
 			}
-		case "":
-			return nil
 		default:
 			return args
 		}

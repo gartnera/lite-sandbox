@@ -121,10 +121,23 @@ func TestValidateCommandEval(t *testing.T) {
 		`command eval 'curl x'`,
 		`command -- eval 'curl x'`,
 		`builtin builtin eval 'curl x'`,
+		// eval named in quotes is still eval, and bash's command -p runs it.
+		`"eval" 'curl x'`,
+		`'eval' 'curl x'`,
+		`builtin "eval" 'curl x'`,
+		`command "eval" 'curl x'`,
+		`command -p eval 'curl x'`,
+		`command -p -- eval 'curl x'`,
 	}
 	for _, cmd := range refused {
 		if err := s.ValidateCommand(cmd, dir, paths, paths); err == nil || !strings.Contains(err.Error(), `"curl" is not allowed`) {
 			t.Errorf("%s: err = %v, want curl refused", cmd, err)
+		}
+	}
+	// command -v and -V only print.
+	for _, cmd := range []string{`command -v eval 'curl x'`, `command -pV eval 'curl x'`} {
+		if err := s.ValidateCommand(cmd, dir, paths, paths); err != nil {
+			t.Errorf("%s: %v", cmd, err)
 		}
 	}
 	// A word the shell expands before eval sees it (a brace or glob) is not
