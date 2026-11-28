@@ -254,7 +254,7 @@ no ticket it refuses every prompted invocation in it. So a prompted command is
 refused when the hook can't see it in the command line:
 
 - a command named through a variable or substitution (`$CMD`), or inside a
-  `bash -c` string the hook doesn't read;
+  `bash -c` string or `eval` script the hook doesn't read;
 - a command run by a script file (`./build.sh`, `bash build.sh`): the approval
   covers the command line, not the commands of a file you weren't shown;
 - a command run by a wrapper (`find -exec`, `xargs`, `env`, `timeout`,

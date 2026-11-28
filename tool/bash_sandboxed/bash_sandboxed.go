@@ -1266,6 +1266,9 @@ func (s *Sandbox) validateScriptContents(ctx context.Context, f *syntax.File, wo
 	}
 
 	var validationErr error
+	// funcs are the functions f declares, which an eval'd script runs in
+	// f's shell and so may call; collected on the first eval.
+	var funcs map[string]bool
 	syntax.Walk(f, func(node syntax.Node) bool {
 		if validationErr != nil {
 			return false
@@ -1285,8 +1288,13 @@ func (s *Sandbox) validateScriptContents(ctx context.Context, f *syntax.File, wo
 			script, inline = scriptOperand(ce.Args)
 		}
 		switch {
+		case inline && lookupCommand(cmdName).evalsArgs:
+			if funcs == nil {
+				funcs = collectDeclaredFunctions(f, workDir)
+			}
+			validationErr = s.validateScriptText(ctx, cmdName, script, workDir, readAllowedPaths, writeAllowedPaths, depth, funcs)
 		case inline:
-			validationErr = s.validateScriptText(ctx, cmdName, script, workDir, readAllowedPaths, writeAllowedPaths, depth)
+			validationErr = s.validateScriptText(ctx, cmdName+" -c", script, workDir, readAllowedPaths, writeAllowedPaths, depth, nil)
 		case script != "":
 			// A sourced script runs in the caller's shell, which the
 			// runtime never marks trusted (its assignments, PATH included,
@@ -1343,16 +1351,19 @@ func (s *Sandbox) validateScriptFile(ctx context.Context, scriptPath, workDir st
 }
 
 // validateScriptText parses and validates a script given on the command line
-// (bash -c's command string), as validateScriptFile does a file's. executeBash
-// validates it again when it runs; this pass is what the PreToolUse hook's
-// --bash-ast-hook-mode, which hands the command to the real bash, relies on.
-func (s *Sandbox) validateScriptText(ctx context.Context, cmdName, script, workDir string, readAllowedPaths, writeAllowedPaths []string, depth int) error {
+// (bash -c's command string, eval's joined arguments), as validateScriptFile
+// does a file's; label names it in errors. knownFuncs are the functions the
+// shell running it has declared (eval's caller; none for bash -c, a new
+// shell). executeBash and the CallHandler (validateEvalText) validate it again
+// when it runs; this pass is what the PreToolUse hook's --bash-ast-hook-mode,
+// which hands the command to the real bash, relies on.
+func (s *Sandbox) validateScriptText(ctx context.Context, label, script, workDir string, readAllowedPaths, writeAllowedPaths []string, depth int, knownFuncs map[string]bool) error {
 	sf, err := ParseBash(script)
 	if err != nil {
-		return fmt.Errorf("%s -c: %w", cmdName, err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
-	if err := s.validateFileCtx(ctx, sf, workDir, readAllowedPaths, writeAllowedPaths); err != nil {
-		return fmt.Errorf("%s -c: %w", cmdName, err)
+	if err := s.validateFileWithFuncsCtx(ctx, sf, workDir, readAllowedPaths, writeAllowedPaths, knownFuncs); err != nil {
+		return fmt.Errorf("%s: %w", label, err)
 	}
 	return s.validateScriptContents(ctx, sf, workDir, readAllowedPaths, writeAllowedPaths, depth+1)
 }
@@ -1362,7 +1373,11 @@ func (s *Sandbox) validateScriptText(ctx context.Context, cmdName, script, workD
 // script itself. It returns "" when the command runs none or the word is
 // only known after expansion.
 func scriptOperand(args []*syntax.Word) (script string, inline bool) {
-	find := lookupCommand(args[0].Lit()).script
+	spec := lookupCommand(args[0].Lit())
+	if spec.evalsArgs {
+		return evalScript(args)
+	}
+	find := spec.script
 	if find == nil {
 		return "", false
 	}
@@ -1372,6 +1387,21 @@ func scriptOperand(args []*syntax.Word) (script string, inline bool) {
 	}
 	script, _ = wordLiteral(args[i])
 	return script, inline
+}
+
+// evalScript is scriptOperand for eval: its arguments joined by spaces, as
+// eval joins them, when every one is literal.
+func evalScript(args []*syntax.Word) (string, bool) {
+	parts := make([]string, 0, len(args)-1)
+	for _, w := range args[1:] {
+		v, ok := wordLiteral(w)
+		if !ok {
+			return "", false
+		}
+		parts = append(parts, v)
+	}
+	script := strings.Join(parts, " ")
+	return script, script != ""
 }
 
 // getBareExtraCommands returns a snapshot of the bare (unrestricted) extra commands.
@@ -1825,7 +1855,7 @@ func (s *Sandbox) runInterpToWriter(ctx context.Context, f *syntax.File, workDir
 		return fmt.Errorf("failed to create interpreter: %w", err)
 	}
 
-	return runner.Run(ctx, f)
+	return runner.Run(withDeclaredFuncs(ctx, collectDeclaredFunctions(f, workDir)), f)
 }
 
 // executeWithInterp executes the parsed command using interp.

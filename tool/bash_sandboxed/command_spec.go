@@ -62,6 +62,12 @@ type commandSpec struct {
 	// (bash's script operand, source's file), or with inline the script
 	// itself (bash -c's command string).
 	script func(args []*syntax.Word) (idx int, inline bool)
+	// evalsArgs: the command runs its arguments, joined by spaces, as a
+	// script in the calling shell (eval). The static pass validates the
+	// script when every argument is literal (scriptOperand), and the
+	// CallHandler validates the expanded text before the interpreter runs
+	// it (validateEvalText).
+	evalsArgs bool
 	// sourcesScript: script runs in the calling shell (source, .), so the
 	// functions it declares can be called after it (collectDeclaredFunctions).
 	sourcesScript bool

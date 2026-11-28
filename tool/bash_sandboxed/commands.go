@@ -13,7 +13,8 @@ import (
 //   - Networking: curl, wget, ping, nmap, etc. (data exfiltration / remote code fetch)
 //   - tar, unzip, ar are allowed with arg validators restricting to read-only operations
 //   - gzip, bzip2, xz compress/decompress beside their operands, which are write-checked
-//   - Shell escape: eval, exec, source (bypass command whitelist)
+//   - Shell escape: exec (bypass command whitelist); eval and source are
+//     allowed because their contents are validated like a bash -c script
 //   - xargs, env, timeout, nice, nohup, setsid, stdbuf are allowed with arg
 //     validators that recursively validate the wrapped command
 //   - Version control: gh (can execute hooks, fetch remote code)
@@ -128,6 +129,10 @@ var allowedCommands = map[string]bool{
 	// Shell sourcing (file validated via OpenHandler + arg validators)
 	"source": true,
 	".":      true,
+	// eval runs its arguments, joined by spaces, in the calling shell; the
+	// joined text is parsed and validated as a script before it runs
+	// (commandSpec.evalsArgs), and its commands pass the runtime handlers.
+	"eval": true,
 
 	// Shell builtins (non-destructive, no escape capability)
 	"test":     true,
