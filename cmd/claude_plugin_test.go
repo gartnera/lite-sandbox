@@ -56,7 +56,7 @@ func TestClaudePluginHook(t *testing.T) {
 // TestRunHookSessionDirective checks the hook's answer to SessionStart and
 // SubagentStart: the usage directives as additional context, naming the
 // plugin's tool under --claude-plugin, with the config request directive only
-// under --config-requests.
+// under --config-requests and the REPL directive always last.
 func TestRunHookSessionDirective(t *testing.T) {
 	isolateConfig(t)
 	run := func(event hook.EventName, opts hookOptions) hook.ContextDecision {
@@ -93,14 +93,15 @@ func TestRunHookSessionDirective(t *testing.T) {
 		if dec.HookSpecificOutput.HookEventName != event {
 			t.Errorf("%s: hookEventName = %q", event, dec.HookSpecificOutput.HookEventName)
 		}
-		want := strings.Join(claudeDirectivesFor(claudePluginMCPToolPrefix+"bash"), "\n\n")
+		tool := claudePluginMCPToolPrefix + "bash"
+		want := strings.Join(append(claudeDirectivesFor(tool), claudeREPLDirective(tool)), "\n\n")
 		if got := dec.HookSpecificOutput.AdditionalContext; got != want {
 			t.Errorf("%s: additionalContext = %q, want %q", event, got, want)
 		}
 	}
 
 	dec := run(hook.EventSessionStart, hookOptions{})
-	if got, want := dec.HookSpecificOutput.AdditionalContext, claudeDirectives[0]; got != want {
+	if got, want := dec.HookSpecificOutput.AdditionalContext, claudeDirectives[0]+"\n\n"+claudeREPLDirective(mcpToolPrefix+"bash"); got != want {
 		t.Errorf("without --config-requests: additionalContext = %q, want %q", got, want)
 	}
 }

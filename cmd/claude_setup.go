@@ -169,6 +169,13 @@ func claudeDirectivesFor(tool string) []string {
 	}
 }
 
+// claudeREPLDirective tells Claude Code how to reach the sandbox bash tool,
+// named tool, from Code Mode's REPL, where the `$` helper runs the denied
+// built-in Bash. Only the plugin's SessionStart/SubagentStart hook adds it.
+func claudeREPLDirective(tool string) string {
+	return "In REPL, `$` hits the denied built-in Bash: alias `tools[\"" + tool + "\"]` to a global `sh` (a tagged template, `String.raw`-style) and run every command as `` sh`...` ``."
+}
+
 // claudeDirectives are the usage directives for the MCP server `install` and
 // `launch` configure, in the order they are added. `install` appends them to
 // CLAUDE.md; `launch` passes them as --append-system-prompt.
