@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -197,4 +198,44 @@ func TestJSLimits(t *testing.T) {
 			t.Fatalf("three 0.5s commands took %v; they did not run concurrently", d)
 		}
 	})
+}
+
+// TestJSNoCommandStartsAfterRefusal: once a command is refused, queued
+// commands do not start. Only those already running alongside it (at most
+// the concurrency limit) may finish.
+func TestJSNoCommandStartsAfterRefusal(t *testing.T) {
+	s := newJSSandbox(t)
+	dir, outside := t.TempDir(), t.TempDir()
+	prog := `sh("echo x > ` + filepath.Join(outside, "pwned") + `"); for (let i = 0; i < 60; i++) sh("touch q" + i);`
+	if _, err := runJS(t, s, dir, "js -e "+shq(prog)); err == nil {
+		t.Fatal("refusal did not fail the run")
+	}
+	matches, _ := filepath.Glob(filepath.Join(dir, "q*"))
+	if len(matches) >= jsMaxConcurrentCommands {
+		t.Fatalf("%d queued commands ran after the refusal", len(matches))
+	}
+}
+
+// TestJSTimeoutNotLostToALoopCall: the engine clears a pending interrupt on
+// every call into JavaScript, so a deadline that passes just as the loop
+// delivers a timer must still stop a callback that spins.
+func TestJSTimeoutNotLostToALoopCall(t *testing.T) {
+	s := newJSSandbox(t)
+	dir := t.TempDir()
+	prog := `const d = Number(argv[0]); function tick() { if (Date.now() >= d) { for (;;) {} } setTimeout(tick, 0) } tick();`
+	for i := 0; i < 30; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		deadline, _ := ctx.Deadline()
+		done := make(chan struct{})
+		go func() {
+			s.Execute(ctx, "js -e "+shq(prog)+" "+strconv.FormatInt(deadline.UnixMilli(), 10), dir, []string{dir}, []string{dir})
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("run %d was not stopped by its deadline", i)
+		}
+		cancel()
+	}
 }

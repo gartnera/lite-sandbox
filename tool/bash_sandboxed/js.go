@@ -270,6 +270,8 @@ type jsCompletion struct {
 	id    int
 	value string
 	fatal error
+	// command marks a command's result, which frees its slot.
+	command bool
 }
 
 // jsRun is one program's VM and event loop. The VM is used only from the
@@ -288,7 +290,8 @@ type jsRun struct {
 	cmdCtx    context.Context
 	cancelCmd context.CancelFunc
 	cmds      sync.WaitGroup
-	sem       chan struct{}
+	running   int
+	queue     []jsQueued
 
 	completions chan jsCompletion
 	outstanding int
@@ -308,6 +311,11 @@ type jsRun struct {
 	hasFailed bool
 
 	stopWatch chan struct{}
+
+	// asyncFatal is a refusal met by a command goroutine, read by the loop
+	// once cmdCtx (which that goroutine cancels) is done.
+	fatalMu    sync.Mutex
+	asyncFatal error
 }
 
 func newJSRun(ctx context.Context, s *Sandbox, hc interp.HandlerContext, paths *sandboxPaths, depth int) (*jsRun, error) {
@@ -320,18 +328,30 @@ func newJSRun(ctx context.Context, s *Sandbox, hc interp.HandlerContext, paths *
 	r := &jsRun{
 		s: s, ctx: ctx, hc: hc, paths: paths, depth: depth, vm: vm,
 		cmdCtx: cmdCtx, cancelCmd: cancel,
-		sem:         make(chan struct{}, jsMaxConcurrentCommands),
 		completions: make(chan jsCompletion, jsMaxConcurrentCommands),
 		timers:      map[int]*time.Timer{},
 		stopWatch:   make(chan struct{}),
 	}
 	// The command timeout arrives as ctx's deadline. A program computing in
 	// JavaScript is interrupted; one waiting in the loop sees ctx.Done there.
+	// The engine clears a pending interrupt on every top-level call into
+	// JavaScript, so a single Interrupt could be lost to a call the loop makes
+	// just as the deadline passes: keep interrupting until the run is over.
 	go func() {
 		select {
 		case <-ctx.Done():
-			vm.Interrupt()
 		case <-r.stopWatch:
+			return
+		}
+		t := time.NewTicker(10 * time.Millisecond)
+		defer t.Stop()
+		for {
+			vm.Interrupt()
+			select {
+			case <-t.C:
+			case <-r.stopWatch:
+				return
+			}
 		}
 	}()
 	for name, fn := range map[string]quickjs.HostFunc{
@@ -484,18 +504,43 @@ func (r *jsRun) loop() {
 		case c := <-r.completions:
 			r.outstanding--
 			delete(r.timers, c.id)
+			if c.command {
+				r.running--
+				r.dispatch()
+			}
 			if c.fatal != nil {
 				r.stop(c.fatal, 0)
+				return
+			}
+			if r.ctx.Err() != nil {
 				return
 			}
 			if _, err := r.vm.Call("__lite_complete", c.id, c.value); err != nil && !r.stopped && r.ctx.Err() == nil {
 				r.settled, r.hasFailed, r.failure = true, true, "Uncaught "+err.Error()
 				return
 			}
-		case <-r.ctx.Done():
+		case <-r.cmdCtx.Done():
+			if f := r.getAsyncFatal(); f != nil {
+				r.stop(f, 0)
+			}
 			return
 		}
 	}
+}
+
+// setAsyncFatal records the first refusal a command goroutine meets.
+func (r *jsRun) setAsyncFatal(err error) {
+	r.fatalMu.Lock()
+	defer r.fatalMu.Unlock()
+	if r.asyncFatal == nil {
+		r.asyncFatal = err
+	}
+}
+
+func (r *jsRun) getAsyncFatal() error {
+	r.fatalMu.Lock()
+	defer r.fatalMu.Unlock()
+	return r.asyncFatal
 }
 
 // result turns how the run ended into the command's outcome.
@@ -590,7 +635,10 @@ func (r *jsRun) cancelTimer(args []any) (any, error) {
 	return nil, nil
 }
 
-// start begins a command and returns the id its result is delivered under.
+// start queues a command and returns the id its result is delivered under.
+// Commands start in the order the program asked for them, at most
+// jsMaxConcurrentCommands at a time; the loop starts the next queued one each
+// time a result is delivered.
 func (r *jsRun) start(args []any) (any, error) {
 	cmd, stdin, err := r.shArgs(args)
 	if err != nil {
@@ -598,24 +646,47 @@ func (r *jsRun) start(args []any) (any, error) {
 	}
 	id := r.newID()
 	r.outstanding++
-	r.cmds.Add(1)
-	go func() {
-		defer r.cmds.Done()
-		var c jsCompletion
-		select {
-		case r.sem <- struct{}{}:
-			c = r.runCommand(r.cmdCtx, cmd, stdin)
-			<-r.sem
-		case <-r.cmdCtx.Done():
-			c.fatal = r.cmdCtx.Err()
-		}
-		c.id = id
-		select {
-		case r.completions <- c:
-		case <-r.cmdCtx.Done():
-		}
-	}()
+	r.queue = append(r.queue, jsQueued{id: id, cmd: cmd, stdin: stdin})
+	r.dispatch()
 	return id, nil
+}
+
+// jsQueued is a command waiting for a free slot.
+type jsQueued struct {
+	id    int
+	cmd   string
+	stdin *string
+}
+
+// dispatch starts queued commands while slots are free. A slot stays taken
+// until the loop has delivered the command's result, which bounds the
+// finished output waiting in memory to the concurrency limit.
+func (r *jsRun) dispatch() {
+	for r.running < jsMaxConcurrentCommands && len(r.queue) > 0 && r.cmdCtx.Err() == nil {
+		q := r.queue[0]
+		r.queue = r.queue[1:]
+		r.running++
+		r.cmds.Add(1)
+		go func() {
+			defer r.cmds.Done()
+			if r.cmdCtx.Err() != nil {
+				return
+			}
+			c := r.runCommand(r.cmdCtx, q.cmd, q.stdin)
+			if c.fatal != nil {
+				// Record the refusal for the loop, which sees cmdCtx end,
+				// and cancel at once so no other command starts after it.
+				r.setAsyncFatal(c.fatal)
+				r.cancelCmd()
+				return
+			}
+			c.id, c.command = q.id, true
+			select {
+			case r.completions <- c:
+			case <-r.cmdCtx.Done():
+			}
+		}()
+	}
 }
 
 // shSync runs a command to completion and returns its result as JSON.
@@ -625,6 +696,9 @@ func (r *jsRun) shSync(args []any) (any, error) {
 		return nil, err
 	}
 	c := r.runCommand(r.cmdCtx, cmd, stdin)
+	if f := r.getAsyncFatal(); f != nil {
+		c.fatal = f
+	}
 	if c.fatal != nil {
 		r.stop(c.fatal, 0)
 		return nil, c.fatal
