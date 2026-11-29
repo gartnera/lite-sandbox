@@ -145,7 +145,28 @@ Because it configures one session rather than every project, `launch` is stricte
 
 ## Claude Code
 
-For Claude Code, `lite-sandbox install` (or `lite-sandbox install claude`):
+For Claude Code, `lite-sandbox install` (or `lite-sandbox install claude`) writes three lite-sandbox plugins into Claude Code's skills directory, `~/.claude/skills` (`$CLAUDE_CONFIG_DIR/skills` when that is set). Claude Code loads a directory there holding a `.claude-plugin/plugin.json` as a [skills-directory plugin](https://code.claude.com/docs/en/plugins/loading.md), in every session and with no marketplace, as `<name>@skills-dir`. `install` touches nothing else in Claude Code's config, and each plugin can be turned on or off with `/plugin` (or `claude plugin enable|disable <name>@skills-dir`, which set `enabledPlugins` in `settings.json`):
+
+| Plugin | What it does | On by default |
+|---|---|---|
+| `lite-sandbox` | The MCP server (`lite-sandbox serve-mcp --config-requests`, with [`alwaysLoad`](#always-load)); a `PreToolUse` hook that blocks the built-in `Bash` and `Monitor` with a redirect to the sandbox tool and pre-approves the sandbox tools, also in subagents and skills, asking you about [config requests](configuration.md#config-requests-the-agent-runs-lite-sandbox-config-with-your-approval) and [commands that ask first](configuration.md#commands-that-ask-first); the plan-mode `PermissionRequest` hook; the usage directive; and a `blocked-command` skill on handling a rejected command | unless `--bash-ast-hook-mode` |
+| `lite-sandbox-file-tools` | Confines `Read`, `Glob` and `Grep` to the sandbox's readable paths and `Write`, `Edit` and `NotebookEdit` to its writable ones (see [Built-in tool boundaries](#built-in-tool-boundaries)) | with `--with-tool-hook` |
+| `lite-sandbox-bash-ast` | AST-checks the built-in `Bash` and `Monitor` in place (see [AST-check mode](#ast-check-mode---bash-ast-hook-mode)); no MCP server | with `--bash-ast-hook-mode` |
+
+The flags only choose which plugins start enabled (the manifest's `defaultEnabled`); a choice you make in `/plugin` overrides it. Use `lite-sandbox` or `lite-sandbox-bash-ast`, not both: with both on, the `lite-sandbox` hook's deny wins and `Bash` stays blocked. `lite-sandbox-file-tools` goes with either.
+
+The plugins' hook and MCP server commands name the `lite-sandbox` binary by its absolute path, as the settings-file install does, so rerun `install` after moving it. A rerun replaces the three plugin directories; a directory of the same name that isn't a lite-sandbox plugin is left alone and reported. How the plugins differ from the settings-file install below:
+
+- **`Bash` is blocked by the hook, not a permission rule.** A plugin can't add permission rules, so `Bash` is still offered to the model, and the hook blocks each call with the redirect, as with `--with-tool-hook` (see [Bash: hook vs. permission deny](#bash-hook-vs-permission-deny)). The hooks that guard built-in tools are registered with `"onFailure": "block"`, so a hook that can't run blocks the call. Disabling the `lite-sandbox` plugin, `disableAllHooks`, or a managed `allowManagedHooksOnly` (unless your organization force-enables the plugin) turns the block off along with the rest of the plugin.
+- **The directive comes from a hook.** Plugins can't add to `CLAUDE.md`, so `SessionStart` (startup, resume, `/clear`, compaction) and `SubagentStart` hooks add the usage directive to the context.
+- **The tools have the plugin's names.** Claude Code names a plugin's MCP tools `mcp__plugin_<plugin>_<server>__<tool>`, so the sandbox's bash tool is `mcp__plugin_lite-sandbox_sandbox__bash`. Permission rules and hooks of your own that name `mcp__lite-sandbox__*` don't match it.
+- **Managed settings can turn skills-directory plugins off.** An organization that sets `strictPluginOnlyCustomization`, or a `strictKnownMarketplaces` list without a `skills-dir` entry, keeps them from loading, without an error. Use `--plugin=false` there.
+
+Restart Claude Code after running the install command.
+
+### Settings-file install (`--plugin=false`)
+
+With `--plugin=false`, `lite-sandbox install claude`:
 1. Adds the MCP server (`lite-sandbox serve-mcp --config-requests`) to `~/.claude.json` (user-scoped) with `"alwaysLoad": true` (see [`--always-load`](#always-load) below)
 2. Adds allow rules for the lite-sandbox MCP tools (`bash`, `kill_shell`, `list_shells`) **and denies the built-in `Bash` tool** in `~/.claude/settings.json`
 3. Registers a `PreToolUse` hook matching `mcp__lite-sandbox__.*` that allows those tools. Subagents and skills don't inherit `permissions.allow` from `settings.json` ([anthropics/claude-code#18950](https://github.com/anthropics/claude-code/issues/18950)), but hooks still fire there, so this keeps the sandbox tools prompt-free inside them. It grants nothing the allow rules don't: the tools validate every command themselves, and a `permissions.deny` rule still overrides a hook allow. The one bash command it doesn't allow is a [config request](configuration.md#config-requests-the-agent-runs-lite-sandbox-config-with-your-approval), a lone `lite-sandbox config ...` that the agent runs to change the sandbox's policy. For that command the hook answers `ask` (unless it only reads, such as `--help` or `lite-sandbox config show`), so you approve each change (the hook is registered as `lite-sandbox hook --config-requests`). It answers `ask` the same way for a command that runs a [command that asks first](configuration.md#commands-that-ask-first) (`commands` entry with `ask: true`).
@@ -156,10 +177,10 @@ All of these honor `CLAUDE_CONFIG_DIR` the way Claude Code does: when it is set,
 
 Denying the built-in `Bash` tool leaves Claude Code no unvalidated shell, so every command goes through AST validation and, if enabled, the OS sandbox. Claude Code applies `Bash` permission rules to its [`Monitor`](https://code.claude.com/docs/en/tools-reference#monitor-tool) tool too, which runs a command in the background and streams its output to the model, so the deny covers it as well.
 
-To extend the sandbox to Claude Code's **built-in tools**, add `--with-tool-hook`:
+To extend the sandbox to Claude Code's **built-in tools** in this install, add `--with-tool-hook`:
 
 ```bash
-lite-sandbox install --with-tool-hook
+lite-sandbox install claude --plugin=false --with-tool-hook
 ```
 
 This widens the `PreToolUse` hook matcher. Besides allowing the `mcp__lite-sandbox__*` tools, the hook then (1) blocks the built-in `Bash` and `Monitor` tools with a message redirecting the model to `mcp__lite-sandbox__bash`, and (2) denies `Read` outside the sandbox's readable paths and `Write`/`Edit`/`NotebookEdit` outside its writable paths (see [Built-in tool boundaries](#built-in-tool-boundaries)). It is off by default. When on, the hook blocks `Bash` instead of the permission `deny` rule, so the redirect message reaches the model.
@@ -167,8 +188,8 @@ This widens the `PreToolUse` hook matcher. Besides allowing the `mcp__lite-sandb
 To keep using Claude Code's own `Bash` tool with a static check in front of it, add `--bash-ast-hook-mode`:
 
 ```bash
-lite-sandbox install --bash-ast-hook-mode                  # AST-check Bash only
-lite-sandbox install --with-tool-hook --bash-ast-hook-mode # AST-check Bash + confine Read/Write/Edit
+lite-sandbox install claude --plugin=false --bash-ast-hook-mode                  # AST-check Bash only
+lite-sandbox install claude --plugin=false --with-tool-hook --bash-ast-hook-mode # AST-check Bash + confine Read/Write/Edit
 ```
 
 In this mode the hook parses each `Bash` and `Monitor` command and checks it against the same whitelist and path boundaries as the bash tool. It allows the command without a permission prompt if it passes and denies it with the validation error if it doesn't; a passing command that runs a [command that asks first](configuration.md#commands-that-ask-first) gets Claude Code's permission prompt instead (Codex, which runs a tool call it is answered `ask` for instead of asking, gets a denial: the hook recognizes its events by the `turn_id` and `model` fields Codex adds). **`Bash` and `Monitor` still run unsandboxed.** There is no runtime enforcement, only the static check, so this is weaker than running commands through the MCP tool (see [Built-in tool boundaries](#built-in-tool-boundaries)). Since nothing is redirected to the MCP tool, this mode **does not configure the MCP server** (no MCP allow, no `CLAUDE.md` directive). On its own it governs only `Bash` and `Monitor`; add `--with-tool-hook` to also confine the built-in `Read`/`Write`/`Edit` tools.
@@ -177,7 +198,7 @@ In this mode the hook parses each `Bash` and `Monitor` command and checks it aga
 
 ### `--always-load`
 
-Claude Code's [Tool Search](https://docs.claude.com/en/docs/claude-code/mcp) defers MCP tool definitions by default and loads them on demand. With the built-in `Bash` tool denied, the sandbox `bash` tool is needed on almost every turn, so `install claude` sets `"alwaysLoad": true` on the MCP server entry. Its tools are then present at session start instead of appearing only after a Tool Search:
+Claude Code's [Tool Search](https://docs.claude.com/en/docs/claude-code/mcp) defers MCP tool definitions by default and loads them on demand. With the built-in `Bash` tool denied, the sandbox `bash` tool is needed on almost every turn, so `install claude` sets `"alwaysLoad": true` on the MCP server entry: in the `lite-sandbox` plugin's `.mcp.json`, or in `~/.claude.json` with `--plugin=false`. Its tools are then present at session start instead of appearing only after a Tool Search:
 
 ```jsonc
 // ~/.claude.json
@@ -199,8 +220,6 @@ lite-sandbox install claude --always-load=false
 ```
 
 Codex works the same way. Newer Codex models defer MCP tools behind Codex's `tool_search` by default, so `install codex` sets `omit_tools_from = ["deferred"]` on its server table, which keeps the sandbox tools in the model's initial tool list. `--always-load=false` omits it there too. For Antigravity CLI, `install agy` marks the sandbox's tools `"eager": true` in `mcp_config.json`, so they're declared to the model up front instead of being reached through `call_mcp_tool`; `--always-load=false` leaves them lazy. The flag does nothing for opencode, Crush, and Grok Build (which always reaches MCP tools through its `search_tool`/`use_tool` pair; opencode v2 reaches them through Code Mode), or in `--bash-ast-hook-mode` (which doesn't configure the MCP server).
-
-Restart the agent after running the install command.
 
 ## OpenAI Codex CLI
 

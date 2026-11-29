@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -623,6 +624,23 @@ func contains(s, substr string) bool {
 // every file under $CLAUDE_CONFIG_DIR when it is set — including .claude.json,
 // which Claude Code moves into that directory — and touches nothing in HOME.
 func TestRunInstallClaudeHonorsConfigDir(t *testing.T) {
+	for _, tc := range []struct {
+		plugin bool
+		files  []string
+	}{
+		{true, []string{"skills/lite-sandbox/.claude-plugin/plugin.json", "skills/lite-sandbox-file-tools/hooks/hooks.json", "skills/lite-sandbox-bash-ast/hooks/hooks.json"}},
+		{false, []string{".claude.json", "settings.json", "CLAUDE.md"}},
+	} {
+		t.Run(fmt.Sprintf("plugin=%v", tc.plugin), func(t *testing.T) {
+			prev := installClaudePlugin
+			installClaudePlugin = tc.plugin
+			t.Cleanup(func() { installClaudePlugin = prev })
+			testRunInstallClaudeHonorsConfigDir(t, tc.files)
+		})
+	}
+}
+
+func testRunInstallClaudeHonorsConfigDir(t *testing.T, files []string) {
 	homeDir := t.TempDir()
 	configDir := filepath.Join(t.TempDir(), "claude-config")
 	t.Setenv("HOME", homeDir)
@@ -633,7 +651,7 @@ func TestRunInstallClaudeHonorsConfigDir(t *testing.T) {
 		t.Fatalf("runInstallClaude failed: %v", err)
 	}
 
-	for _, name := range []string{".claude.json", "settings.json", "CLAUDE.md"} {
+	for _, name := range files {
 		if _, err := os.Stat(filepath.Join(configDir, name)); err != nil {
 			t.Errorf("expected %s under CLAUDE_CONFIG_DIR: %v", name, err)
 		}

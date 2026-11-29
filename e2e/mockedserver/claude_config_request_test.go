@@ -28,16 +28,34 @@ const configRequest = "lite-sandbox config commands allow make"
 //     ticket the hook recorded, runs it: the project's override now allows
 //     make.
 //
-// Each run then runs an ordinary command, which must still go through.
+// Each run then runs an ordinary command, which must still go through. Both
+// are run with lite-sandbox set up by `install claude`'s plugins and by its
+// settings-file install (--plugin=false), whose MCP server and hooks go by
+// other names.
 func TestClaudeCodeConfigRequest(t *testing.T) {
 	requireE2E(t)
+	for _, setup := range []struct {
+		name   string
+		plugin bool
+		tool   string
+	}{
+		{"install", false, claudeSandboxTool},
+		{"plugin", true, claudePluginSandboxTool},
+	} {
+		t.Run(setup.name, func(t *testing.T) {
+			testClaudeCodeConfigRequest(t, setup.tool, setup.plugin)
+		})
+	}
+}
+
+func testClaudeCodeConfigRequest(t *testing.T, tool string, plugin bool) {
 	calls := []mockmodel.ToolCall{
-		{Name: claudeSandboxTool, Arguments: map[string]string{"command": configRequest}},
-		{Name: claudeSandboxTool, Arguments: map[string]string{"command": allowedCommand}},
+		{Name: tool, Arguments: map[string]string{"command": configRequest}},
+		{Name: tool, Arguments: map[string]string{"command": allowedCommand}},
 	}
 
 	t.Run("declined", func(t *testing.T) {
-		run := runConfigRequest(t, calls, false)
+		run := runConfigRequest(t, calls, false, plugin)
 		results := lastResults(t, run.model)
 		if len(results) != len(calls) {
 			t.Fatalf("results = %q, want one per call", results)
@@ -55,7 +73,7 @@ func TestClaudeCodeConfigRequest(t *testing.T) {
 	})
 
 	t.Run("approved", func(t *testing.T) {
-		run := runConfigRequest(t, calls, true)
+		run := runConfigRequest(t, calls, true, plugin)
 		results := lastResults(t, run.model)
 		if len(results) != len(calls) {
 			t.Fatalf("results = %q, want one per call", results)
@@ -80,8 +98,8 @@ func TestClaudeCodeConfigRequest(t *testing.T) {
 		if err := json.Unmarshal([]byte(lines[0]), &prompt); err != nil {
 			t.Fatalf("parse the permission prompt: %v\n%s", err, lines[0])
 		}
-		if prompt.ToolName != claudeSandboxTool || prompt.Input.Command != configRequest {
-			t.Errorf("prompt for %s %q, want %s %q", prompt.ToolName, prompt.Input.Command, claudeSandboxTool, configRequest)
+		if prompt.ToolName != tool || prompt.Input.Command != configRequest {
+			t.Errorf("prompt for %s %q, want %s %q", prompt.ToolName, prompt.Input.Command, tool, configRequest)
 		}
 
 		// The server ran it, scoped to the project, and the next command
@@ -105,8 +123,10 @@ type configRequestRun struct {
 
 // runConfigRequest installs lite-sandbox for Claude Code with a config file of
 // its own and runs `claude -p` once against a mock scripted with calls. With
-// approve, the run gets the approver as its permission prompt tool.
-func runConfigRequest(t *testing.T, calls []mockmodel.ToolCall, approve bool) configRequestRun {
+// approve, the run gets the approver as its permission prompt tool. With
+// plugin, install writes lite-sandbox's Claude Code plugins (the default);
+// without, it writes Claude Code's settings files (--plugin=false).
+func runConfigRequest(t *testing.T, calls []mockmodel.ToolCall, approve, plugin bool) configRequestRun {
 	t.Helper()
 	model := startModel(t, calls)
 	_, environ := claudeEnv(t, model)
@@ -116,9 +136,12 @@ func runConfigRequest(t *testing.T, calls []mockmodel.ToolCall, approve bool) co
 		project:    newProject(t),
 	}
 	environ = append(environ, "LITE_SANDBOX_CONFIG="+run.configPath)
-	installSandbox(t, "claude", environ)
-
 	args := []string{"-p", "--output-format", "json"}
+	if plugin {
+		installSandbox(t, "claude", environ)
+	} else {
+		installSandbox(t, "claude", environ, "--plugin=false")
+	}
 	if approve {
 		run.promptLog = filepath.Join(t.TempDir(), "permission-prompts.jsonl")
 		self, err := os.Executable()
