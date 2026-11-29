@@ -15,7 +15,8 @@ import (
 //
 //   - .claude: Claude Code's settings, hooks, skills, agents, commands.
 //   - .codex: Codex's project config.toml and hooks.json.
-//   - .agents: the cross-agent skills directory (Codex, opencode v2, Crush).
+//   - .agents: the cross-agent skills directory (Codex, opencode v2, Crush),
+//     and Antigravity's workspace hooks.json, mcp_config.json, rules and skills.
 //   - .opencode: opencode's project opencode.json(c), agents, modes,
 //     commands and plugins (unsandboxed JavaScript).
 //   - .crush: Crush's data directory, with its project commands and skills.

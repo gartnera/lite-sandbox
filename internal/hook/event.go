@@ -6,6 +6,7 @@
 package hook
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -74,6 +75,12 @@ type Event struct {
 	// FromOpencode). Its tool_input is decoded with opencode's own vocabulary.
 	OpencodeEvent string `json:"opencode_event,omitempty"`
 
+	// AntigravityEvent marks an event translated from Antigravity CLI's own
+	// hook document (see parseAntigravityEvent); it holds the event name.
+	// Antigravity's tool names and argument keys are its own, so its
+	// tool_input is decoded with its vocabulary.
+	AntigravityEvent string `json:"-"`
+
 	// ToolInputTruncated is Grok's flag for a tool input over its 128 KiB hook
 	// payload limit. Grok then sends a clipped JSON string in place of the
 	// input object, so the arguments cannot be decoded.
@@ -90,7 +97,9 @@ type Event struct {
 
 // FromGrok reports whether the event was sent by Grok Build, whose tool names
 // (and MCP tool naming) differ from Claude Code's.
-func (e *Event) FromGrok() bool { return e.GrokEventName != "" }
+// Antigravity also names its event in hookEventName, so its events are told
+// apart first.
+func (e *Event) FromGrok() bool { return e.GrokEventName != "" && !e.FromAntigravity() }
 
 // FromCodex reports whether the event was sent by Codex, by the fields only
 // Codex adds to the shared protocol.
@@ -104,8 +113,11 @@ func (e *Event) FromCodex() bool { return e.TurnID != "" || e.Model != "" }
 // user in a confirmation dialog, and blocks the call when pi has no UI to
 // show one. So does its opencode plugin, through opencode's own permission
 // prompt, which rejects the call when nobody is there to answer. Misreading a Claude Code event as Codex's only turns an ask into
-// a denial, the safe direction.
-func (e *Event) CanAsk() bool { return !e.FromGrok() && !e.FromCodex() }
+// a denial, the safe direction. Antigravity does prompt on "force_ask", but
+// its docs don't say what a headless (-p) or --dangerously-skip-permissions
+// run does with one, so it is treated as unable to ask: its asks become
+// denials.
+func (e *Event) CanAsk() bool { return !e.FromGrok() && !e.FromCodex() && !e.FromAntigravity() }
 
 // ToolInput is implemented by every typed tool argument struct. Tool reports
 // the canonical tool name and Describe returns a short human/AI readable
@@ -120,8 +132,18 @@ type ToolInput interface {
 // error on the tool input is returned but the Event is still usable via
 // RawToolInput.
 func ParseEvent(r io.Reader) (*Event, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("read hook event: %w", err)
+	}
+	if ae := parseAntigravityEvent(data); ae != nil {
+		if err := ae.parseToolInput(); err != nil {
+			return ae, fmt.Errorf("decode toolCall.args for %q: %w", ae.ToolName, err)
+		}
+		return ae, nil
+	}
 	var e Event
-	dec := json.NewDecoder(r)
+	dec := json.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(&e); err != nil {
 		return nil, fmt.Errorf("decode hook event: %w", err)
 	}
@@ -140,6 +162,8 @@ func (e *Event) parseToolInput() error {
 		factories = piToolInputFactories
 	case e.FromOpencode():
 		factories = opencodeToolInputFactories
+	case e.FromAntigravity():
+		factories = antigravityToolInputFactories
 	}
 	factory, ok := factories[e.ToolName]
 	if !ok {

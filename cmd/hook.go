@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -65,6 +66,10 @@ const opencodeMCPToolPrefix = "lite-sandbox_"
 // isSandboxBashTool reports whether the event is a call to the sandbox's own
 // bash MCP tool, under the name the sending agent gives it.
 func isSandboxBashTool(event *hook.Event) bool {
+	if event.FromAntigravity() {
+		tool, ok := event.IsAntigravitySandboxMCPTool()
+		return ok && tool == "bash"
+	}
 	switch {
 	case event.FromPi():
 		return event.ToolName == piMCPToolPrefix+"bash"
@@ -77,6 +82,10 @@ func isSandboxBashTool(event *hook.Event) bool {
 // isSandboxMCPTool reports whether the event is a call to any of the
 // sandbox's MCP tools (bash, kill_shell, list_shells).
 func isSandboxMCPTool(event *hook.Event) bool {
+	if event.FromAntigravity() {
+		_, ok := event.IsAntigravitySandboxMCPTool()
+		return ok
+	}
 	switch {
 	case event.FromPi():
 		return strings.HasPrefix(event.ToolName, piMCPToolPrefix)
@@ -106,9 +115,10 @@ var hookFlags hookOptions
 
 var hookCmd = &cobra.Command{
 	Use:   "hook",
-	Short: "Evaluate a Claude Code, Codex, Grok Build, pi, or opencode PreToolUse event (or a Claude Code PermissionRequest event) from stdin",
+	Short: "Evaluate a Claude Code, Codex, Grok Build, pi, opencode, or Antigravity PreToolUse event (or a Claude Code PermissionRequest event) from stdin",
 	Long: "Reads a PreToolUse hook event as JSON on stdin (Claude Code's protocol, which " +
-		"Codex and Grok Build also speak, and lite-sandbox's pi extension and opencode plugin send) and enforces " +
+		"Codex and Grok Build also speak, and lite-sandbox's pi extension and opencode plugin send, " +
+		"or Antigravity CLI's own, answered in its shape) and enforces " +
 		"the sandbox's filesystem boundaries: reads outside the readable paths and " +
 		"writes outside the writable paths are denied. The sandbox's own MCP tools " +
 		"(mcp__lite-sandbox__*) are allowed outright, so they stay prompt-free in " +
@@ -150,6 +160,9 @@ func runHook(cmd *cobra.Command, opts hookOptions) error {
 	errOut := cmd.ErrOrStderr()
 
 	event, perr := hook.ParseEvent(cmd.InOrStdin())
+	if event != nil && event.FromAntigravity() {
+		return runAntigravityHook(event, perr, out, errOut)
+	}
 	if event == nil {
 		// Could not even decode the envelope; defer (exit 0, no output).
 		fmt.Fprintf(errOut, "lite-sandbox hook: %v\n", perr)
@@ -184,6 +197,23 @@ func runHook(cmd *cobra.Command, opts hookOptions) error {
 	return decision.Write(out)
 }
 
+// runAntigravityHook answers an Antigravity CLI event. Antigravity requires a
+// decision on stdout, so a deferral is written as one ("allow", which hands
+// the call to Antigravity's own policy) rather than left silent.
+func runAntigravityHook(event *hook.Event, perr error, out, errOut io.Writer) error {
+	if perr != nil {
+		fmt.Fprintf(errOut, "lite-sandbox hook: %v\n", perr)
+	}
+	var decision *hook.Decision
+	if event.HookEventName == hook.EventPreToolUse {
+		// The flags are the installer's; none applies to Antigravity, which
+		// can't put an ask to the user (hook.Event.CanAsk) and whose shell is
+		// always redirected.
+		decision = evaluate(event, hookOptions{})
+	}
+	return decision.WriteAntigravity(out)
+}
+
 // evaluate returns a decision for a governed tool call, or nil to defer to
 // Claude Code's normal permission flow. For the built-in Bash tool: when
 // validateBash is set (--bash-ast-hook-mode) the command is validated through
@@ -205,7 +235,7 @@ func evaluate(event *hook.Event, opts hookOptions) *hook.Decision {
 	d := evaluateTool(event, opts)
 	// A denial naming a `lite-sandbox config` fix also says the agent can run
 	// it, when this agent can put config requests to the user.
-	if d != nil && opts.configRequests && !event.FromGrok() &&
+	if d != nil && opts.configRequests && !event.FromGrok() && !event.FromAntigravity() &&
 		d.HookSpecificOutput.PermissionDecision == hook.DecisionDeny {
 		d.HookSpecificOutput.PermissionDecisionReason = withConfigRequestHint(d.HookSpecificOutput.PermissionDecisionReason)
 	}
@@ -235,7 +265,7 @@ func evaluateTool(event *hook.Event, opts hookOptions) *hook.Decision {
 	// tool runs PowerShell, which the bash validator cannot check, so it is
 	// always redirected, as is opencode's shell: opencode has no
 	// --bash-ast-hook-mode.
-	if event.IsShellTool() && (!validateBash || event.FromOpencode() ||
+	if event.IsShellTool() && (!validateBash || event.FromOpencode() || event.FromAntigravity() ||
 		(event.FromPi() && event.ToolName == hook.PiToolPowerShell)) {
 		return denyBuiltinBash(event)
 	}
@@ -243,6 +273,9 @@ func evaluateTool(event *hook.Event, opts hookOptions) *hook.Decision {
 		return d
 	}
 	if d := denyUninspectableOpencodeInput(event); d != nil {
+		return d
+	}
+	if d := denyUninspectableAntigravityInput(event); d != nil {
 		return d
 	}
 	if event.IsShellTool() {
@@ -260,7 +293,7 @@ func evaluateTool(event *hook.Event, opts hookOptions) *hook.Decision {
 // internal/configrequest). Without the flag it returns nil: the call is
 // pre-approved like any other, and the sandbox's deny list refuses it.
 func evaluateConfigRequest(event *hook.Event, opts hookOptions) *hook.Decision {
-	if !opts.configRequests || event.FromGrok() {
+	if !opts.configRequests || event.FromGrok() || event.FromAntigravity() {
 		return nil
 	}
 	// Read exactly as the server does (bashToolArgs), so the command the hook
@@ -422,7 +455,7 @@ func promptedCommands(command, cwd string) (*bash_sandboxed.Sandbox, []string) {
 // that confines plan mode to reads instead.
 func evaluatePermissionRequest(event *hook.Event, opts hookOptions) *hook.PermissionRequestDecision {
 	if event.PermissionMode != hook.PermissionModePlan || !isSandboxMCPTool(event) ||
-		event.FromGrok() || event.FromPi() || event.FromCodex() || event.FromOpencode() {
+		event.FromGrok() || event.FromPi() || event.FromCodex() || event.FromOpencode() || event.FromAntigravity() {
 		return nil
 	}
 	if isSandboxBashTool(event) && needsUserApproval(event, opts) {
@@ -563,6 +596,30 @@ func denyUninspectableOpencodeInput(event *hook.Event) *hook.Decision {
 	))
 }
 
+// denyUninspectableAntigravityInput blocks a governed Antigravity tool call
+// whose arguments the hook cannot read (a value of the wrong type, or args
+// that are not an object). Deferring would let the call run unchecked if
+// Antigravity reads the arguments some other way, so the hook fails closed
+// here, where the mode enforces the checks.
+func denyUninspectableAntigravityInput(event *hook.Event) *hook.Decision {
+	if !event.FromAntigravity() || !hook.IsAntigravityTool(event.ToolName) || event.ToolInput != nil {
+		return nil
+	}
+	if event.ToolName == hook.AntigravityToolCallMCPTool {
+		// Only a call naming the sandbox server is acted on; any other is
+		// Antigravity's to decide.
+		return nil
+	}
+	if cfg, _ := config.LoadSettingsForDirectory(eventCWD(event)); cfg.EffectiveMode() == config.ModeOpen {
+		return nil
+	}
+	return hook.NewDecision(hook.DecisionDeny, fmt.Sprintf(
+		"Blocked by lite-sandbox: the %s arguments could not be read, so their paths cannot be checked. "+
+			"Pass each path as a plain string.",
+		event.ToolName,
+	))
+}
+
 // denyBuiltinBash blocks a built-in shell tool and points the model at the
 // sandboxed MCP tool, which runs the same command through lite-sandbox's
 // validation and path boundaries. The built-in shell tools have no sandbox.
@@ -587,6 +644,8 @@ func denyBuiltinBash(event *hook.Event) *hook.Decision {
 	case event.FromOpencode():
 		instead = "Use the `bash` tool of the `lite-sandbox` MCP server instead " +
 			"(in Code Mode, call `tools[\"lite-sandbox\"].bash({ command })` from `execute`)."
+	case event.FromAntigravity():
+		instead = antigravityRedirectHint
 	case event.FromPi() && event.ToolName == hook.PiToolPowerShell:
 		instead = "Use the " + tool + " tool instead (it runs bash, not PowerShell)."
 	case event.ToolName == hook.ToolMonitor:
@@ -704,6 +763,13 @@ func evaluatePathPolicy(event *hook.Event) *hook.Decision {
 	// Grok Build's image and video tools read the local files they reference.
 	if mi, ok := event.ToolInput.(*hook.MediaInput); ok {
 		return evaluatePaths(event, mi.Describe(), mi.Paths(), false)
+	}
+	// Antigravity's file tools and generate_image's input images.
+	switch in := event.ToolInput.(type) {
+	case *hook.AntigravityPathInput:
+		return evaluatePaths(event, in.Describe(), in.Paths(), in.Write())
+	case *hook.AntigravityImageInput:
+		return evaluatePaths(event, in.Describe(), in.Paths(), false)
 	}
 	// pi's file tools.
 	if pt, ok := event.ToolInput.(*hook.PiPathInput); ok {
@@ -823,7 +889,7 @@ func evaluatePathPolicy(event *hook.Event) *hook.Decision {
 //     those, so the hook stays out of that decision. (The e2e suite's pinned
 //     Claude Code keeps the prompt either way; this doesn't rely on that.)
 func fileWriteApproval(event *hook.Event, sb *bash_sandboxed.Sandbox, cwd, path string) *hook.Decision {
-	if event.FromGrok() || event.FromCodex() || event.FromPi() || event.FromOpencode() ||
+	if event.FromGrok() || event.FromCodex() || event.FromPi() || event.FromOpencode() || event.FromAntigravity() ||
 		event.PermissionMode == hook.PermissionModePlan {
 		return nil
 	}
@@ -1097,7 +1163,7 @@ func evaluatePaths(event *hook.Event, what string, paths []string, write bool) *
 			if d := agentConfigWriteDecision(event, cwd, what, p); d != nil {
 				return d
 			}
-			if event.FromOpencode() {
+			if event.FromOpencode() || event.FromAntigravity() {
 				if d := danglingSymlinkWriteDenial(cwd, what, p); d != nil {
 					return d
 				}
@@ -1110,8 +1176,9 @@ func evaluatePaths(event *hook.Event, what string, paths []string, write bool) *
 // danglingSymlinkWriteDenial denies a write through a symlink whose target
 // doesn't exist yet. The boundary check follows such a link to its missing
 // target (bash_sandboxed.ResolvePath), but the link can be repointed between
-// the check and opencode's write, and nothing else stands behind opencode's
-// writes, which the hook otherwise lets through outright, so they are refused
+// the check and opencode's (or Antigravity's) write, and nothing else stands
+// behind those agents' writes, which the hook otherwise lets through (opencode)
+// or Antigravity auto-approves inside the workspace, so they are refused
 // whenever the link is still dangling.
 func danglingSymlinkWriteDenial(cwd, what, path string) *hook.Decision {
 	abs := path

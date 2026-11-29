@@ -142,6 +142,8 @@ The shared scenario asks each agent to run a blocked command (`curl`, which isn'
 - **Grok Build**: default (the hook redirects `run_terminal_command` and denies a `read_file` outside the project, then `use_tool` runs the scenario, which headless `grok -p` only allows because of the installer's permission rule) and `--bash-ast-hook-mode` (the hook rejects `curl`, lets `echo` run, and still denies the out-of-bounds read).
 - **pi**: default (the extension's hook denies a `read` outside the project and a `write` into the project's `.pi/extensions`, the built-in `bash` is not offered, and `mcp__lite_sandbox__bash` runs the scenario) and `--bash-ast-hook-mode` (the hook rejects `curl` in pi's own `bash`, lets `echo` run, and still denies the out-of-bounds read).
 
+Antigravity CLI (`agy`) isn't in this suite yet: its installer and its hook protocol adapter are covered by unit tests only (`cmd/install_antigravity_test.go`, `cmd/hook_antigravity_test.go`, `internal/hook/antigravity_test.go`), which feed the hook documents shaped as [Antigravity's hook docs](https://antigravity.google/docs/hooks) describe.
+
 ### `e2e/claude`: Claude Agent SDK against a real model
 
 `e2e/claude` sends real prompts through the Claude Agent SDK and checks that Claude uses the sandboxed MCP tool instead of falling back to built-in Bash. It needs an Anthropic API key and runs on demand, not in CI:
