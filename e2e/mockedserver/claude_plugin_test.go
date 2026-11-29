@@ -24,7 +24,7 @@ const claudePluginSandboxTool = "mcp__plugin_lite-sandbox_sandbox__bash"
 //   - in plan mode, its PermissionRequest hook keeps the sandbox tools
 //     prompt-free;
 //   - --with-tool-hook turns lite-sandbox-file-tools on: a Write outside the
-//     writable paths is denied;
+//     writable paths is denied, with the config request hint;
 //   - --bash-ast-hook-mode turns lite-sandbox-bash-ast on in place of
 //     lite-sandbox: no MCP server, and the hook validates Bash in place;
 //   - the plugins are toggled with enabledPlugins, as /plugin does;
@@ -83,6 +83,8 @@ func TestClaudeCodePlugin(t *testing.T) {
 		r := run(t, calls, "--with-tool-hook")
 		assertConversation(t, r.output, r.Server, calls, claudePluginSandboxTool, true)
 		assertResult(t, lastResults(t, r.Server), 0, hookOutsideWritable)
+		// The denial says the agent can make the config change itself.
+		assertResult(t, lastResults(t, r.Server), 0, "You can make this config change yourself")
 	})
 	t.Run("bash-ast-hook-mode", func(t *testing.T) {
 		calls := []mockmodel.ToolCall{bash(blockedCommand), bash(allowedCommand)}

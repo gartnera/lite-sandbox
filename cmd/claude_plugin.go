@@ -61,6 +61,14 @@ type claudePlugin struct {
 func claudePlugins(binPath string, o claudeOptions) ([]claudePlugin, error) {
 	exe := shellQuotePath(binPath)
 	coreCommand := exe + " hook --config-requests --claude-plugin"
+	// The file tools hook names the config change a denial calls for; when
+	// the setup includes the sandbox's MCP server, it also says the agent can
+	// make that change itself as a config request, as the settings-file
+	// install's hook does.
+	fileToolsCommand := exe + " hook"
+	if !o.bashASTHookMode {
+		fileToolsCommand = coreCommand
+	}
 	type hookEntry struct {
 		Type      string `json:"type"`
 		Command   string `json:"command"`
@@ -112,7 +120,7 @@ func claudePlugins(binPath string, o claudeOptions) ([]claudePlugin, error) {
 				"the readable paths, Write, Edit and NotebookEdit to the writable ones; writes inside them need no prompt.",
 			enabled: o.withToolHook,
 			hooks: map[hook.EventName][]hookGroup{
-				hook.EventPreToolUse: group(fileToolMatcher, exe+" hook", true),
+				hook.EventPreToolUse: group(fileToolMatcher, fileToolsCommand, true),
 			},
 		},
 		{
@@ -171,20 +179,35 @@ func claudePluginsDir(claudeDir string) string {
 	return filepath.Join(claudeDir, "skills")
 }
 
+// checkClaudePluginDir reports whether dir/<name> can take plugin p: it
+// doesn't exist, or holds a copy of p an earlier install wrote. A directory of
+// that name that isn't a lite-sandbox plugin, such as a skill of the user's
+// own, must be left alone.
+func checkClaudePluginDir(dir string, p claudePlugin) (exists bool, err error) {
+	pluginDir := filepath.Join(dir, p.name)
+	if _, err := os.Lstat(pluginDir); err != nil {
+		return false, nil
+	}
+	var manifest struct {
+		Name string `json:"name"`
+	}
+	data, err := os.ReadFile(filepath.Join(pluginDir, ".claude-plugin", "plugin.json"))
+	if err != nil || json.Unmarshal(data, &manifest) != nil || manifest.Name != p.name {
+		return true, fmt.Errorf("%s exists and is not a lite-sandbox plugin; move it aside and rerun install", pluginDir)
+	}
+	return true, nil
+}
+
 // writeClaudePlugin writes p into dir/<name>, replacing a copy an earlier
-// install wrote (so files a newer version dropped don't linger). A directory
-// of that name that isn't a lite-sandbox plugin, such as a skill of the
-// user's own, is left alone and reported.
+// install wrote (so files a newer version dropped don't linger), and refusing
+// to replace anything else (checkClaudePluginDir).
 func writeClaudePlugin(dir string, p claudePlugin) (string, error) {
 	pluginDir := filepath.Join(dir, p.name)
-	if _, err := os.Stat(pluginDir); err == nil {
-		var manifest struct {
-			Name string `json:"name"`
-		}
-		data, err := os.ReadFile(filepath.Join(pluginDir, ".claude-plugin", "plugin.json"))
-		if err != nil || json.Unmarshal(data, &manifest) != nil || manifest.Name != p.name {
-			return "", fmt.Errorf("%s exists and is not a lite-sandbox plugin; move it aside and rerun install", pluginDir)
-		}
+	exists, err := checkClaudePluginDir(dir, p)
+	if err != nil {
+		return "", err
+	}
+	if exists {
 		if err := os.RemoveAll(pluginDir); err != nil {
 			return "", err
 		}
@@ -209,6 +232,13 @@ func installClaudePlugins(claudeDir, binPath string, o claudeOptions) error {
 		return err
 	}
 	dir := claudePluginsDir(claudeDir)
+	// Check every target first, so a directory that isn't ours stops the
+	// install before any plugin is replaced, rather than halfway through.
+	for _, p := range plugins {
+		if _, err := checkClaudePluginDir(dir, p); err != nil {
+			return err
+		}
+	}
 	for _, p := range plugins {
 		pluginDir, err := writeClaudePlugin(dir, p)
 		if err != nil {

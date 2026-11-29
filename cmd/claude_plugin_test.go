@@ -146,8 +146,10 @@ func TestClaudePlugins(t *testing.T) {
 			{string(hook.EventSessionStart), "", core, ""},
 			{string(hook.EventSubagentStart), "", core, ""},
 		},
+		// With the MCP server, the file tools hook's denials say the agent
+		// can make the config change itself.
 		claudePluginFileTools: {
-			{string(hook.EventPreToolUse), "Read|Edit|Write|NotebookEdit|Glob|Grep", exe + " hook", "block"},
+			{string(hook.EventPreToolUse), "Read|Edit|Write|NotebookEdit|Glob|Grep", core, "block"},
 		},
 		claudePluginBashAST: {
 			{string(hook.EventPreToolUse), "Bash|Monitor", exe + " hook --validate-bash", "block"},
@@ -185,8 +187,13 @@ func TestClaudePlugins(t *testing.T) {
 				if p.enabled {
 					enabled = append(enabled, p.name)
 				}
-				if got := hooksOf(t, p); !slices.Equal(got, wantHooks[p.name]) {
-					t.Errorf("%s hooks:\n got %+v\nwant %+v", p.name, got, wantHooks[p.name])
+				want := wantHooks[p.name]
+				if p.name == claudePluginFileTools && tc.opts.bashASTHookMode {
+					// No MCP server to make config requests with.
+					want = []entry{{string(hook.EventPreToolUse), "Read|Edit|Write|NotebookEdit|Glob|Grep", exe + " hook", "block"}}
+				}
+				if got := hooksOf(t, p); !slices.Equal(got, want) {
+					t.Errorf("%s hooks:\n got %+v\nwant %+v", p.name, got, want)
 				}
 			}
 			if want := []string{claudePluginCore, claudePluginFileTools, claudePluginBashAST}; !slices.Equal(names, want) {
@@ -267,5 +274,10 @@ func TestInstallClaudePlugins(t *testing.T) {
 	}
 	if data, err := os.ReadFile(mine); err != nil || string(data) != "mine" {
 		t.Errorf("the other directory was changed: %q, %v", data, err)
+	}
+	// The refusal came before anything was written: the plugin that sorts
+	// ahead of the other directory wasn't installed either.
+	if _, err := os.Stat(filepath.Join(filepath.Dir(foreign), claudePluginCore)); err == nil {
+		t.Error("install wrote a plugin before refusing to replace the other directory")
 	}
 }

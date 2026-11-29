@@ -100,6 +100,11 @@ Per agent:
              and adds a usage directive to ~/.gemini/config/rules/lite-sandbox.md.
              The ~/.gemini/config files also apply to the Antigravity App and IDE.
 
+For claude's default plugin install, --with-tool-hook and --bash-ast-hook-mode
+only choose which of the plugins start enabled (see above); all three are
+written either way. The rest of this describes the hook they correspond to,
+which --plugin=false registers in settings.json.
+
 With --with-tool-hook, registers a PreToolUse hook that governs the built-in
 tools instead of the blunt Bash deny: it blocks the built-in Bash and Monitor
 tools with a message redirecting to mcp__lite-sandbox__bash, and denies Read outside the
