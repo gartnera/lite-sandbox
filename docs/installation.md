@@ -198,7 +198,7 @@ To let the sandbox tools be deferred like any other MCP server, pass `--always-l
 lite-sandbox install claude --always-load=false
 ```
 
-Codex works the same way. Newer Codex models defer MCP tools behind Codex's `tool_search` by default, so `install codex` sets `omit_tools_from = ["deferred"]` on its server table, which keeps the sandbox tools in the model's initial tool list. `--always-load=false` omits it there too. The flag does nothing for opencode, Crush, and Grok Build (which always reaches MCP tools through its `search_tool`/`use_tool` pair; opencode v2 reaches them through Code Mode), or in `--bash-ast-hook-mode` (which doesn't configure the MCP server).
+Codex works the same way. Newer Codex models defer MCP tools behind Codex's `tool_search` by default, so `install codex` sets `omit_tools_from = ["deferred"]` on its server table, which keeps the sandbox tools in the model's initial tool list. `--always-load=false` omits it there too. For Antigravity CLI, `install agy` marks the sandbox's tools `"eager": true` in `mcp_config.json`, so they're declared to the model up front instead of being reached through `call_mcp_tool`; `--always-load=false` leaves them lazy. The flag does nothing for opencode, Crush, and Grok Build (which always reaches MCP tools through its `search_tool`/`use_tool` pair; opencode v2 reaches them through Code Mode), or in `--bash-ast-hook-mode` (which doesn't configure the MCP server).
 
 Restart the agent after running the install command.
 
