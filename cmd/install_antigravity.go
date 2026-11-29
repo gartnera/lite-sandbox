@@ -37,9 +37,9 @@ const (
 
 // antigravityRedirectHint tells the model how to reach the sandbox's bash
 // tool from a run_command denial.
-const antigravityRedirectHint = "Use the `bash` tool of the `lite-sandbox` MCP server instead: call it directly if it is " +
-	"loaded, or through `call_mcp_tool` with ServerName \"lite-sandbox\", ToolName \"bash\" and " +
-	"Arguments {\"command\": \"<the command>\"}."
+const antigravityRedirectHint = "Use the `bash` tool of the `lite-sandbox` MCP server instead: `mcp_lite-sandbox_bash` " +
+	"with {\"command\": \"<the command>\"}, or, if it isn't loaded, `call_mcp_tool` with ServerName " +
+	"\"lite-sandbox\", ToolName \"bash\" and Arguments {\"command\": \"<the command>\"}."
 
 // antigravityDirective is written to ~/.gemini/config/rules/lite-sandbox.md,
 // a global rule Antigravity loads into every session. Files in rules/ must
@@ -49,15 +49,14 @@ const antigravityDirective = "---\n" +
 	"description: \"Run every shell command through the lite-sandbox MCP server's bash tool.\"\n" +
 	"---\n\n" +
 	"# lite-sandbox\n\n" +
-	"For every shell command, use the `bash` tool of the `lite-sandbox` MCP server (call it directly, " +
+	"For every shell command, use the `bash` tool of the `lite-sandbox` MCP server (`mcp_lite-sandbox_bash`, " +
 	"or through `call_mcp_tool` with ServerName \"lite-sandbox\" and ToolName \"bash\"), passing " +
 	"{\"command\": \"<the command>\"}. Add \"run_in_background\": true for long-running commands: the " +
 	"result names a file their output is written to, and the server's `list_shells` and `kill_shell` " +
 	"tools manage background shells. The built-in `run_command` tool is blocked and will not run. " +
 	"The sandboxed tool is pre-approved and runs commands through lite-sandbox's AST validation and " +
-	"filesystem path boundaries. The built-in file tools (`view_file`, `list_dir`, `find_by_name`, " +
-	"`grep_search`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`) are confined " +
-	"to the same paths: reads and edits outside the project are denied.\n"
+	"filesystem path boundaries. The built-in file tools (`read_file`, `write_file`, `edit_file`) are " +
+	"confined to the same paths: reads and edits outside the project are denied.\n"
 
 // antigravityPaths are the files `install agy` edits.
 type antigravityPaths struct {

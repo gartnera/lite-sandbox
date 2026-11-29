@@ -549,10 +549,10 @@ lite-sandbox install agy
 
 It's detected when `agy` is on `PATH` or `~/.gemini/antigravity-cli` exists (`~/.gemini` alone doesn't count, since Gemini CLI uses it too). The installer edits four files:
 
-1. `~/.gemini/config/mcp_config.json`: registers the MCP server under `mcpServers.lite-sandbox` (`lite-sandbox serve-mcp`). Antigravity loads MCP tools lazily by default: the model reads a tool's schema from disk, then calls it through the built-in `call_mcp_tool` (`ServerName`, `ToolName`, `Arguments`). The installer marks the sandbox's tools `"eager": true` instead, so they're declared to the model up front, as `mcp_<server>_<tool>`. `--always-load=false` leaves them lazy.
+1. `~/.gemini/config/mcp_config.json`: registers the MCP server under `mcpServers.lite-sandbox` (`lite-sandbox serve-mcp`). Antigravity loads MCP tools lazily by default: the model reads a tool's schema from disk, then calls it through the built-in `call_mcp_tool` (`ServerName`, `ToolName`, `Arguments`). The installer marks the sandbox's tools `"eager": true` instead, so they're declared to the model up front, as `mcp_lite-sandbox_bash` and so on. `--always-load=false` leaves them lazy.
 2. `~/.gemini/config/hooks.json`: adds a `lite-sandbox` hook for `PreToolUse`, leaving your other hooks alone. Antigravity has a hook protocol of its own (a `toolCall` object in, a `decision` out), which `lite-sandbox hook` recognizes and answers in kind. The hook:
    - denies `run_command` and points the model at the sandbox's `bash` tool;
-   - confines `view_file`, `list_dir`, `find_by_name`, `grep_search`, and the image paths `generate_image` reads to the readable paths, and `write_to_file`, `replace_file_content`, and `multi_replace_file_content` to the writable paths (also denying writes into `.git`, into any agent's configuration, `.agents` included, and through a symlink whose target doesn't exist yet);
+   - confines `read_file` to the readable paths and `write_file` and `edit_file` to the writable paths (also denying writes into `.git`, into any agent's configuration, `.agents` included, and through a symlink whose target doesn't exist yet). These are the file tools CLI 1.5.20 offers; it has no separate search or listing tools, so the model searches with the sandbox's `bash`. The hook also covers the file tools Antigravity's hooks docs list, which its App and IDE may offer: `view_file`, `list_dir`, `find_by_name` and `grep_search` (and the image paths `generate_image` reads) for reads, `write_to_file`, `replace_file_content` and `multi_replace_file_content` for writes;
    - answers `auto_approve` for the sandbox's own MCP tools, eager or through `call_mcp_tool`, so they run without a prompt. Antigravity's own `deny` and `ask` rules, and any administrator policy, still apply.
 
    Like for Grok Build and pi, **this is always on** (`--with-tool-hook` is implied). Antigravity reads and writes anywhere in the workspace without asking, so the hook is the only thing confining its file tools to the sandbox's paths.
@@ -565,8 +565,8 @@ Things to know:
 
 - **`~/.gemini/config` is shared.** The Antigravity App and IDE load the same `mcp_config.json`, `hooks.json`, and rules, so the MCP server, hook, and directive apply there too. The `command(*)` deny rule only goes in the CLI's settings, though.
 - **Antigravity can't be asked.** Antigravity prompts on a hook's `force_ask`, but its docs don't say what a headless `agy -p` or `--dangerously-skip-permissions` run does with one. So lite-sandbox treats it like Codex and Grok Build: there are no [config requests](configuration.md#config-requests-the-agent-runs-lite-sandbox-config-with-your-approval), a [command that asks first](configuration.md#commands-that-ask-first) is refused, and a file-tool write into agent configuration is denied rather than asked about.
-- **Uninspectable arguments are denied.** Antigravity's arguments are PascalCase (`AbsolutePath`, `TargetFile`, ...), and its CLI is written in Go, whose JSON decoding ignores key case. So the hook checks every member whose key matches ignoring case. For a governed tool, it denies a call whose path isn't a string, except in `open` mode. It also checks each path with surrounding white space and quotes trimmed and a leading `~` expanded, in case Antigravity cleans paths up before opening them.
-- **`--bash-ast-hook-mode` isn't supported.** `install agy` skips Antigravity in that mode. `run_command` takes a `Cwd` of its own and Antigravity's terminal sandbox decides what runs unprompted, so the built-in shell is always redirected.
+- **Uninspectable arguments are denied.** Antigravity's arguments are PascalCase (`Path`, `CommandLine`, ...), and its CLI is written in Go, whose JSON decoding ignores key case. So the hook checks every member whose key matches ignoring case. For a governed tool, it denies a call whose path isn't a string, except in `open` mode. It also checks each path with surrounding white space and quotes trimmed and a leading `~` expanded, in case Antigravity cleans paths up before opening them.
+- **`--bash-ast-hook-mode` isn't supported.** `install agy` skips Antigravity in that mode. Antigravity's own terminal sandbox and Auto mode decide what runs unprompted, so the built-in shell is always redirected.
 - **`launch` isn't supported.** Antigravity loads hooks only from `hooks.json` files, never from `settings.json` or a `--settings` file, so a session can't be given one on the command line.
 - **Project `.agents` directories are read-only to the sandbox.** Antigravity loads a workspace's `.agents/hooks.json`, `.agents/mcp_config.json`, rules, and skills, so neither sandboxed commands nor its file tools may write there (see [Security](security.md)).
 
@@ -593,7 +593,7 @@ Add the hook to `~/.gemini/config/hooks.json`:
   "lite-sandbox": {
     "PreToolUse": [
       {
-        "matcher": "^(run_command|view_file|list_dir|find_by_name|grep_search|write_to_file|replace_file_content|multi_replace_file_content|generate_image|call_mcp_tool|mcp_lite[-_]sandbox_.*)$",
+        "matcher": "^(run_command|read_file|write_file|edit_file|view_file|list_dir|find_by_name|grep_search|write_to_file|replace_file_content|multi_replace_file_content|generate_image|call_mcp_tool|mcp_lite[-_]sandbox_.*)$",
         "hooks": [{"type": "command", "command": "/path/to/lite-sandbox hook", "timeout": 30}]
       }
     ]

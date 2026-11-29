@@ -76,6 +76,15 @@ func TestAntigravityHookFileTools(t *testing.T) {
 		args     map[string]any
 		wantDeny bool
 	}{
+		{"read_file inside", hook.AntigravityToolReadFile, map[string]any{"Path": filepath.Join(cwd, "main.go")}, false},
+		{"read_file outside", hook.AntigravityToolReadFile, map[string]any{"Path": outside, "StartLine": 1}, true},
+		{"read_file case-variant key outside", hook.AntigravityToolReadFile, map[string]any{"Path": "main.go", "path": filepath.Join(outside, "x")}, true},
+		{"write_file inside", hook.AntigravityToolWriteFile, map[string]any{"Path": filepath.Join(cwd, "a.go"), "Content": "x"}, false},
+		{"write_file outside", hook.AntigravityToolWriteFile, map[string]any{"Path": filepath.Join(outside, "a.go"), "Content": "x", "Append": true}, true},
+		{"write_file project .agents hook", hook.AntigravityToolWriteFile, map[string]any{"Path": filepath.Join(cwd, ".agents/hooks.json"), "Content": "{}"}, true},
+		{"edit_file outside", hook.AntigravityToolEditFile, map[string]any{"Path": filepath.Join(outside, "a.go"), "Target": "a", "Replacement": "b"}, true},
+		{"edit_file into .git", hook.AntigravityToolEditFile, map[string]any{"Path": filepath.Join(cwd, ".git/config"), "Target": "a", "Replacement": "b"}, true},
+		{"edit_file inside", hook.AntigravityToolEditFile, map[string]any{"Path": filepath.Join(cwd, "a.go"), "Target": "a", "Replacement": "b"}, false},
 		{"view_file inside", hook.AntigravityToolViewFile, map[string]any{"AbsolutePath": filepath.Join(cwd, "main.go")}, false},
 		{"view_file relative inside", hook.AntigravityToolViewFile, map[string]any{"AbsolutePath": "main.go"}, false},
 		{"view_file outside", hook.AntigravityToolViewFile, map[string]any{"AbsolutePath": filepath.Join(outside, "secret"), "StartLine": 1}, true},
@@ -130,12 +139,12 @@ func TestAntigravityHookShellRedirect(t *testing.T) {
 	isolateConfig(t)
 	cwd := t.TempDir()
 	got := runAntigravityHookEvent(t, cwd, hook.AntigravityToolRunCommand, map[string]any{
-		"CommandLine": "ls", "Cwd": cwd, "WaitMsBeforeAsync": 5000,
+		"CommandLine": "ls", "WaitMsBeforeAsync": 5000, "toolSummary": "Directory listing",
 	})
 	if got.Decision != "deny" {
 		t.Fatalf("decision = %q, want deny", got.Decision)
 	}
-	if !strings.Contains(got.Reason, "call_mcp_tool") || !strings.Contains(got.Reason, `"lite-sandbox"`) {
+	if !strings.Contains(got.Reason, "mcp_lite-sandbox_bash") || !strings.Contains(got.Reason, "call_mcp_tool") || !strings.Contains(got.Reason, `"lite-sandbox"`) {
 		t.Errorf("deny reason should point at the lite-sandbox MCP server: %s", got.Reason)
 	}
 	if strings.Contains(got.Reason, "mcp__lite-sandbox__bash") {

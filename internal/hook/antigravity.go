@@ -29,9 +29,20 @@ import (
 // twice ({"AbsolutePath": "a.go", "absolutepath": "/etc/x"}) must have both
 // spellings in bounds.
 const (
-	// AntigravityToolRunCommand runs a shell command line ({CommandLine, Cwd,
-	// WaitMsBeforeAsync, RunPersistent?, RequestedTerminalID?}).
+	// AntigravityToolRunCommand runs a shell command line ({CommandLine,
+	// WaitMsBeforeAsync, toolSummary, ...}; the hooks docs also list Cwd).
 	AntigravityToolRunCommand = "run_command"
+
+	// The file tools CLI 1.5.20 offers the model, each naming its target in
+	// Path: read_file ({Path, StartLine?, EndLine?, ByteOffset?}), write_file
+	// ({Path, Content, Overwrite?, Append?}) and edit_file ({Path, Target,
+	// Replacement}). It has no separate search or listing tools.
+	AntigravityToolReadFile  = "read_file"
+	AntigravityToolWriteFile = "write_file"
+	AntigravityToolEditFile  = "edit_file"
+
+	// The file tools Antigravity's hooks docs list (and its App and IDE may
+	// offer), each with its own argument for the target.
 
 	// Read-family tools.
 	AntigravityToolViewFile   = "view_file"    // AbsolutePath
@@ -67,6 +78,9 @@ const (
 
 // antigravityPathKeys maps each file tool to the argument naming its target.
 var antigravityPathKeys = map[string]string{
+	AntigravityToolReadFile:                "Path",
+	AntigravityToolWriteFile:               "Path",
+	AntigravityToolEditFile:                "Path",
 	AntigravityToolViewFile:                "AbsolutePath",
 	AntigravityToolListDir:                 "DirectoryPath",
 	AntigravityToolFindByName:              "SearchDirectory",
@@ -77,6 +91,7 @@ var antigravityPathKeys = map[string]string{
 }
 
 var antigravityWriteTools = []string{
+	AntigravityToolWriteFile, AntigravityToolEditFile,
 	AntigravityToolWriteToFile, AntigravityToolReplaceFileContent, AntigravityToolMultiReplaceFileContent,
 }
 
@@ -91,6 +106,7 @@ var AntigravityHookMatcher = "^(" + strings.Join(AntigravityHookTools, "|") + "|
 // AntigravityHookTools lists the built-in Antigravity tools the hook governs.
 var AntigravityHookTools = []string{
 	AntigravityToolRunCommand,
+	AntigravityToolReadFile, AntigravityToolWriteFile, AntigravityToolEditFile,
 	AntigravityToolViewFile, AntigravityToolListDir, AntigravityToolFindByName, AntigravityToolGrepSearch,
 	AntigravityToolWriteToFile, AntigravityToolReplaceFileContent, AntigravityToolMultiReplaceFileContent,
 	AntigravityToolGenerateImage, AntigravityToolCallMCPTool,

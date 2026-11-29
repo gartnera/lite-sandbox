@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -32,8 +33,8 @@ const e2eEnv = "LITE_SANDBOX_E2E"
 // for every subprocess so `lite-sandbox install` autodetection and the agents'
 // own PATH lookups (e.g. `crush --version`) find them.
 var bins struct {
-	sandbox, crush, codex, claude, opencode, opencodeV2, grok, pi string
-	pathDirs                                                      []string
+	sandbox, crush, codex, claude, opencode, opencodeV2, grok, pi, agy string
+	pathDirs                                                           []string
 }
 
 func TestMain(m *testing.M) {
@@ -67,7 +68,8 @@ func requireE2E(t *testing.T) {
 // every run; each agent is installed once into its own versioned directory
 // (agents/<agent>/<version>), so switching versions — by editing versions.go or
 // setting E2E_CRUSH_VERSION / E2E_CODEX_VERSION / E2E_CLAUDE_CODE_VERSION /
-// E2E_OPENCODE_VERSION / E2E_OPENCODE_V2_VERSION / E2E_GROK_VERSION / E2E_PI_VERSION for one run — never re-downloads a
+// E2E_OPENCODE_VERSION / E2E_OPENCODE_V2_VERSION / E2E_GROK_VERSION / E2E_PI_VERSION /
+// E2E_ANTIGRAVITY_RELEASE for one run — never re-downloads a
 // version that is already there.
 func provision() error {
 	binDir := os.Getenv("E2E_BIN_DIR")
@@ -96,6 +98,7 @@ func provision() error {
 	opencodeV2Version := versionFromEnv("E2E_OPENCODE_V2_VERSION", OpencodeV2Version)
 	grokVersion := versionFromEnv("E2E_GROK_VERSION", GrokVersion)
 	piVersion := versionFromEnv("E2E_PI_VERSION", PiVersion)
+	agyRelease := versionFromEnv("E2E_ANTIGRAVITY_RELEASE", AntigravityRelease)
 	crushDir := filepath.Join(agentsDir, "crush", crushVersion)
 	codexDir := filepath.Join(agentsDir, "codex", codexVersion)
 	claudeDir := filepath.Join(agentsDir, "claude-code", claudeVersion)
@@ -103,6 +106,7 @@ func provision() error {
 	opencodeV2Dir := filepath.Join(agentsDir, "opencode", opencodeV2Version)
 	grokDir := filepath.Join(agentsDir, "grok", grokVersion)
 	piDir := filepath.Join(agentsDir, "pi", piVersion)
+	agyDir := filepath.Join(agentsDir, "antigravity", agyRelease)
 	var g errgroup.Group
 	bins.crush = filepath.Join(crushDir, "crush")
 	bins.codex = filepath.Join(codexDir, "codex")
@@ -111,6 +115,7 @@ func provision() error {
 	bins.opencodeV2 = filepath.Join(opencodeV2Dir, "opencode")
 	bins.grok = filepath.Join(grokDir, "grok")
 	bins.pi = filepath.Join(piDir, "pi")
+	bins.agy = filepath.Join(agyDir, "agy")
 	g.Go(func() error {
 		return ensureInstalled(bins.crush, "crush "+crushVersion, func() error { return installCrush(crushDir, crushVersion) })
 	})
@@ -132,19 +137,22 @@ func provision() error {
 	g.Go(func() error {
 		return ensureInstalled(bins.pi, "pi "+piVersion, func() error { return installPi(piDir, piVersion) })
 	})
+	g.Go(func() error {
+		return ensureInstalled(bins.agy, "antigravity "+agyRelease, func() error { return installAntigravity(agyDir, agyRelease) })
+	})
 	if err := g.Wait(); err != nil {
 		return err
 	}
 
 	// Both opencode majors are named opencode, so only v1 goes on the shared
 	// PATH; TestOpencodeV2 puts v2's directory ahead of it.
-	bins.pathDirs = []string{binDir, filepath.Dir(bins.crush), filepath.Dir(bins.codex), filepath.Dir(bins.claude), filepath.Dir(bins.opencode), filepath.Dir(bins.grok), filepath.Dir(bins.pi)}
-	for _, b := range []string{bins.sandbox, bins.crush, bins.codex, bins.claude, bins.opencode, bins.opencodeV2, bins.grok, bins.pi} {
+	bins.pathDirs = []string{binDir, filepath.Dir(bins.crush), filepath.Dir(bins.codex), filepath.Dir(bins.claude), filepath.Dir(bins.opencode), filepath.Dir(bins.grok), filepath.Dir(bins.pi), filepath.Dir(bins.agy)}
+	for _, b := range []string{bins.sandbox, bins.crush, bins.codex, bins.claude, bins.opencode, bins.opencodeV2, bins.grok, bins.pi, bins.agy} {
 		if _, err := os.Stat(b); err != nil {
 			return fmt.Errorf("provisioned binary missing: %w", err)
 		}
 	}
-	fmt.Fprintf(os.Stderr, "e2e: crush %s, codex %s, claude-code %s, opencode %s and %s, grok %s, pi %s\n", crushVersion, codexVersion, claudeVersion, opencodeVersion, opencodeV2Version, grokVersion, piVersion)
+	fmt.Fprintf(os.Stderr, "e2e: crush %s, codex %s, claude-code %s, opencode %s and %s, grok %s, pi %s, antigravity %s\n", crushVersion, codexVersion, claudeVersion, opencodeVersion, opencodeV2Version, grokVersion, piVersion, agyRelease)
 	return nil
 }
 
@@ -415,6 +423,71 @@ func installPi(dir, version string) error {
 			if err := errors.Join(err, f.Close()); err != nil {
 				return err
 			}
+		}
+	}
+}
+
+// antigravityReleases is the download base of Antigravity CLI's
+// distribution, the one https://antigravity.google/cli/install.sh resolves
+// through its manifests: <release>/<platform dir>/<archive>.
+const antigravityReleases = "https://storage.googleapis.com/antigravity-public/antigravity-cli"
+
+// installAntigravity downloads the Antigravity CLI archive for release and
+// this OS/arch, verifies its pinned SHA-512 when release is
+// AntigravityRelease, and installs its antigravity member as dir/agy, the
+// name install.sh gives it.
+func installAntigravity(dir, release string) error {
+	asset := map[string]string{
+		"linux/amd64":  "linux-x64/cli_linux_x64.tar.gz",
+		"linux/arm64":  "linux-arm/cli_linux_arm64.tar.gz",
+		"darwin/arm64": "darwin-arm/cli_mac_arm64.tar.gz",
+		"darwin/amd64": "darwin-x64/cli_mac_x64.tar.gz",
+	}[runtime.GOOS+"/"+runtime.GOARCH]
+	if asset == "" || isMusl() {
+		return fmt.Errorf("no antigravity release for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	want := ""
+	if release == AntigravityRelease {
+		if want = antigravitySHA512[asset]; want == "" {
+			return fmt.Errorf("no pinned antigravity %s checksum for %s", release, asset)
+		}
+	}
+	url := antigravityReleases + "/" + release + "/" + asset
+	body, err := fetch(url)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	// Verify the whole archive before trusting any of it.
+	archive := filepath.Join(dir, "agy.tar.gz")
+	sum := sha512.New()
+	if err := writeExecutable(archive, io.TeeReader(body, sum)); err != nil {
+		return err
+	}
+	defer os.Remove(archive)
+	if got := hex.EncodeToString(sum.Sum(nil)); want != "" && got != want {
+		return fmt.Errorf("%s: checksum mismatch: got %s, pinned %s", url, got, want)
+	}
+	f, err := os.Open(archive)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return fmt.Errorf("%s: %w", url, err)
+	}
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return fmt.Errorf("%s: no antigravity binary in the archive", url)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", url, err)
+		}
+		if hdr.Typeflag == tar.TypeReg && filepath.Clean(hdr.Name) == "antigravity" {
+			return writeExecutable(filepath.Join(dir, "agy"), tr)
 		}
 	}
 }
