@@ -632,9 +632,9 @@ func TestRunInstallClaudeHonorsConfigDir(t *testing.T) {
 		{false, []string{".claude.json", "settings.json", "CLAUDE.md"}},
 	} {
 		t.Run(fmt.Sprintf("plugin=%v", tc.plugin), func(t *testing.T) {
-			prev := installClaudePlugin
-			installClaudePlugin = tc.plugin
-			t.Cleanup(func() { installClaudePlugin = prev })
+			prev := installPlugin
+			installPlugin = tc.plugin
+			t.Cleanup(func() { installPlugin = prev })
 			testRunInstallClaudeHonorsConfigDir(t, tc.files)
 		})
 	}

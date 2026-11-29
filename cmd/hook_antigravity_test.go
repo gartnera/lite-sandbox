@@ -23,7 +23,14 @@ type antigravityAnswer struct {
 // Antigravity CLI sends it and returns its answer.
 func runAntigravityHookEvent(t *testing.T, cwd, tool string, args any) antigravityAnswer {
 	t.Helper()
-	return runAntigravityHookPayload(t, map[string]any{
+	return runAntigravityHookEventOpts(t, hookOptions{configRequests: true}, cwd, tool, args)
+}
+
+// runAntigravityHookEventOpts is runAntigravityHookEvent with the hook's
+// flags given.
+func runAntigravityHookEventOpts(t *testing.T, opts hookOptions, cwd, tool string, args any) antigravityAnswer {
+	t.Helper()
+	return runAntigravityHookPayloadOpts(t, opts, map[string]any{
 		"hookEventName":         "PreToolUse",
 		"cwd":                   cwd,
 		"toolCall":              map[string]any{"name": tool, "args": args, "id": "call-1"},
@@ -39,6 +46,13 @@ func runAntigravityHookEvent(t *testing.T, cwd, tool string, args any) antigravi
 
 func runAntigravityHookPayload(t *testing.T, doc map[string]any) antigravityAnswer {
 	t.Helper()
+	// The flags a Claude Code install passes must not change Antigravity's
+	// answers.
+	return runAntigravityHookPayloadOpts(t, hookOptions{configRequests: true}, doc)
+}
+
+func runAntigravityHookPayloadOpts(t *testing.T, opts hookOptions, doc map[string]any) antigravityAnswer {
+	t.Helper()
 	payload, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -48,9 +62,7 @@ func runAntigravityHookPayload(t *testing.T, doc map[string]any) antigravityAnsw
 	c.SetIn(bytes.NewReader(payload))
 	c.SetOut(&out)
 	c.SetErr(&bytes.Buffer{})
-	// The flags a Claude Code install passes must not change Antigravity's
-	// answers.
-	if err := runHook(c, hookOptions{configRequests: true}); err != nil {
+	if err := runHook(c, opts); err != nil {
 		t.Fatalf("runHook: %v", err)
 	}
 	var a antigravityAnswer
@@ -187,6 +199,41 @@ func TestAntigravityHookMCPTools(t *testing.T) {
 				t.Errorf("decision = %q (%s), want %q", got.Decision, got.Reason, tc.want)
 			}
 		})
+	}
+}
+
+// TestAntigravityHookPluginMCPTools checks the hook lite-sandbox's
+// Antigravity plugin registers (--antigravity-plugin) recognizes the
+// sandbox's tools under the plugin's server name, lite-sandbox_sandbox, and
+// only there: the settings-file install's server name, or a server sharing
+// the prefix, is another server to it.
+func TestAntigravityHookPluginMCPTools(t *testing.T) {
+	isolateConfig(t)
+	cwd := t.TempDir()
+	opts := hookOptions{antigravityPlugin: true}
+	for _, tc := range []struct {
+		name string
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"eager bash", "mcp_lite-sandbox_sandbox_bash", map[string]any{"command": "ls"}, "auto_approve"},
+		{"eager kill_shell", "mcp_lite-sandbox_sandbox_kill_shell", map[string]any{"shell_id": "1"}, "auto_approve"},
+		{"lazy bash", hook.AntigravityToolCallMCPTool, map[string]any{"ServerName": "lite-sandbox_sandbox", "ToolName": "bash", "Arguments": map[string]any{"command": "ls"}}, "auto_approve"},
+		{"settings-file server name", "mcp_lite-sandbox_bash", map[string]any{"command": "ls"}, "allow"},
+		{"lazy, settings-file server name", hook.AntigravityToolCallMCPTool, map[string]any{"ServerName": "lite-sandbox", "ToolName": "bash"}, "allow"},
+		{"server sharing the prefix", "mcp_lite-sandbox_sandbox_x_bash", map[string]any{"command": "ls"}, "allow"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := runAntigravityHookEventOpts(t, opts, cwd, tc.tool, tc.args); got.Decision != tc.want {
+				t.Errorf("decision = %q (%s), want %q", got.Decision, got.Reason, tc.want)
+			}
+		})
+	}
+
+	got := runAntigravityHookEventOpts(t, opts, cwd, hook.AntigravityToolRunCommand, map[string]any{"CommandLine": "ls"})
+	if got.Decision != "deny" || !strings.Contains(got.Reason, "`mcp_lite-sandbox_sandbox_bash`") || !strings.Contains(got.Reason, `ServerName "lite-sandbox_sandbox"`) {
+		t.Errorf("run_command: %+v, want a deny naming the plugin's server", got)
 	}
 }
 
