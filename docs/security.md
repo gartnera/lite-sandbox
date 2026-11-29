@@ -425,6 +425,34 @@ limit, and a cap on host calls per run. The last one catches a script that
 loops on filesystem operations or sleeps, since time spent in host calls doesn't
 count toward the interpreter's own duration accounting.
 
+
+## JavaScript (`js`, quickjs build tag)
+
+`js` exists only in a binary built with `-tags quickjs`, and only once the
+[quickjs profile](profiles.md#quickjs-javascript) is enabled. It runs on
+modernc.org/quickjs in the server process. The engine performs no I/O: no
+QuickJS std/os module and no module loader is installed, and the only host
+functions registered are console output, timers, `exit`, and running a command.
+
+**Every command a program runs goes through the same pipeline as `bash -c`.**
+The string is parsed, validated by the static pass with the caller's working
+directory and path sets, and run by a nested sandbox interpreter with the
+runtime handlers (and the OS sandbox, when on). Building a command at runtime
+adds nothing a `bash -c "$cmd"` couldn't do. The program's own code isn't
+shell and isn't inspected; it is confined by having no other way out.
+
+- **A refusal ends the run.** It is recorded host-side and the VM is
+  interrupted, which JavaScript can't catch, and no further command is started.
+  So a program can't probe the boundary in a loop.
+- **No approval carries over.** The commands run without the call's approval,
+  as a script's commands do, so `ask` entries apply to each.
+- **Concurrency doesn't widen anything.** Concurrent commands are independent
+  nested interpreters under the same checks, at most 8 at a time.
+- **Resources**: the heap is capped (256 MB), a run may start at most 10,000
+  commands, each command's captured output is capped at 16 MB per stream, and
+  the command timeout interrupts the VM.
+- `js` is refused in wrapped position, since a wrapper would spawn a host `js`.
+
 ## Known Limitations
 
 This is a lightweight, best-effort sandbox based on static analysis. It is **not** a security boundary equivalent to containers, VMs, or seccomp. Known bypasses and limitations:

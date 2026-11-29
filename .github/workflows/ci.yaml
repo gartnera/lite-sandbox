@@ -55,6 +55,8 @@ jobs:
         run: go test ./...
         env:
           OS_SANDBOX_TESTS: "1"
+      - name: Test (quickjs build tag)
+        run: go test -tags quickjs ./tool/bash_sandboxed/ ./config/ ./cmd/
 
   test-macos:
     runs-on: macos-latest
