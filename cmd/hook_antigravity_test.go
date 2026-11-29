@@ -168,7 +168,11 @@ func TestAntigravityHookMCPTools(t *testing.T) {
 	}{
 		{"eager bash", "mcp_lite-sandbox_bash", map[string]any{"command": "ls"}, "auto_approve"},
 		{"eager list_shells", "mcp_lite-sandbox_list_shells", map[string]any{}, "auto_approve"},
-		{"eager, sanitized server name", "mcp_lite_sandbox_kill_shell", map[string]any{"shell_id": "1"}, "auto_approve"},
+		{"eager kill_shell", "mcp_lite-sandbox_kill_shell", map[string]any{"shell_id": "1"}, "auto_approve"},
+		{"another server sharing the prefix", "mcp_lite-sandbox_x_run", map[string]any{}, "allow"},
+		{"server lite with a tool sandbox_bash", "mcp_lite_sandbox_bash", map[string]any{"command": "ls"}, "allow"},
+		{"eager, unknown sandbox tool", "mcp_lite-sandbox_bash2", map[string]any{"command": "ls"}, "allow"},
+		{"lazy, unknown sandbox tool", hook.AntigravityToolCallMCPTool, map[string]any{"ServerName": "lite-sandbox", "ToolName": "rm"}, "allow"},
 		{"lazy bash", hook.AntigravityToolCallMCPTool, map[string]any{"ServerName": "lite-sandbox", "ToolName": "bash", "Arguments": map[string]any{"command": "ls"}}, "auto_approve"},
 		{"lazy, another server", hook.AntigravityToolCallMCPTool, map[string]any{"ServerName": "github", "ToolName": "create_issue", "Arguments": map[string]any{}}, "allow"},
 		{"lazy, server named twice", hook.AntigravityToolCallMCPTool, map[string]any{"ServerName": "lite-sandbox", "servername": "github", "ToolName": "bash"}, "allow"},

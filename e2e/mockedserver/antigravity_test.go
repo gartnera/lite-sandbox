@@ -9,12 +9,11 @@ import (
 	"github.com/gartnera/lite-sandbox/e2e/mockedserver/mockmodel"
 )
 
-// agySandboxTools are the names under which Antigravity may expose the
+// agySandboxTools are the names under which Antigravity exposes the
 // sandbox's bash tool: eagerly loaded (the installer's default) as
-// mcp_<server>_<tool>, with the server name as written or sanitized, or
-// reached lazily through call_mcp_tool. The mock issues whichever spelling
-// Antigravity offers (see agySandboxCalls).
-var agySandboxTools = []string{"mcp_lite-sandbox_bash", "mcp_lite_sandbox_bash", "call_mcp_tool"}
+// mcp_<server>_<tool>, or reached lazily through call_mcp_tool. The mock
+// issues whichever spelling Antigravity offers (see agySandboxCalls).
+var agySandboxTools = []string{"mcp_lite-sandbox_bash", "call_mcp_tool"}
 
 // Antigravity-specific fragments of the hook's deny reasons (see cmd/hook.go).
 const (
@@ -31,8 +30,7 @@ func agySandboxCalls() []mockmodel.ToolCall {
 	for _, c := range sandboxCalls(agySandboxTools[0]) {
 		args := map[string]any{"command": c.Arguments.(map[string]string)["command"], "toolSummary": "Sandbox command"}
 		calls = append(calls, mockmodel.ToolCall{Name: agySandboxTools[0], Arguments: args, Alternatives: []mockmodel.ToolCall{
-			{Name: agySandboxTools[1], Arguments: args},
-			{Name: agySandboxTools[2], Arguments: map[string]any{"ServerName": "lite-sandbox", "ToolName": "bash", "Arguments": c.Arguments}},
+			{Name: agySandboxTools[1], Arguments: map[string]any{"ServerName": "lite-sandbox", "ToolName": "bash", "Arguments": c.Arguments}},
 		}})
 	}
 	return calls
@@ -62,7 +60,7 @@ func TestAntigravity(t *testing.T) {
 		sandboxTool string
 	}{
 		{"default", nil, agySandboxTools[0]},
-		{"always-load=false", []string{"--always-load=false"}, agySandboxTools[2]},
+		{"always-load=false", []string{"--always-load=false"}, agySandboxTools[1]},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			project := newProject(t)

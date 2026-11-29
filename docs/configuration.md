@@ -700,9 +700,9 @@ instead. There are two kinds:
   `~/.pi/agent` or `$PI_CODING_AGENT_DIR`, which holds its settings,
   extensions, MCP servers, and packages, and Antigravity's whole
   `~/.gemini/config` (MCP servers, hooks, rules, skills, plugins, shared by its
-  App, IDE and CLI), the CLI's `~/.gemini/antigravity-cli/settings.json` and
-  `skills/`, `~/.gemini/bin` where `agy` installs itself, `~/.gemini/skills`, and
-  `~/.gemini/AGENTS.md` and `GEMINI.md`). Agent entries are listed only when that
+  App, IDE and CLI), the CLI's `~/.gemini/antigravity-cli/settings.json`,
+  `~/.gemini/AGENTS.md` and `GEMINI.md`, and, where they exist, the CLI's
+  `skills/`, `~/.gemini/skills`, and `~/.gemini/bin`, agy's updater state). Agent entries are listed only when that
   agent's config directory exists.
 
 On Linux, a missing deny-listed directory is created (mode 0700) so it can be

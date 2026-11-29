@@ -88,8 +88,7 @@ Per agent:
   agy      — (Antigravity CLI; "antigravity" also works) registers the MCP
              server in ~/.gemini/config/mcp_config.json, writes a PreToolUse
              hook to ~/.gemini/config/hooks.json that redirects run_command and
-             confines view_file / list_dir / find_by_name / grep_search /
-             write_to_file / replace_file_content to the sandbox's paths
+             confines read_file / write_file / edit_file to the sandbox's paths
              (always: --with-tool-hook is implied), allows the sandbox tools
              and denies run_command in ~/.gemini/antigravity-cli/settings.json,
              and adds a usage directive to ~/.gemini/config/rules/lite-sandbox.md.

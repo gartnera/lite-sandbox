@@ -238,6 +238,22 @@ func TestLaunchUnsupportedAgent(t *testing.T) {
 	}
 }
 
+// TestLaunchUnsupportedAntigravity checks both of Antigravity's names get
+// the reason launch can't support it.
+func TestLaunchUnsupportedAntigravity(t *testing.T) {
+	for _, name := range []string{"agy", "antigravity"} {
+		err := runLaunch(launchCmd, []string{name})
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+		for _, want := range []string{"lite-sandbox install agy", "hooks.json"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: error %q does not mention %q", name, err, want)
+			}
+		}
+	}
+}
+
 // TestShellQuote covers the --dry-run rendering: arguments with shell
 // metacharacters (every generated JSON document has them) must come back
 // quoted, and plain ones unquoted.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -63,18 +64,29 @@ const (
 	AntigravityToolCallMCPTool = "call_mcp_tool"
 )
 
-// Antigravity's PreToolUse decisions, and the names under which it exposes
-// lite-sandbox's eagerly loaded MCP tools (mcp_<server>_<tool>; the
-// underscore form in case it sanitizes the server name).
+// Antigravity's PreToolUse decisions, and the server name lite-sandbox is
+// registered under.
 const (
-	antigravityDecisionAutoApprove          = "auto_approve"
-	antigravityDecisionAllow                = "allow"
-	antigravityDecisionDeny                 = "deny"
-	antigravityDecisionForceAsk             = "force_ask"
-	antigravityMCPServerName                = "lite-sandbox"
-	antigravityEagerMCPToolPrefixHyphenated = "mcp_lite-sandbox_"
-	antigravityEagerMCPToolPrefixUnderscore = "mcp_lite_sandbox_"
+	antigravityDecisionAutoApprove = "auto_approve"
+	antigravityDecisionAllow       = "allow"
+	antigravityDecisionDeny        = "deny"
+	antigravityDecisionForceAsk    = "force_ask"
+	antigravityMCPServerName       = "lite-sandbox"
 )
+
+// AntigravitySandboxMCPTools are the tools lite-sandbox's MCP server serves
+// (keep in sync with newMCPServer). Antigravity declares an eagerly loaded
+// MCP tool to the model as mcp_<server>_<tool> (mcp_lite-sandbox_bash, as
+// the e2e suite observes), so only these exact names are the sandbox's: a
+// prefix match would also take another server's tools (a server named
+// lite-sandbox_x serves mcp_lite-sandbox_x_<tool>).
+var AntigravitySandboxMCPTools = []string{"bash", "kill_shell", "list_shells"}
+
+// antigravityEagerMCPToolName is the name Antigravity gives a sandbox tool
+// it loads eagerly.
+func antigravityEagerMCPToolName(tool string) string {
+	return "mcp_" + antigravityMCPServerName + "_" + tool
+}
 
 // antigravityPathKeys maps each file tool to the argument naming its target.
 var antigravityPathKeys = map[string]string{
@@ -101,7 +113,13 @@ var antigravityWriteTools = []string{
 // loaded MCP tools. Antigravity's matcher is a regular expression; it is
 // anchored so it means the same whether Antigravity matches the whole name
 // or searches it.
-var AntigravityHookMatcher = "^(" + strings.Join(AntigravityHookTools, "|") + "|mcp_lite[-_]sandbox_.*)$"
+var AntigravityHookMatcher = func() string {
+	names := slices.Clone(AntigravityHookTools)
+	for _, t := range AntigravitySandboxMCPTools {
+		names = append(names, regexp.QuoteMeta(antigravityEagerMCPToolName(t)))
+	}
+	return "^(" + strings.Join(names, "|") + ")$"
+}()
 
 // AntigravityHookTools lists the built-in Antigravity tools the hook governs.
 var AntigravityHookTools = []string{
@@ -194,16 +212,17 @@ func IsAntigravityTool(name string) bool {
 }
 
 // IsAntigravitySandboxMCPTool reports whether an Antigravity tool call runs
-// one of lite-sandbox's MCP tools, and which: an eagerly loaded tool
-// (mcp_<server>_<tool>, with the server name as written or with its hyphen
-// replaced) or call_mcp_tool naming the lite-sandbox server.
+// one of lite-sandbox's MCP tools, and which: an eagerly loaded tool under
+// its exact name (antigravityEagerMCPToolName), or call_mcp_tool naming the
+// lite-sandbox server and one of its tools.
 func (e *Event) IsAntigravitySandboxMCPTool() (tool string, ok bool) {
-	for _, prefix := range []string{antigravityEagerMCPToolPrefixHyphenated, antigravityEagerMCPToolPrefixUnderscore} {
-		if t, found := strings.CutPrefix(e.ToolName, prefix); found {
+	for _, t := range AntigravitySandboxMCPTools {
+		if e.ToolName == antigravityEagerMCPToolName(t) {
 			return t, true
 		}
 	}
-	if in, isCall := e.ToolInput.(*AntigravityMCPCallInput); isCall && in.ServerName == antigravityMCPServerName {
+	if in, isCall := e.ToolInput.(*AntigravityMCPCallInput); isCall && in.ServerName == antigravityMCPServerName &&
+		slices.Contains(AntigravitySandboxMCPTools, in.ToolName) {
 		return in.ToolName, true
 	}
 	return "", false

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gartnera/lite-sandbox/internal/hook"
@@ -177,14 +178,25 @@ func TestInstallAntigravityAlias(t *testing.T) {
 
 // TestAntigravityHookMatcher checks the registered matcher covers every
 // governed tool and the sandbox's eager MCP tools, and nothing else.
+func TestAntigravitySandboxMCPToolsInSync(t *testing.T) {
+	var want []string
+	for _, p := range mcpToolPermissions {
+		want = append(want, strings.TrimPrefix(p, mcpToolPrefix))
+	}
+	if !slices.Equal(hook.AntigravitySandboxMCPTools, want) {
+		t.Errorf("hook.AntigravitySandboxMCPTools = %v, the MCP server serves %v", hook.AntigravitySandboxMCPTools, want)
+	}
+}
+
 func TestAntigravityHookMatcher(t *testing.T) {
 	re := regexp.MustCompile(hook.AntigravityHookMatcher)
-	for _, name := range append(slices.Clone(hook.AntigravityHookTools), "mcp_lite-sandbox_bash", "mcp_lite_sandbox_list_shells") {
+	for _, name := range append(slices.Clone(hook.AntigravityHookTools), "mcp_lite-sandbox_bash", "mcp_lite-sandbox_list_shells") {
 		if !re.MatchString(name) {
 			t.Errorf("matcher misses %s", name)
 		}
 	}
-	for _, name := range []string{"read_url_content", "ask_question", "mcp_github_create_issue", "xrun_command", "run_command2"} {
+	for _, name := range []string{"read_url_content", "ask_question", "mcp_github_create_issue", "xrun_command", "run_command2",
+		"mcp_lite-sandbox_x_run", "mcp_lite_sandbox_bash", "mcp_liteXsandbox_bash"} {
 		if re.MatchString(name) {
 			t.Errorf("matcher matches %s", name)
 		}

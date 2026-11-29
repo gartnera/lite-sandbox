@@ -356,19 +356,25 @@ func DefaultDeniedWritePaths() []DeniedPath {
 	// MCP servers, hooks, rules, skills, plugins and global AGENTS.md /
 	// GEMINI.md, all of which it loads and runs outside the sandbox; the
 	// CLI's settings.json holds the permission rules that deny run_command.
-	// ~/.gemini/bin is where agy installs itself. The global instruction
-	// files directly in ~/.gemini are loaded too.
+	// The global instruction files directly in ~/.gemini are loaded too. The
+	// config directory is protected even before it exists, since Antigravity
+	// loads it as soon as it appears (the OS sandbox creates a missing
+	// directory entry); the other directories, the CLI's and the global
+	// skills and ~/.gemini/bin (agy's updater state, agy.version.json), only
+	// when they exist, so none is created where Antigravity never made one.
 	if cfg, cli := AntigravityConfigDir(home), AntigravityCLIDir(home); dirExists(cfg) || dirExists(cli) {
 		gemini := filepath.Dir(cfg)
 		out = append(out,
 			dir(cfg),
 			file(filepath.Join(cli, "settings.json")),
-			dir(filepath.Join(cli, "skills")),
-			dir(filepath.Join(gemini, "bin")),
-			dir(filepath.Join(gemini, "skills")),
 			file(filepath.Join(gemini, "AGENTS.md")),
 			file(filepath.Join(gemini, "GEMINI.md")),
 		)
+		for _, d := range []string{filepath.Join(cli, "skills"), filepath.Join(gemini, "skills"), filepath.Join(gemini, "bin")} {
+			if dirExists(d) {
+				out = append(out, dir(d))
+			}
+		}
 	}
 	return out
 }

@@ -175,6 +175,9 @@ var launchUnsupported = map[string]string{
 
 func runLaunch(cmd *cobra.Command, args []string) error {
 	agent, agentArgs := args[0], args[1:]
+	if alias, ok := installAliases[agent]; ok {
+		agent = alias
+	}
 	targets := launchTargets()
 	i := slices.IndexFunc(targets, func(t launchTarget) bool { return t.name == agent })
 	if i == -1 {

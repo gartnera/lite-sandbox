@@ -593,7 +593,7 @@ Add the hook to `~/.gemini/config/hooks.json`:
   "lite-sandbox": {
     "PreToolUse": [
       {
-        "matcher": "^(run_command|read_file|write_file|edit_file|view_file|list_dir|find_by_name|grep_search|write_to_file|replace_file_content|multi_replace_file_content|generate_image|call_mcp_tool|mcp_lite[-_]sandbox_.*)$",
+        "matcher": "^(run_command|read_file|write_file|edit_file|view_file|list_dir|find_by_name|grep_search|write_to_file|replace_file_content|multi_replace_file_content|generate_image|call_mcp_tool|mcp_lite-sandbox_bash|mcp_lite-sandbox_kill_shell|mcp_lite-sandbox_list_shells)$",
         "hooks": [{"type": "command", "command": "/path/to/lite-sandbox hook", "timeout": 30}]
       }
     ]

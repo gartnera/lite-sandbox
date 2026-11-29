@@ -227,12 +227,23 @@ func TestDefaultDeniedPaths_Antigravity(t *testing.T) {
 	for _, want := range []DeniedPath{
 		{Path: filepath.Join(gemini, "config"), Dir: true},
 		{Path: filepath.Join(gemini, "antigravity-cli", "settings.json")},
-		{Path: filepath.Join(gemini, "bin"), Dir: true},
 		{Path: filepath.Join(gemini, "GEMINI.md")},
 	} {
 		if !slices.Contains(write, want) {
 			t.Errorf("write-denied missing %+v: %v", want, write)
 		}
+	}
+	// Optional directories are listed only once they exist, so the OS
+	// sandbox doesn't create them.
+	bin := DeniedPath{Path: filepath.Join(gemini, "bin"), Dir: true}
+	if slices.Contains(write, bin) {
+		t.Errorf("missing %s listed", bin.Path)
+	}
+	if err := os.MkdirAll(bin.Path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(DefaultDeniedWritePaths(), bin) {
+		t.Errorf("existing %s not listed", bin.Path)
 	}
 	if !slices.Contains(AgentConfigDirs(), filepath.Join(gemini, "config")) {
 		t.Errorf("AgentConfigDirs lacks ~/.gemini/config: %v", AgentConfigDirs())

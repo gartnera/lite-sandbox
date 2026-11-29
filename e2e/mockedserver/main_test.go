@@ -437,13 +437,19 @@ const antigravityReleases = "https://storage.googleapis.com/antigravity-public/a
 // AntigravityRelease, and installs its antigravity member as dir/agy, the
 // name install.sh gives it.
 func installAntigravity(dir, release string) error {
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	if runtime.GOOS == "linux" && isMusl() {
+		platform += "-musl"
+	}
 	asset := map[string]string{
-		"linux/amd64":  "linux-x64/cli_linux_x64.tar.gz",
-		"linux/arm64":  "linux-arm/cli_linux_arm64.tar.gz",
-		"darwin/arm64": "darwin-arm/cli_mac_arm64.tar.gz",
-		"darwin/amd64": "darwin-x64/cli_mac_x64.tar.gz",
-	}[runtime.GOOS+"/"+runtime.GOARCH]
-	if asset == "" || isMusl() {
+		"linux/amd64":      "linux-x64/cli_linux_x64.tar.gz",
+		"linux/arm64":      "linux-arm/cli_linux_arm64.tar.gz",
+		"linux/amd64-musl": "linux-x64-musl/cli_linux_x64_musl.tar.gz",
+		"linux/arm64-musl": "linux-arm-musl/cli_linux_arm64_musl.tar.gz",
+		"darwin/arm64":     "darwin-arm/cli_mac_arm64.tar.gz",
+		"darwin/amd64":     "darwin-x64/cli_mac_x64.tar.gz",
+	}[platform]
+	if asset == "" {
 		return fmt.Errorf("no antigravity release for %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
 	want := ""
