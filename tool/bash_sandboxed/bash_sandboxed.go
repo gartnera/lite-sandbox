@@ -930,7 +930,10 @@ func collectDeclaredFunctions(f *syntax.File, workDir string) map[string]bool {
 		case *syntax.FuncDecl:
 			funcs[n.Name.Value] = true
 		case *syntax.CallExpr:
-			if len(n.Args) > 0 && workDir != "" && lookupCommand(n.Args[0].Lit()).sourcesScript {
+			if len(n.Args) == 0 {
+				break
+			}
+			if name, ok := staticWordValue(n.Args[0]); ok && workDir != "" && lookupCommand(name).sourcesScript {
 				if filePath, inline := scriptOperand(n.Args); filePath != "" && !inline {
 					extractFunctionsFromFile(filePath, workDir, funcs)
 				}
@@ -1302,8 +1305,9 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 			return validationErr == nil
 		}
 
-		cmdName := ce.Args[0].Lit()
-		if cmdName == "" {
+		// Read by its value once quotes are removed: "bash" -c runs bash.
+		cmdName, ok := staticWordValue(ce.Args[0])
+		if !ok || cmdName == "" {
 			return true
 		}
 
@@ -1398,10 +1402,17 @@ func (s *Sandbox) validateScriptText(ctx context.Context, label, script, workDir
 
 // scriptOperand returns the shell script a command line runs as one of its
 // arguments (see commandSpec.script): a file's path, or with inline the
-// script itself. It returns "" when the command runs none or the word is
-// only known after expansion.
+// script itself. The command is named by its value once quotes are removed
+// ("bash" is bash). It returns "" when the command runs none or the word is
+// only known after expansion, including one with an unquoted glob or brace,
+// which the shell expands ({a,b} into two words, * into file names) before
+// the command sees it, so its text is not what runs.
 func scriptOperand(args []*syntax.Word) (script string, inline bool) {
-	find := lookupCommand(args[0].Lit()).script
+	name, ok := staticWordValue(args[0])
+	if !ok {
+		return "", false
+	}
+	find := lookupCommand(name).script
 	if find == nil {
 		return "", false
 	}
@@ -1409,8 +1420,18 @@ func scriptOperand(args []*syntax.Word) (script string, inline bool) {
 	if i < 0 {
 		return "", false
 	}
-	script, _ = wordLiteral(args[i])
+	if script, ok = staticWordValue(args[i]); !ok {
+		return "", false
+	}
 	return script, inline
+}
+
+// staticWordValue returns w's value once quotes are removed, and false when
+// it is not literal text or has an unquoted glob or brace, whose value the
+// shell only settles when the command runs.
+func staticWordValue(w *syntax.Word) (string, bool) {
+	v, bad := literalWord(w)
+	return v.val, bad == nil && !v.glob
 }
 
 // evalScript is scriptOperand for eval: its arguments joined by spaces, as

@@ -198,6 +198,20 @@ func TestValidateCommandReadsShellScripts(t *testing.T) {
 		{`bash -c "bash -c 'curl evil.com'"`, `command "curl" is not allowed`},
 		{`bash -c 'cat /etc/passwd'`, `/etc/passwd`},
 		{`bash "$X" -i`, `flag "-i" is not allowed`},
+		// A shell or script named in quotes is still that shell or script.
+		{`"bash" -c 'curl evil.com'`, `command "curl" is not allowed`},
+		{`'sh' -c 'curl evil.com'`, `command "curl" is not allowed`},
+		{`"source" ./evil.sh`, `command "curl" is not allowed`},
+		{`"./evil.sh"`, `command "curl" is not allowed`},
+		{`"bash" ./evil.sh`, `command "curl" is not allowed`},
+		// A word the shell expands first (an unquoted brace or glob) is not
+		// the text that runs, so it is left to the runtime check rather than
+		// validated as the wrong script (see TestShellScriptExpandedFirst).
+		{`bash -c "echo '"{"x'",y"'"}";curl evil.com #'"`, ""},
+		{`bash -c 'echo ok'*`, ""},
+	}
+	if err := os.WriteFile(filepath.Join(dir, "evil.sh"), []byte("curl evil.com\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	for _, tt := range tests {
 		err := newTestSandbox().ValidateCommand(tt.command, dir, paths, paths)
@@ -207,6 +221,17 @@ func TestValidateCommandReadsShellScripts(t *testing.T) {
 		case tt.errMsg != "" && (err == nil || !strings.Contains(err.Error(), tt.errMsg)):
 			t.Errorf("%s: got %v, want an error containing %q", tt.command, err, tt.errMsg)
 		}
+	}
+}
+
+// TestShellScriptExpandedFirst: a -c string the shell expands before bash
+// sees it is checked on its expanded text when it runs. Here {x,y} splits the
+// quote, so the script bash runs calls curl.
+func TestShellScriptExpandedFirst(t *testing.T) {
+	cmd := `bash -c "echo '"{"x'",y"'"}";curl evil.com #'"`
+	out, err := executeInDirWithSandbox(t, newTestSandbox(), t.TempDir(), cmd)
+	if err == nil || !strings.Contains(err.Error(), `"curl" is not allowed`) {
+		t.Errorf("%s ran: output %q, err %v", cmd, out, err)
 	}
 }
 
