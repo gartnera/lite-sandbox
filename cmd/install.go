@@ -19,6 +19,7 @@ import (
 var installWithToolHook bool
 var installBashASTHookMode bool
 var installAlwaysLoad bool
+var installClaudePlugin bool
 
 // mcpToolPermissions are the Claude Code permission entries auto-allowed for the
 // lite-sandbox MCP server: the bash tool and its background-process management
@@ -48,13 +49,18 @@ every detected one. Pass agent names to configure an explicit set instead:
 
 Per agent:
 
-  claude   — adds the MCP server to ~/.claude.json, auto-allows the
+  claude   — writes lite-sandbox's Claude Code plugins to ~/.claude/skills
+             (honoring CLAUDE_CONFIG_DIR), each of which you can turn on or
+             off in /plugin: lite-sandbox (the MCP server, a hook that blocks
+             the built-in Bash and Monitor tools with a redirect and
+             pre-approves the sandbox tools, also in subagents, skills and
+             plan mode, and the usage directive), lite-sandbox-file-tools (on
+             with --with-tool-hook) and lite-sandbox-bash-ast (on, in place of
+             lite-sandbox, with --bash-ast-hook-mode). With --plugin=false it
+             instead adds the MCP server to ~/.claude.json, auto-allows the
              mcp__lite-sandbox__* tools and denies the built-in Bash tool in
-             ~/.claude/settings.json, registers a PreToolUse hook that
-             pre-approves those tools inside subagents and skills (which do
-             not inherit permissions.allow — anthropics/claude-code#18950),
-             and adds a usage directive to ~/.claude/CLAUDE.md (all honoring
-             CLAUDE_CONFIG_DIR, under which .claude.json also lives)
+             ~/.claude/settings.json, registers the hooks there, and adds a
+             usage directive to ~/.claude/CLAUDE.md
   codex    — registers the MCP server and a PreToolUse hook in
              ~/.codex/config.toml (honoring CODEX_HOME) and adds a usage
              directive to ~/.codex/AGENTS.md; Codex has no permission deny, so
@@ -93,6 +99,11 @@ Per agent:
              and denies run_command in ~/.gemini/antigravity-cli/settings.json,
              and adds a usage directive to ~/.gemini/config/rules/lite-sandbox.md.
              The ~/.gemini/config files also apply to the Antigravity App and IDE.
+
+For claude's default plugin install, --with-tool-hook and --bash-ast-hook-mode
+only choose which of the plugins start enabled (see above); all three are
+written either way. The rest of this describes the hook they correspond to,
+which --plugin=false registers in settings.json.
 
 With --with-tool-hook, registers a PreToolUse hook that governs the built-in
 tools instead of the blunt Bash deny: it blocks the built-in Bash and Monitor
@@ -149,6 +160,8 @@ func init() {
 		"statically AST-check the built-in Bash tool in the hook instead of redirecting it — Bash still runs unsandboxed (no runtime enforcement), no MCP server, no Bash deny; combine with --with-tool-hook to also confine Read/Write/Edit")
 	installCmd.Flags().BoolVar(&installAlwaysLoad, "always-load", true,
 		"exempt the sandbox MCP tools from tool-search deferral so they load at session start (claude: alwaysLoad; codex: omit_tools_from=[\"deferred\"]); --always-load=false to defer them")
+	installCmd.Flags().BoolVar(&installClaudePlugin, "plugin", true,
+		"claude: set up Claude Code with lite-sandbox's plugins in its skills directory; --plugin=false writes the MCP server, permissions, hooks and directive into Claude Code's settings files instead")
 	installCmd.Flags().StringVar(&installMode, "mode", "",
 		"enforcement mode to write into the sandbox config: open, denylist, or allowlist (default: leave the config's mode alone, i.e. allowlist for a new config)")
 	installCmd.Flags().BoolVar(&installCodex, "codex", false,
@@ -350,7 +363,9 @@ func runInstall(cmd *cobra.Command, args []string) error {
 	return errors.Join(errs...)
 }
 
-// runInstallClaude configures Claude Code: MCP server in ~/.claude.json,
+// runInstallClaude configures Claude Code: by default by writing lite-sandbox's
+// plugins into its skills directory (installClaudePlugins); with
+// --plugin=false, with the MCP server in ~/.claude.json,
 // permissions + optional PreToolUse hook in ~/.claude/settings.json, and a
 // usage directive in ~/.claude/CLAUDE.md. All paths honor CLAUDE_CONFIG_DIR
 // the way Claude Code does (see claudePaths).
@@ -361,6 +376,14 @@ func runInstallClaude(binPath string) error {
 	}
 	if err := os.MkdirAll(claudeDir, 0755); err != nil {
 		return fmt.Errorf("failed to create %s: %w", claudeDir, err)
+	}
+	if installClaudePlugin {
+		if err := installClaudePlugins(claudeDir, binPath, claudeInstallOptions()); err != nil {
+			return fmt.Errorf("failed to write the Claude Code plugins: %w", err)
+		}
+		fmt.Println("\n✓ Claude Code installation complete!")
+		fmt.Println("Restart Claude Code for the changes to take effect. Turn the plugins on or off with /plugin.")
+		return nil
 	}
 	settingsPath := filepath.Join(claudeDir, "settings.json")
 

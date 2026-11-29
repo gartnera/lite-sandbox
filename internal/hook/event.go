@@ -23,6 +23,12 @@ const (
 	// for a tool call. Its payload carries the same tool_name, tool_input,
 	// cwd and permission_mode as PreToolUse.
 	EventPermissionRequest EventName = "PermissionRequest"
+	// EventSessionStart fires when a Claude Code session starts, resumes, is
+	// cleared, or is compacted; EventSubagentStart when a subagent is spawned.
+	// lite-sandbox's Claude Code plugin answers both with the usage directive
+	// as additional context, in place of the CLAUDE.md lines `install` writes.
+	EventSessionStart  EventName = "SessionStart"
+	EventSubagentStart EventName = "SubagentStart"
 )
 
 // PermissionMode is the session's current permission posture.

@@ -27,7 +27,11 @@ import (
 // Codex's file-editing tool (Claude never emits it, so it is a harmless no-op
 // there). The hook itself re-checks the tool name, so the matcher is just an
 // optimization that avoids invoking the binary for unrelated tools.
-const hookToolMatcher = "Bash|Monitor|Read|Edit|Write|NotebookEdit|Glob|Grep|apply_patch"
+const hookToolMatcher = bashValidateMatcher + "|" + fileToolMatcher + "|apply_patch"
+
+// fileToolMatcher is Claude Code's built-in file tools whose paths the hook
+// confines to the sandbox's readable and writable paths.
+const fileToolMatcher = "Read|Edit|Write|NotebookEdit|Glob|Grep"
 
 // bashValidateMatcher is the matcher used in --bash-ast-hook-mode, where the
 // hook only governs the built-in shell tools (validating their command rather
@@ -42,6 +46,16 @@ const bashValidateMatcher = "Bash|Monitor"
 const (
 	mcpToolPrefix  = "mcp__lite-sandbox__"
 	mcpToolMatcher = "mcp__lite-sandbox__.*"
+)
+
+// claudePluginMCPToolPrefix is how Claude Code names the sandbox's MCP tools
+// when lite-sandbox's Claude Code plugin (see claude_plugin.go)
+// declares the server: mcp__plugin_<plugin>_<server>__<tool>, with the plugin
+// named lite-sandbox and its server sandbox. claudePluginMCPToolMatcher is
+// the plugin's hooks.json matcher for them.
+const (
+	claudePluginMCPToolPrefix  = "mcp__plugin_lite-sandbox_sandbox__"
+	claudePluginMCPToolMatcher = "mcp__plugin_lite-sandbox_sandbox__.*"
 )
 
 // grokMCPToolPrefix is how Grok Build names the sandbox's MCP tools:
@@ -76,7 +90,7 @@ func isSandboxBashTool(event *hook.Event) bool {
 	case event.FromOpencode():
 		return event.ToolName == opencodeMCPToolPrefix+"bash"
 	}
-	return event.ToolName == mcpToolPrefix+"bash"
+	return event.ToolName == mcpToolPrefix+"bash" || event.ToolName == claudePluginMCPToolPrefix+"bash"
 }
 
 // isSandboxMCPTool reports whether the event is a call to any of the
@@ -92,7 +106,23 @@ func isSandboxMCPTool(event *hook.Event) bool {
 	case event.FromOpencode():
 		return strings.HasPrefix(event.ToolName, opencodeMCPToolPrefix)
 	}
-	return strings.HasPrefix(event.ToolName, mcpToolPrefix) || strings.HasPrefix(event.ToolName, grokMCPToolPrefix)
+	return strings.HasPrefix(event.ToolName, mcpToolPrefix) ||
+		isClaudePluginMCPTool(event.ToolName) ||
+		strings.HasPrefix(event.ToolName, grokMCPToolPrefix)
+}
+
+// sandboxMCPToolNames are the tools the sandbox's MCP server registers
+// (newMCPServer).
+var sandboxMCPToolNames = []string{"bash", "kill_shell", "list_shells"}
+
+// isClaudePluginMCPTool reports whether name is one of the sandbox's tools
+// under the Claude Code plugin's naming. It matches the tool names exactly
+// rather than the prefix, which another MCP server's tools could share: a
+// server named plugin_lite-sandbox_sandbox, or the plugin's own server under
+// a longer name, would otherwise be pre-approved too.
+func isClaudePluginMCPTool(name string) bool {
+	tool, ok := strings.CutPrefix(name, claudePluginMCPToolPrefix)
+	return ok && slices.Contains(sandboxMCPToolNames, tool)
 }
 
 // hookOptions are the hook's flags, fixed by the installer when it registers
@@ -109,6 +139,21 @@ type hookOptions struct {
 	// it the call is pre-approved like any other and the sandbox's deny list
 	// refuses it. Set by --config-requests.
 	configRequests bool
+	// claudePlugin says the hook was registered by lite-sandbox's Claude Code
+	// plugin, whose MCP server Claude Code names
+	// mcp__plugin_lite-sandbox_sandbox__* rather than mcp__lite-sandbox__*, so
+	// the hook's redirects and directives name that tool instead. Set by
+	// --claude-plugin.
+	claudePlugin bool
+}
+
+// claudeSandboxTool is the name Claude Code gives the sandbox's bash tool
+// under these options.
+func (o hookOptions) claudeSandboxTool() string {
+	if o.claudePlugin {
+		return claudePluginMCPToolPrefix + "bash"
+	}
+	return mcpToolPrefix + "bash"
 }
 
 var hookFlags hookOptions
@@ -137,7 +182,11 @@ var hookCmd = &cobra.Command{
 		"--config-requests) knows the user was asked before it runs the change. " +
 		"Likewise a bash tool call that runs a command whose commands entry has ask: true.\n\n" +
 		"With --validate-bash, a built-in Bash command that runs such a command is answered " +
-		"\"ask\" when the agent puts an ask to the user (Claude Code), and denied otherwise.",
+		"\"ask\" when the agent puts an ask to the user (Claude Code), and denied otherwise.\n\n" +
+		"For Claude Code's SessionStart and SubagentStart events, it adds the usage directive to the " +
+		"context (lite-sandbox's Claude Code plugin registers it for both). With --claude-plugin, " +
+		"the sandbox's MCP tools are named as the plugin declares them " +
+		"(mcp__plugin_lite-sandbox_sandbox__*) in its redirects and directive.",
 	Hidden: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runHook(cmd, hookFlags)
@@ -149,6 +198,8 @@ func init() {
 		"validate the built-in Bash command through the sandbox and allow it when it passes, instead of denying it")
 	hookCmd.Flags().BoolVar(&hookFlags.configRequests, "config-requests", false,
 		"ask the user to approve each `lite-sandbox config` command run with the sandbox's bash tool (the server runs only those the hook asked about)")
+	hookCmd.Flags().BoolVar(&hookFlags.claudePlugin, "claude-plugin", false,
+		"name the sandbox's MCP tools as lite-sandbox's Claude Code plugin declares them (mcp__plugin_lite-sandbox_sandbox__*)")
 	rootCmd.AddCommand(hookCmd)
 }
 
@@ -177,6 +228,9 @@ func runHook(cmd *cobra.Command, opts hookOptions) error {
 			return d.Write(out)
 		}
 		return nil
+	}
+	if event.HookEventName == hook.EventSessionStart || event.HookEventName == hook.EventSubagentStart {
+		return sessionDirective(event, opts).Write(out)
 	}
 	if event.HookEventName != hook.EventPreToolUse {
 		// Not our event; defer.
@@ -212,6 +266,20 @@ func runAntigravityHook(event *hook.Event, perr error, out, errOut io.Writer) er
 		decision = evaluate(event, hookOptions{})
 	}
 	return decision.WriteAntigravity(out)
+}
+
+// sessionDirective answers a Claude Code SessionStart or SubagentStart event
+// with the usage directives as additional context. lite-sandbox's Claude Code
+// plugin registers it for both, since a plugin can't add to CLAUDE.md, and a
+// subagent may not see what SessionStart added to the main conversation. The
+// config request directive is included only when the hook puts config
+// requests to the user (--config-requests).
+func sessionDirective(event *hook.Event, opts hookOptions) *hook.ContextDecision {
+	directives := claudeDirectivesFor(opts.claudeSandboxTool())
+	if !opts.configRequests {
+		directives = directives[:1]
+	}
+	return hook.NewContextDecision(event.HookEventName, strings.Join(directives, "\n\n"))
 }
 
 // evaluate returns a decision for a governed tool call, or nil to defer to
@@ -267,7 +335,7 @@ func evaluateTool(event *hook.Event, opts hookOptions) *hook.Decision {
 	// --bash-ast-hook-mode.
 	if event.IsShellTool() && (!validateBash || event.FromOpencode() || event.FromAntigravity() ||
 		(event.FromPi() && event.ToolName == hook.PiToolPowerShell)) {
-		return denyBuiltinBash(event)
+		return denyBuiltinBash(event, opts)
 	}
 	if d := denyUninspectableGrokInput(event); d != nil {
 		return d
@@ -623,7 +691,7 @@ func denyUninspectableAntigravityInput(event *hook.Event) *hook.Decision {
 // denyBuiltinBash blocks a built-in shell tool and points the model at the
 // sandboxed MCP tool, which runs the same command through lite-sandbox's
 // validation and path boundaries. The built-in shell tools have no sandbox.
-func denyBuiltinBash(event *hook.Event) *hook.Decision {
+func denyBuiltinBash(event *hook.Event, opts hookOptions) *hook.Decision {
 	if !event.IsShellTool() {
 		return nil
 	}
@@ -635,7 +703,7 @@ func denyBuiltinBash(event *hook.Event) *hook.Decision {
 			event.ToolName, grokRedirectHint,
 		))
 	}
-	tool := "mcp__lite-sandbox__bash"
+	tool := opts.claudeSandboxTool()
 	if event.FromPi() {
 		tool = piMCPToolPrefix + "bash"
 	}

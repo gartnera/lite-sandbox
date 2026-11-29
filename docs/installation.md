@@ -95,7 +95,8 @@ Grok Build isn't supported. Its `GROK_CONFIG` overlay only accepts soft settings
 
 | Agent | What `install` writes | What `launch` passes |
 | --- | --- | --- |
-| Claude Code | MCP server in `~/.claude.json` | `--mcp-config` (without `--strict-mcp-config`, so your servers still load) |
+| Claude Code | [Plugins](#claude-code) in `~/.claude/skills` carrying the MCP server, hooks and directive; with `--plugin=false`, the rows below | |
+| | MCP server in `~/.claude.json` | `--mcp-config` (without `--strict-mcp-config`, so your servers still load) |
 | | Permissions + `PreToolUse` and `PermissionRequest` hooks in `~/.claude/settings.json` | `--settings`, merged with your `settings.json` |
 | | Usage directive in `~/.claude/CLAUDE.md` | `--append-system-prompt` |
 | Codex | `[mcp_servers.lite-sandbox]` in `config.toml` | `-c mcp_servers.lite-sandbox.*` overrides |
@@ -145,7 +146,28 @@ Because it configures one session rather than every project, `launch` is stricte
 
 ## Claude Code
 
-For Claude Code, `lite-sandbox install` (or `lite-sandbox install claude`):
+For Claude Code, `lite-sandbox install` (or `lite-sandbox install claude`) writes three lite-sandbox plugins into Claude Code's skills directory, `~/.claude/skills` (`$CLAUDE_CONFIG_DIR/skills` when that is set). Claude Code loads a directory there holding a `.claude-plugin/plugin.json` as a [skills-directory plugin](https://code.claude.com/docs/en/plugins/loading.md), in every session and with no marketplace, as `<name>@skills-dir`. `install` touches nothing else in Claude Code's config, and each plugin can be turned on or off with `/plugin` (or `claude plugin enable|disable <name>@skills-dir`, which set `enabledPlugins` in `settings.json`):
+
+| Plugin | What it does | On by default |
+|---|---|---|
+| `lite-sandbox` | The MCP server (`lite-sandbox serve-mcp --config-requests`, with [`alwaysLoad`](#always-load)); a `PreToolUse` hook that blocks the built-in `Bash` and `Monitor` with a redirect to the sandbox tool and pre-approves the sandbox tools, also in subagents and skills, asking you about [config requests](configuration.md#config-requests-the-agent-runs-lite-sandbox-config-with-your-approval) and [commands that ask first](configuration.md#commands-that-ask-first); the plan-mode `PermissionRequest` hook; the usage directive; and a `blocked-command` skill on handling a rejected command | unless `--bash-ast-hook-mode` |
+| `lite-sandbox-file-tools` | Confines `Read`, `Glob` and `Grep` to the sandbox's readable paths and `Write`, `Edit` and `NotebookEdit` to its writable ones (see [Built-in tool boundaries](#built-in-tool-boundaries)) | with `--with-tool-hook` |
+| `lite-sandbox-bash-ast` | AST-checks the built-in `Bash` and `Monitor` in place (see [AST-check mode](#ast-check-mode---bash-ast-hook-mode)); no MCP server | with `--bash-ast-hook-mode` |
+
+The flags only choose which plugins start enabled (the manifest's `defaultEnabled`); a choice you make in `/plugin` overrides it. Use `lite-sandbox` or `lite-sandbox-bash-ast`, not both: with both on, the `lite-sandbox` hook's deny wins and `Bash` stays blocked. `lite-sandbox-file-tools` goes with either.
+
+The plugins' hook and MCP server commands name the `lite-sandbox` binary by its absolute path, as the settings-file install does, so rerun `install` after moving it. A rerun replaces the three plugin directories; a directory of the same name that isn't a lite-sandbox plugin is left alone and reported. How the plugins differ from the settings-file install below:
+
+- **`Bash` is blocked by the hook, not a permission rule.** A plugin can't add permission rules, so `Bash` is still offered to the model, and the hook blocks each call with the redirect, as with `--with-tool-hook` (see [Bash: hook vs. permission deny](#bash-hook-vs-permission-deny)). The hooks that guard built-in tools are registered with `"onFailure": "block"`, so a hook that can't run blocks the call. Disabling the `lite-sandbox` plugin, `disableAllHooks`, or a managed `allowManagedHooksOnly` (unless your organization force-enables the plugin) turns the block off along with the rest of the plugin.
+- **The directive comes from a hook.** Plugins can't add to `CLAUDE.md`, so `SessionStart` (startup, resume, `/clear`, compaction) and `SubagentStart` hooks add the usage directive to the context.
+- **The tools have the plugin's names.** Claude Code names a plugin's MCP tools `mcp__plugin_<plugin>_<server>__<tool>`, so the sandbox's bash tool is `mcp__plugin_lite-sandbox_sandbox__bash`. Permission rules and hooks of your own that name `mcp__lite-sandbox__*` don't match it.
+- **Managed settings can turn skills-directory plugins off.** An organization that sets `strictPluginOnlyCustomization`, or a `strictKnownMarketplaces` list without a `skills-dir` entry, keeps them from loading, without an error. Use `--plugin=false` there.
+
+Restart Claude Code after running the install command.
+
+### Settings-file install (`--plugin=false`)
+
+With `--plugin=false`, `lite-sandbox install claude`:
 1. Adds the MCP server (`lite-sandbox serve-mcp --config-requests`) to `~/.claude.json` (user-scoped) with `"alwaysLoad": true` (see [`--always-load`](#always-load) below)
 2. Adds allow rules for the lite-sandbox MCP tools (`bash`, `kill_shell`, `list_shells`) **and denies the built-in `Bash` tool** in `~/.claude/settings.json`
 3. Registers a `PreToolUse` hook matching `mcp__lite-sandbox__.*` that allows those tools. Subagents and skills don't inherit `permissions.allow` from `settings.json` ([anthropics/claude-code#18950](https://github.com/anthropics/claude-code/issues/18950)), but hooks still fire there, so this keeps the sandbox tools prompt-free inside them. It grants nothing the allow rules don't: the tools validate every command themselves, and a `permissions.deny` rule still overrides a hook allow. The one bash command it doesn't allow is a [config request](configuration.md#config-requests-the-agent-runs-lite-sandbox-config-with-your-approval), a lone `lite-sandbox config ...` that the agent runs to change the sandbox's policy. For that command the hook answers `ask` (unless it only reads, such as `--help` or `lite-sandbox config show`), so you approve each change (the hook is registered as `lite-sandbox hook --config-requests`). It answers `ask` the same way for a command that runs a [command that asks first](configuration.md#commands-that-ask-first) (`commands` entry with `ask: true`).
@@ -156,10 +178,10 @@ All of these honor `CLAUDE_CONFIG_DIR` the way Claude Code does: when it is set,
 
 Denying the built-in `Bash` tool leaves Claude Code no unvalidated shell, so every command goes through AST validation and, if enabled, the OS sandbox. Claude Code applies `Bash` permission rules to its [`Monitor`](https://code.claude.com/docs/en/tools-reference#monitor-tool) tool too, which runs a command in the background and streams its output to the model, so the deny covers it as well.
 
-To extend the sandbox to Claude Code's **built-in tools**, add `--with-tool-hook`:
+To extend the sandbox to Claude Code's **built-in tools** in this install, add `--with-tool-hook`:
 
 ```bash
-lite-sandbox install --with-tool-hook
+lite-sandbox install claude --plugin=false --with-tool-hook
 ```
 
 This widens the `PreToolUse` hook matcher. Besides allowing the `mcp__lite-sandbox__*` tools, the hook then (1) blocks the built-in `Bash` and `Monitor` tools with a message redirecting the model to `mcp__lite-sandbox__bash`, and (2) denies `Read` outside the sandbox's readable paths and `Write`/`Edit`/`NotebookEdit` outside its writable paths (see [Built-in tool boundaries](#built-in-tool-boundaries)). It is off by default. When on, the hook blocks `Bash` instead of the permission `deny` rule, so the redirect message reaches the model.
@@ -167,8 +189,8 @@ This widens the `PreToolUse` hook matcher. Besides allowing the `mcp__lite-sandb
 To keep using Claude Code's own `Bash` tool with a static check in front of it, add `--bash-ast-hook-mode`:
 
 ```bash
-lite-sandbox install --bash-ast-hook-mode                  # AST-check Bash only
-lite-sandbox install --with-tool-hook --bash-ast-hook-mode # AST-check Bash + confine Read/Write/Edit
+lite-sandbox install claude --plugin=false --bash-ast-hook-mode                  # AST-check Bash only
+lite-sandbox install claude --plugin=false --with-tool-hook --bash-ast-hook-mode # AST-check Bash + confine Read/Write/Edit
 ```
 
 In this mode the hook parses each `Bash` and `Monitor` command and checks it against the same whitelist and path boundaries as the bash tool. It allows the command without a permission prompt if it passes and denies it with the validation error if it doesn't; a passing command that runs a [command that asks first](configuration.md#commands-that-ask-first) gets Claude Code's permission prompt instead (Codex, which runs a tool call it is answered `ask` for instead of asking, gets a denial: the hook recognizes its events by the `turn_id` and `model` fields Codex adds). **`Bash` and `Monitor` still run unsandboxed.** There is no runtime enforcement, only the static check, so this is weaker than running commands through the MCP tool (see [Built-in tool boundaries](#built-in-tool-boundaries)). Since nothing is redirected to the MCP tool, this mode **does not configure the MCP server** (no MCP allow, no `CLAUDE.md` directive). On its own it governs only `Bash` and `Monitor`; add `--with-tool-hook` to also confine the built-in `Read`/`Write`/`Edit` tools.
@@ -177,7 +199,7 @@ In this mode the hook parses each `Bash` and `Monitor` command and checks it aga
 
 ### `--always-load`
 
-Claude Code's [Tool Search](https://docs.claude.com/en/docs/claude-code/mcp) defers MCP tool definitions by default and loads them on demand. With the built-in `Bash` tool denied, the sandbox `bash` tool is needed on almost every turn, so `install claude` sets `"alwaysLoad": true` on the MCP server entry. Its tools are then present at session start instead of appearing only after a Tool Search:
+Claude Code's [Tool Search](https://docs.claude.com/en/docs/claude-code/mcp) defers MCP tool definitions by default and loads them on demand. With the built-in `Bash` tool denied, the sandbox `bash` tool is needed on almost every turn, so `install claude` sets `"alwaysLoad": true` on the MCP server entry: in the `lite-sandbox` plugin's `.mcp.json`, or in `~/.claude.json` with `--plugin=false`. Its tools are then present at session start instead of appearing only after a Tool Search:
 
 ```jsonc
 // ~/.claude.json
@@ -199,8 +221,6 @@ lite-sandbox install claude --always-load=false
 ```
 
 Codex works the same way. Newer Codex models defer MCP tools behind Codex's `tool_search` by default, so `install codex` sets `omit_tools_from = ["deferred"]` on its server table, which keeps the sandbox tools in the model's initial tool list. `--always-load=false` omits it there too. For Antigravity CLI, `install agy` marks the sandbox's tools `"eager": true` in `mcp_config.json`, so they're declared to the model up front instead of being reached through `call_mcp_tool`; `--always-load=false` leaves them lazy. The flag does nothing for opencode, Crush, and Grok Build (which always reaches MCP tools through its `search_tool`/`use_tool` pair; opencode v2 reaches them through Code Mode), or in `--bash-ast-hook-mode` (which doesn't configure the MCP server).
-
-Restart the agent after running the install command.
 
 ## OpenAI Codex CLI
 
@@ -453,7 +473,7 @@ Things to know about Grok's hook runner:
 - **It fails open.** A hook that crashes or times out doesn't block the call. The installer sets a 30-second timeout (Grok's default is 5) and adds the shell deny rule as a backstop that holds even when the hook doesn't answer.
 - **It truncates large inputs.** A tool input over 128 KiB reaches the hook as a clipped string with no usable path or command. For the tools it governs, the hook denies such a call instead of deferring (except in `open` mode) and tells the model to split it, e.g. a large `write` into a smaller write plus edits. Arguments that don't decode (a path that isn't a string) are denied the same way, since Grok's own parsing may still accept them. Every path spelling a call sets is checked, and keys are matched case-sensitively, as Grok matches them.
 - **It clips deny reasons to 256 characters** before the model sees them, so lite-sandbox sends Grok shorter denials than Claude Code gets, with the verdict and the fix first. The audit log keeps the full reason.
-- **It also loads Claude Code's config** by default: hooks and permissions from `~/.claude/settings.json`, MCP servers from `~/.claude.json`, and `~/.claude/CLAUDE.md`. A Claude Code install of lite-sandbox therefore also applies to Grok. The hook understands Grok's tool names whichever file registered it. If the two agents were installed in different modes, both hooks run and the first denial wins, and a default Claude Code install's `Bash` deny rule blocks Grok's shell too, even under `install grok --bash-ast-hook-mode`. Set `[compat.claude] hooks = false` (or `mcps`, `agents`) in `~/.grok/config.toml` to stop Grok reading them.
+- **It also loads Claude Code's config** by default: hooks and permissions from `~/.claude/settings.json`, MCP servers from `~/.claude.json`, and `~/.claude/CLAUDE.md`. A Claude Code install of lite-sandbox with `--plugin=false` therefore also applies to Grok. The default plugin install writes none of those files, so it doesn't; use `install grok` for Grok. The hook understands Grok's tool names whichever file registered it. If the two agents were installed in different modes, both hooks run and the first denial wins, and a default Claude Code install's `Bash` deny rule blocks Grok's shell too, even under `install grok --bash-ast-hook-mode`. Set `[compat.claude] hooks = false` (or `mcps`, `agents`) in `~/.grok/config.toml` to stop Grok reading them.
 
 Grok's own sandbox mode (`grok --sandbox workspace|read-only|strict`, Landlock on Linux and Seatbelt on macOS) is a separate, optional layer. It applies to the Grok process and everything it spawns, including `lite-sandbox serve-mcp` and the hook. The installer doesn't turn it on.
 
@@ -713,7 +733,7 @@ Enable it at install time:
 lite-sandbox install --with-tool-hook
 ```
 
-This registers a `PreToolUse` hook (`lite-sandbox hook`) in `~/.claude/settings.json`. On each matching tool call it:
+With the default [plugin install](#claude-code), this turns on the `lite-sandbox-file-tools` plugin, whose `PreToolUse` hook confines the file tools; the `lite-sandbox` plugin's hook already redirects `Bash` and `Monitor` and allows the sandbox's own tools, which it names `mcp__plugin_lite-sandbox_sandbox__*`. With `--plugin=false`, it registers one `PreToolUse` hook (`lite-sandbox hook`) in `~/.claude/settings.json` that does all of the following. On each matching tool call the hook:
 
 - **redirects `Bash` and `Monitor`**: the built-in shell tools are denied with a message telling the model to use `mcp__lite-sandbox__bash` instead (for a `Monitor` watch, to run it in a background shell with `run_in_background`, written to exit, printing a line, once the condition it waits for is met so that its finishing is the signal). A `Monitor` call that watches a WebSocket instead of running a command runs no shell, so it defers to Claude Code's own prompt;
 - **denies reads** (`Read`, and `Grep`/`Glob` with an explicit `path`) outside the readable paths;
@@ -728,12 +748,13 @@ The path boundaries are computed the same way as the bash tool's (see `cmd/serve
 
 ### Bash: hook vs. permission deny
 
-`PreToolUse` hooks run *after* `permissions.deny`, and a matching deny rule blocks a call whatever the hook returns, so a `deny` rule and the hook can't both handle `Bash` (nor `Monitor`, which Claude Code checks against the same `Bash` rules). The two install modes handle it differently:
+`PreToolUse` hooks run *after* `permissions.deny`, and a matching deny rule blocks a call whatever the hook returns, so a `deny` rule and the hook can't both handle `Bash` (nor `Monitor`, which Claude Code checks against the same `Bash` rules). The install modes handle it differently:
 
-- **`lite-sandbox install`** (default) hard-denies `Bash` with a `permissions.deny` rule. This is the strongest option, but the model only sees a terse rejection; the [`CLAUDE.md` directive](#claude-code) is what points it to the MCP tool.
-- **`lite-sandbox install --with-tool-hook`** leaves `Bash` out of `deny` (removing it if a previous install added it) and lets the hook block it with the redirect message. The hook is registered with `"onFailure": "block"`, so if it can't start, times out, or exits with an unexpected code, Claude Code (2.1.295 or later) blocks the call instead of letting it through, even in `bypassPermissions` mode. Older versions ignore the setting, and there a hook that fails to run leaves `Bash` to the normal permission flow: a prompt by default, but no check at all in `bypassPermissions` mode.
+- **`lite-sandbox install`** (default, the [plugins](#claude-code)) blocks `Bash` with the `lite-sandbox` plugin's hook, with the redirect message. A plugin can't add permission rules, so there is no `deny` rule behind it. The hook is registered with `"onFailure": "block"`, with the same Claude Code version caveat as `--with-tool-hook` below.
+- **`lite-sandbox install --plugin=false`** hard-denies `Bash` with a `permissions.deny` rule. This is the strongest option, but the model only sees a terse rejection; the [`CLAUDE.md` directive](#settings-file-install---pluginfalse) is what points it to the MCP tool.
+- **`lite-sandbox install --plugin=false --with-tool-hook`** leaves `Bash` out of `deny` (removing it if a previous install added it) and lets the hook block it with the redirect message. The hook is registered with `"onFailure": "block"`, so if it can't start, times out, or exits with an unexpected code, Claude Code (2.1.295 or later) blocks the call instead of letting it through, even in `bypassPermissions` mode. Older versions ignore the setting, and there a hook that fails to run leaves `Bash` to the normal permission flow: a prompt by default, but no check at all in `bypassPermissions` mode.
 
-The hook itself is **fail-open**: on an internal error (unparseable event, missing working directory) it defers instead of blocking. `"onFailure": "block"` (on the `PreToolUse` entry whenever the hook governs the built-in tools: `--with-tool-hook`, `--bash-ast-hook-mode`, and `launch` unless given `--with-tool-hook=false`) covers a hook that never answers, such as a `lite-sandbox` binary that was moved or deleted. The default install's hook, which only pre-approves the sandbox's own tools, and the `PermissionRequest` hook fail open, falling back to the permission rules. It reads the config on every call, so boundary changes apply without reinstalling. To remove it, delete the `PreToolUse` and `PermissionRequest` entries for `lite-sandbox hook` from `settings.json`. Do that before deleting the `lite-sandbox` binary: a fail-closed entry whose binary is gone blocks every tool it matches. Moving the binary is fine as long as you rerun `install` from the new one, which replaces the entries any `lite-sandbox` binary registered, wherever it was. Claude Code runs the hook command through a shell, so the installer shell-quotes the binary path when it needs quoting (a directory with a space, say, is written as `'/Users/Jane Doe/bin/lite-sandbox' hook`); a reinstall also replaces the unquoted entries earlier versions wrote for such a path.
+The hook itself is **fail-open**: on an internal error (unparseable event, missing working directory) it defers instead of blocking. `"onFailure": "block"` (on every plugin's `PreToolUse` hook, and with `--plugin=false` on the `PreToolUse` entry whenever the hook governs the built-in tools: `--with-tool-hook`, `--bash-ast-hook-mode`, and `launch` unless given `--with-tool-hook=false`) covers a hook that never answers, such as a `lite-sandbox` binary that was moved or deleted. The `--plugin=false` default install's hook, which only pre-approves the sandbox's own tools, and the `PermissionRequest` hooks fail open, falling back to the permission rules. It reads the config on every call, so boundary changes apply without reinstalling. To remove the plugins, delete `~/.claude/skills/lite-sandbox*` (or turn them off in `/plugin`); to remove a `--plugin=false` install's hooks, delete the `PreToolUse` and `PermissionRequest` entries for `lite-sandbox hook` from `settings.json`. Do that before deleting the `lite-sandbox` binary: a fail-closed entry whose binary is gone blocks every tool it matches. Moving the binary is fine as long as you rerun `install` from the new one, which replaces the entries any `lite-sandbox` binary registered, wherever it was. Claude Code runs the hook command through a shell, so the installer shell-quotes the binary path when it needs quoting (a directory with a space, say, is written as `'/Users/Jane Doe/bin/lite-sandbox' hook`); a reinstall also replaces the unquoted entries earlier versions wrote for such a path.
 
 ### AST-check mode (`--bash-ast-hook-mode`)
 

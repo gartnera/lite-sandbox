@@ -96,6 +96,29 @@ func (d *PermissionRequestDecision) Write(w io.Writer) error {
 	return writeJSON(w, d)
 }
 
+// contextOutput is the SessionStart/SubagentStart-specific payload.
+type contextOutput struct {
+	HookEventName     EventName `json:"hookEventName"`
+	AdditionalContext string    `json:"additionalContext"`
+}
+
+// ContextDecision is the document a SessionStart or SubagentStart hook writes
+// to stdout (exit 0) to add text to the conversation's context.
+type ContextDecision struct {
+	HookSpecificOutput contextOutput `json:"hookSpecificOutput"`
+}
+
+// NewContextDecision adds text to the context of the session (SessionStart)
+// or subagent (SubagentStart) the event started.
+func NewContextDecision(event EventName, text string) *ContextDecision {
+	return &ContextDecision{HookSpecificOutput: contextOutput{HookEventName: event, AdditionalContext: text}}
+}
+
+// Write emits the decision as JSON to w.
+func (d *ContextDecision) Write(w io.Writer) error {
+	return writeJSON(w, d)
+}
+
 func writeJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
