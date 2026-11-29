@@ -568,7 +568,7 @@ Things to know:
 - **Uninspectable arguments are denied.** Antigravity's arguments are PascalCase (`Path`, `CommandLine`, ...), and its CLI is written in Go, whose JSON decoding ignores key case. So the hook checks every member whose key matches ignoring case. For a governed tool, it denies a call whose path isn't a string, except in `open` mode. It also checks each path with surrounding white space and quotes trimmed and a leading `~` expanded, in case Antigravity cleans paths up before opening them.
 - **`--bash-ast-hook-mode` isn't supported.** `install agy` skips Antigravity in that mode. Antigravity's own terminal sandbox and Auto mode decide what runs unprompted, so the built-in shell is always redirected.
 - **`launch` isn't supported.** Antigravity loads hooks only from `hooks.json` files, never from `settings.json` or a `--settings` file, so a session can't be given one on the command line.
-- **Project `.agents` directories are read-only to the sandbox.** Antigravity loads a workspace's `.agents/hooks.json`, `.agents/mcp_config.json`, rules, and skills, so neither sandboxed commands nor its file tools may write there (see [Security](security.md)).
+- **Project `.agents` directories are read-only to the sandbox.** Antigravity loads a workspace's `.agents/hooks.json`, `.agents/mcp_config.json`, rules, and skills (and the same from `.agent`, `_agents`, and `_agent`, the other names it takes a customization folder by), so neither sandboxed commands nor its file tools may write to any of the four (see [Security](security.md)).
 
 ### Manual Antigravity CLI setup
 
