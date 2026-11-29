@@ -60,8 +60,10 @@ type commandSpec struct {
 	// runs, or -1, so the static pass can validate the script's commands
 	// before anything runs (validateScriptContents): the file it reads
 	// (bash's script operand, source's file), or with inline the script
-	// itself (bash -c's command string).
-	script func(args []*syntax.Word) (idx int, inline bool)
+	// itself (bash -c's command string). It returns an error when the
+	// command line cannot be read statically in a way that should be
+	// refused, such as a script word the shell expands first.
+	script func(args []*syntax.Word) (idx int, inline bool, err error)
 	// evalsArgs: the command runs its arguments, joined by spaces, as a
 	// script in the calling shell (eval). The static pass validates the
 	// script when every argument is literal (scriptOperand), and the

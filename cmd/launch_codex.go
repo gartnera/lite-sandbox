@@ -62,10 +62,7 @@ func codexLaunchSpec(binPath string, agentArgs []string) (launchSpec, error) {
 	}
 
 	if validateBash || governFS {
-		command := binPath + " hook"
-		if validateBash {
-			command += " --validate-bash"
-		}
+		command := codexHookCommand(binPath, validateBash)
 		matcher := bashValidateMatcher
 		if governFS {
 			matcher = hookToolMatcher

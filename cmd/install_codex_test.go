@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -456,4 +458,85 @@ func readFile(t *testing.T, path string) string {
 		t.Fatalf("failed to read %s: %v", path, err)
 	}
 	return string(data)
+}
+
+// TestCodexHookCommand checks the hook command keeps the binary path one word
+// when Codex runs it through a shell, and leaves an ordinary path unchanged so
+// the definition Codex has recorded trust against stays the same.
+func TestCodexHookCommand(t *testing.T) {
+	if got := codexHookCommand("/usr/local/bin/lite-sandbox", false); got != "/usr/local/bin/lite-sandbox hook" {
+		t.Errorf("ordinary path: got %q", got)
+	}
+	if got := codexHookCommand("/usr/local/bin/lite-sandbox", true); got != "/usr/local/bin/lite-sandbox hook --validate-bash" {
+		t.Errorf("ordinary path, --validate-bash: got %q", got)
+	}
+	for _, validateBash := range []bool{false, true} {
+		for _, bin := range []string{"/Users/Jane Doe/bin/lite-sandbox", "/a'b/c d/lite-sandbox"} {
+			command := codexHookCommand(bin, validateBash)
+			want := []string{bin, "hook"}
+			if validateBash {
+				want = append(want, "--validate-bash")
+			}
+			// Have the shell print each word it splits the command into.
+			out, err := exec.Command("sh", "-c", `printf '%s\n' `+command).Output()
+			if err != nil {
+				t.Fatalf("sh -c %q: %v", command, err)
+			}
+			if got := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n"); !slices.Equal(got, want) {
+				t.Errorf("codexHookCommand(%q, %v) = %s, which the shell splits into %q", bin, validateBash, command, got)
+			}
+		}
+	}
+}
+
+// TestRunInstallCodexQuotesHookPath installs with a binary under a directory
+// with a space: the hook command must quote the path (the MCP server's command
+// is a TOML string Codex runs without a shell, so it stays as is), and a
+// reinstall must replace the unquoted hook earlier versions wrote.
+func TestRunInstallCodexQuotesHookPath(t *testing.T) {
+	isolateUserDirs(t)
+	codexDir := t.TempDir()
+	t.Setenv("CODEX_HOME", codexDir)
+	for _, flag := range []*bool{&installBashASTHookMode, &installWithToolHook, &installAlwaysLoad} {
+		old := *flag
+		t.Cleanup(func() { *flag = old })
+	}
+	installBashASTHookMode, installWithToolHook, installAlwaysLoad = false, true, false
+
+	const bin = "/Users/Jane Doe/bin/lite-sandbox"
+	configPath := filepath.Join(codexDir, "config.toml")
+	// What an earlier version wrote for this path: the unquoted command.
+	if err := reconcileCodexHook(configPath, bin, bin+" hook", hookToolMatcher); err != nil {
+		t.Fatalf("reconcileCodexHook: %v", err)
+	}
+	if err := runInstallCodex(bin); err != nil {
+		t.Fatalf("runInstallCodex: %v", err)
+	}
+
+	var cfg struct {
+		MCPServers map[string]struct {
+			Command string `toml:"command"`
+		} `toml:"mcp_servers"`
+		Hooks struct {
+			PreToolUse []struct {
+				Matcher string `toml:"matcher"`
+				Hooks   []struct {
+					Command string `toml:"command"`
+				} `toml:"hooks"`
+			} `toml:"PreToolUse"`
+		} `toml:"hooks"`
+	}
+	content := readFile(t, configPath)
+	if err := toml.Unmarshal([]byte(content), &cfg); err != nil {
+		t.Fatalf("config.toml: %v\n%s", err, content)
+	}
+	if got := cfg.MCPServers[codexServerName].Command; got != bin {
+		t.Errorf("MCP command = %q, want the unquoted path %q", got, bin)
+	}
+	if len(cfg.Hooks.PreToolUse) != 1 || len(cfg.Hooks.PreToolUse[0].Hooks) != 1 {
+		t.Fatalf("want one hook group with one hook, got %+v\n%s", cfg.Hooks.PreToolUse, content)
+	}
+	if got, want := cfg.Hooks.PreToolUse[0].Hooks[0].Command, `'/Users/Jane Doe/bin/lite-sandbox' hook`; got != want {
+		t.Errorf("hook command = %q, want %q", got, want)
+	}
 }
