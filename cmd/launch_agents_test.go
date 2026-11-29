@@ -473,3 +473,37 @@ func TestWithEnv(t *testing.T) {
 		t.Errorf("withEnv = %v, want %v", got, want)
 	}
 }
+
+// TestCodexLaunchSpecQuotesHookPath checks the hook command passed for a
+// binary under a directory with a space quotes the path, since Codex runs it
+// through a shell, while the MCP server's command, which Codex runs without
+// one, stays as is.
+func TestCodexLaunchSpecQuotesHookPath(t *testing.T) {
+	isolateUserDirs(t)
+	t.Setenv("CODEX_HOME", t.TempDir())
+	for _, tc := range []struct {
+		name  string
+		flags []func(*launchFlags)
+		want  string
+	}{
+		{"default", nil, `'/Users/Jane Doe/bin/lite-sandbox' hook`},
+		{"bash-ast-hook-mode", []func(*launchFlags){bashASTHookMode, noToolHook}, `'/Users/Jane Doe/bin/lite-sandbox' hook --validate-bash`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setLaunchFlags(t, tc.flags...)
+			const bin = "/Users/Jane Doe/bin/lite-sandbox"
+			spec, err := codexLaunchSpec(bin, nil)
+			if err != nil {
+				t.Fatalf("codexLaunchSpec: %v", err)
+			}
+			ov := codexOverrides(t, spec.args)
+			if cmd, ok := ov["mcp_servers.lite-sandbox.command"]; ok && cmd != bin {
+				t.Errorf("MCP command = %v, want %q", cmd, bin)
+			}
+			group := asMap(asSlice(ov["hooks.PreToolUse"])[0])
+			if got := asMap(asSlice(group["hooks"])[0])["command"]; got != tc.want {
+				t.Errorf("hook command = %v, want %q", got, tc.want)
+			}
+		})
+	}
+}

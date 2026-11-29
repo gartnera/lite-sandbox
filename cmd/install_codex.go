@@ -102,10 +102,7 @@ func runInstallCodex(binPath string) error {
 
 	// 3. PreToolUse hook. Unlike Claude, Codex always needs a hook (there is no
 	// permission-deny fallback), so one is registered in every mode.
-	hookCommand := binPath + " hook"
-	if validateBash {
-		hookCommand = binPath + " hook --validate-bash"
-	}
+	hookCommand := codexHookCommand(binPath, validateBash)
 	matcher := bashValidateMatcher
 	if governFS {
 		matcher = hookToolMatcher
@@ -138,6 +135,21 @@ func runInstallCodex(binPath string) error {
 		fmt.Println("to the sandbox's paths — the same config that governs Claude Code.")
 	}
 	return nil
+}
+
+// codexHookCommand is the PreToolUse hook command that `install codex` and
+// `launch codex` register. Codex runs a command hook through a shell, so the
+// binary path is quoted: unquoted, a path with a space splits into two words,
+// the hook never starts, and Codex lets the call through, leaving the built-in
+// shell and apply_patch unconfined. An ordinary path needs no quoting and comes
+// back unchanged, so the hook definition Codex has recorded trust against stays
+// the same for it.
+func codexHookCommand(binPath string, validateBash bool) string {
+	command := shellQuotePath(binPath) + " hook"
+	if validateBash {
+		command += " --validate-bash"
+	}
+	return command
 }
 
 // configureCodexMCPServer registers (or updates) the lite-sandbox MCP server in
