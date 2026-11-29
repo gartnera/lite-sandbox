@@ -20,6 +20,12 @@ func TestIsAgentConfigPath(t *testing.T) {
 		{"/repo/.codex/hooks.json", true},
 		{"/home/u/.codex/config.toml", true},
 		{"/repo/.agents/skills/x/SKILL.md", true},
+		{"/repo/.agent/hooks.json", true},
+		{"/repo/_agents/mcp_config.json", true},
+		{"/repo/pkg/_agent/hooks.json", true},
+		{"/repo/_AGENTS/hooks.json", true},
+		{"/repo/agent/x.md", false},
+		{"/repo/.agentsx/hooks.json", false},
 		{"/repo/.opencode", true},
 		{"/repo/.opencode/plugin/x.ts", true},
 		{"/repo/pkg/.opencode/opencode.json", true},
@@ -129,6 +135,11 @@ func TestBashSandboxed_AgentConfigReadOnly(t *testing.T) {
 	blocked := []struct {
 		name, command string
 	}{
+		// Antigravity's workspace customization roots.
+		{"mkdir .agent", "mkdir -p .agent"},
+		{".agent hooks.json", `echo '{}' > .agent/hooks.json`},
+		{"_agents mcp_config.json", "mkdir -p _agents && echo x > _agents/mcp_config.json"},
+		{"_agent hooks.json", "cp a.txt _agent/hooks.json"},
 		// opencode (v1 and v2).
 		{"redirect opencode.json", `echo '{"permission":{"bash":"allow"}}' > opencode.json`},
 		{"create opencode.jsonc", "touch opencode.jsonc"},

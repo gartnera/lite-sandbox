@@ -35,15 +35,15 @@ var mcpToolPermissions = []string{
 }
 
 var installCmd = &cobra.Command{
-	Use:   "install [claude|codex|opencode|crush|grok|pi ...]",
-	Short: "Configure installed agent CLIs (Claude Code, Codex, opencode, Crush, Grok Build, pi) to use lite-sandbox",
+	Use:   "install [claude|codex|opencode|crush|grok|pi|agy ...]",
+	Short: "Configure installed agent CLIs (Claude Code, Codex, opencode, Crush, Grok Build, pi, Antigravity) to use lite-sandbox",
 	Long: `Configures AI coding agents to route shell commands through lite-sandbox.
 
 With no arguments, autodetects which supported agent CLIs are installed on this
 host — their binary is on PATH or their config directory exists — and configures
 every detected one. Pass agent names to configure an explicit set instead:
 
-  lite-sandbox install                 # autodetect claude / codex / opencode / crush / grok / pi
+  lite-sandbox install                 # autodetect claude / codex / opencode / crush / grok / pi / agy
   lite-sandbox install claude codex    # configure exactly these
 
 Per agent:
@@ -85,13 +85,21 @@ Per agent:
              adds a usage directive to the system prompt; and removes the
              built-in bash tool from defaultTools in ~/.pi/agent/settings.json
              (all honoring PI_CODING_AGENT_DIR). Needs pi 1.0 or later.
+  agy      — (Antigravity CLI; "antigravity" also works) registers the MCP
+             server in ~/.gemini/config/mcp_config.json, writes a PreToolUse
+             hook to ~/.gemini/config/hooks.json that redirects run_command and
+             confines read_file / write_file / edit_file to the sandbox's paths
+             (always: --with-tool-hook is implied), allows the sandbox tools
+             and denies run_command in ~/.gemini/antigravity-cli/settings.json,
+             and adds a usage directive to ~/.gemini/config/rules/lite-sandbox.md.
+             The ~/.gemini/config files also apply to the Antigravity App and IDE.
 
 With --with-tool-hook, registers a PreToolUse hook that governs the built-in
 tools instead of the blunt Bash deny: it blocks the built-in Bash and Monitor
 tools with a message redirecting to mcp__lite-sandbox__bash, and denies Read outside the
 sandbox's readable paths and Write/Edit/NotebookEdit outside its writable paths,
 matching the boundaries the bash tool enforces. Applies to claude and codex;
-grok and pi always get it; opencode has no compatible hook protocol and Crush's
+grok, pi and agy always get it; opencode has no compatible hook protocol and Crush's
 built-in tools are not governed by the hook, so the flag is a no-op for those
 two.
 
@@ -104,7 +112,8 @@ routing execution through the MCP tool. Combine it with --with-tool-hook to also
 confine the built-in Read/Write/Edit tools to the sandbox's paths; on its own it
 governs only Bash and Monitor. Applies to claude, codex, grok and pi (which still confine their
 file tools); opencode and crush are skipped in this mode since the check
-requires a hook over their built-in shell.
+requires a hook over their built-in shell, and so is agy, whose run_command is
+always redirected.
 
 The sandbox's own config (lite-sandbox config path) is left strict by default:
 a first install creates it with only audit: true, so the mode stays at its
@@ -121,13 +130,14 @@ docs/adoption.md for the workflow.
 deferral so they are present in the model's initial tool list rather than loaded
 on demand — the built-in shell is denied/redirected, so the sandbox bash tool is
 needed on essentially every turn. For claude it sets alwaysLoad on the MCP server
-entry; for codex it sets omit_tools_from = ["deferred"]. Pass --always-load=false
+entry; for codex it sets omit_tools_from = ["deferred"]; for agy it marks the
+tools eager in mcp_config.json. Pass --always-load=false
 to let the tools be deferred. The flag is a no-op for opencode, crush, grok
 (Grok always reaches MCP tools through its search_tool / use_tool pair; opencode
 v2 through Code Mode's execute tool) and pi (whose extension always declares
 the tools to the model directly), and in --bash-ast-hook-mode (which does not
 configure the MCP server).`,
-	ValidArgs: []string{"claude", "codex", "opencode", "crush", "grok", "pi"},
+	ValidArgs: []string{"claude", "codex", "opencode", "crush", "grok", "pi", "agy", "antigravity"},
 	Args:      cobra.OnlyValidArgs,
 	RunE:      runInstall,
 }
@@ -177,8 +187,12 @@ func installTargets() []installTarget {
 		{"crush", "Crush", detectCrush, runInstallCrush},
 		{"grok", "Grok Build", detectGrok, runInstallGrok},
 		{"pi", "pi", detectPi, runInstallPi},
+		{"agy", "Antigravity CLI", detectAntigravity, runInstallAntigravity},
 	}
 }
+
+// installAliases maps other names an agent may be given by to its target.
+var installAliases = map[string]string{"antigravity": "agy"}
 
 // cliOnPath reports whether an executable named bin is on PATH.
 func cliOnPath(bin string) bool {
@@ -259,9 +273,12 @@ func resolveInstallTargets(args []string) ([]installTarget, bool, error) {
 	if len(args) > 0 {
 		var targets []installTarget
 		for _, arg := range args {
+			if alias, ok := installAliases[arg]; ok {
+				arg = alias
+			}
 			i := slices.IndexFunc(all, func(t installTarget) bool { return t.name == arg })
 			if i == -1 {
-				return nil, false, fmt.Errorf("unknown agent %q (supported: claude, codex, opencode, crush, grok, pi)", arg)
+				return nil, false, fmt.Errorf("unknown agent %q (supported: claude, codex, opencode, crush, grok, pi, agy)", arg)
 			}
 			if slices.ContainsFunc(targets, func(t installTarget) bool { return t.name == arg }) {
 				continue
@@ -278,7 +295,7 @@ func resolveInstallTargets(args []string) ([]installTarget, bool, error) {
 		}
 	}
 	if len(detected) == 0 {
-		return nil, false, fmt.Errorf("no supported agent CLI detected (no claude, codex, opencode, crush, grok, or pi binary on PATH and no ~/.claude (or $CLAUDE_CONFIG_DIR), ~/.codex, ~/.config/opencode, ~/.config/crush, ~/.grok, or ~/.pi/agent directory) — name one explicitly, e.g. `lite-sandbox install claude`")
+		return nil, false, fmt.Errorf("no supported agent CLI detected (no claude, codex, opencode, crush, grok, pi, or agy binary on PATH and no ~/.claude (or $CLAUDE_CONFIG_DIR), ~/.codex, ~/.config/opencode, ~/.config/crush, ~/.grok, ~/.pi/agent, or ~/.gemini/antigravity-cli directory) — name one explicitly, e.g. `lite-sandbox install claude`")
 	}
 	return detected, true, nil
 }

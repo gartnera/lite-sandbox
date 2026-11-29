@@ -73,6 +73,8 @@ func (e *Event) IsShellTool() bool {
 		return slices.Contains(piShellTools, e.ToolName)
 	case e.FromOpencode():
 		return e.ToolName == OpencodeToolShell
+	case e.FromAntigravity():
+		return e.ToolName == AntigravityToolRunCommand
 	}
 	return IsShellTool(e.ToolName)
 }

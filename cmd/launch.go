@@ -80,7 +80,9 @@ Per agent:
 opencode's directive and plugin, Crush's generated config and pi's extension are kept in lite-sandbox's
 cache directory (rewritten on each launch), not in the agent's config. Grok
 Build is not supported: its CLI has no way to add an MCP server or hook for a
-single session. Use "lite-sandbox install grok".
+single session. Use "lite-sandbox install grok". Neither is Antigravity CLI
+(agy), which loads hooks only from hooks.json files; use "lite-sandbox install
+agy".
 
 Because it configures a single session rather than every project the user
 opens, launch is stricter than install by default:
@@ -168,10 +170,14 @@ func launchTargets() []launchTarget {
 // launchUnsupported explains, per agent install supports, why launch can't.
 var launchUnsupported = map[string]string{
 	"grok": "Grok Build's CLI can't add an MCP server or a hook for a single session (its GROK_CONFIG overlay only accepts soft settings, and --plugin-dir is limited to `grok agent stdio`)",
+	"agy":  "Antigravity CLI loads hooks only from hooks.json files (~/.gemini/config, the workspace's .agents, or an installed plugin), never from settings.json, so a session can't be given one on the command line",
 }
 
 func runLaunch(cmd *cobra.Command, args []string) error {
 	agent, agentArgs := args[0], args[1:]
+	if alias, ok := installAliases[agent]; ok {
+		agent = alias
+	}
 	targets := launchTargets()
 	i := slices.IndexFunc(targets, func(t launchTarget) bool { return t.name == agent })
 	if i == -1 {
