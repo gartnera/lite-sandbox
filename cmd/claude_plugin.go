@@ -2,9 +2,7 @@ package cmd
 
 import (
 	_ "embed"
-	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/gartnera/lite-sandbox/internal/hook"
@@ -135,10 +133,7 @@ func claudePlugins(binPath string, o claudeOptions) ([]claudePlugin, error) {
 		},
 	}
 
-	marshal := func(v any) ([]byte, error) {
-		data, err := json.MarshalIndent(v, "", "  ")
-		return append(data, '\n'), err
-	}
+	marshal := marshalPluginJSON
 	var out []claudePlugin
 	for _, s := range specs {
 		p := claudePlugin{name: s.name, enabled: s.enabled, files: map[string][]byte{}}
@@ -179,49 +174,9 @@ func claudePluginsDir(claudeDir string) string {
 	return filepath.Join(claudeDir, "skills")
 }
 
-// checkClaudePluginDir reports whether dir/<name> can take plugin p: it
-// doesn't exist, or holds a copy of p an earlier install wrote. A directory of
-// that name that isn't a lite-sandbox plugin, such as a skill of the user's
-// own, must be left alone.
-func checkClaudePluginDir(dir string, p claudePlugin) (exists bool, err error) {
-	pluginDir := filepath.Join(dir, p.name)
-	if _, err := os.Lstat(pluginDir); err != nil {
-		return false, nil
-	}
-	var manifest struct {
-		Name string `json:"name"`
-	}
-	data, err := os.ReadFile(filepath.Join(pluginDir, ".claude-plugin", "plugin.json"))
-	if err != nil || json.Unmarshal(data, &manifest) != nil || manifest.Name != p.name {
-		return true, fmt.Errorf("%s exists and is not a lite-sandbox plugin; move it aside and rerun install", pluginDir)
-	}
-	return true, nil
-}
-
-// writeClaudePlugin writes p into dir/<name>, replacing a copy an earlier
-// install wrote (so files a newer version dropped don't linger), and refusing
-// to replace anything else (checkClaudePluginDir).
-func writeClaudePlugin(dir string, p claudePlugin) (string, error) {
-	pluginDir := filepath.Join(dir, p.name)
-	exists, err := checkClaudePluginDir(dir, p)
-	if err != nil {
-		return "", err
-	}
-	if exists {
-		if err := os.RemoveAll(pluginDir); err != nil {
-			return "", err
-		}
-	}
-	for rel, data := range p.files {
-		path := filepath.Join(pluginDir, rel)
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			return "", err
-		}
-		if err := os.WriteFile(path, data, 0644); err != nil {
-			return "", err
-		}
-	}
-	return pluginDir, nil
+// pluginDir is p as a plugin directory to write.
+func (p claudePlugin) pluginDir() agentPluginDir {
+	return agentPluginDir{name: p.name, manifest: filepath.Join(".claude-plugin", "plugin.json"), files: p.files}
 }
 
 // installClaudePlugins writes the plugins into Claude Code's skills directory
@@ -235,12 +190,12 @@ func installClaudePlugins(claudeDir, binPath string, o claudeOptions) error {
 	// Check every target first, so a directory that isn't ours stops the
 	// install before any plugin is replaced, rather than halfway through.
 	for _, p := range plugins {
-		if _, err := checkClaudePluginDir(dir, p); err != nil {
+		if _, err := checkPluginDir(dir, p.pluginDir()); err != nil {
 			return err
 		}
 	}
 	for _, p := range plugins {
-		pluginDir, err := writeClaudePlugin(dir, p)
+		pluginDir, err := writePluginDir(dir, p.pluginDir())
 		if err != nil {
 			return err
 		}

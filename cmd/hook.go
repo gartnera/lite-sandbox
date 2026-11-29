@@ -79,9 +79,9 @@ const opencodeMCPToolPrefix = "lite-sandbox_"
 
 // isSandboxBashTool reports whether the event is a call to the sandbox's own
 // bash MCP tool, under the name the sending agent gives it.
-func isSandboxBashTool(event *hook.Event) bool {
+func isSandboxBashTool(event *hook.Event, opts hookOptions) bool {
 	if event.FromAntigravity() {
-		tool, ok := event.IsAntigravitySandboxMCPTool()
+		tool, ok := event.IsAntigravitySandboxMCPTool(opts.antigravityServer())
 		return ok && tool == "bash"
 	}
 	switch {
@@ -95,9 +95,9 @@ func isSandboxBashTool(event *hook.Event) bool {
 
 // isSandboxMCPTool reports whether the event is a call to any of the
 // sandbox's MCP tools (bash, kill_shell, list_shells).
-func isSandboxMCPTool(event *hook.Event) bool {
+func isSandboxMCPTool(event *hook.Event, opts hookOptions) bool {
 	if event.FromAntigravity() {
-		_, ok := event.IsAntigravitySandboxMCPTool()
+		_, ok := event.IsAntigravitySandboxMCPTool(opts.antigravityServer())
 		return ok
 	}
 	switch {
@@ -145,6 +145,21 @@ type hookOptions struct {
 	// the hook's redirects and directives name that tool instead. Set by
 	// --claude-plugin.
 	claudePlugin bool
+	// antigravityPlugin says the hook was registered by lite-sandbox's
+	// Antigravity plugin, whose MCP server Antigravity names
+	// lite-sandbox_sandbox rather than lite-sandbox, so the hook recognizes
+	// and names the sandbox's tools under that server. Set by
+	// --antigravity-plugin.
+	antigravityPlugin bool
+}
+
+// antigravityServer is the name Antigravity gives the sandbox's MCP server
+// under these options.
+func (o hookOptions) antigravityServer() string {
+	if o.antigravityPlugin {
+		return hook.AntigravityPluginMCPServerName
+	}
+	return hook.AntigravityMCPServerName
 }
 
 // claudeSandboxTool is the name Claude Code gives the sandbox's bash tool
@@ -186,7 +201,9 @@ var hookCmd = &cobra.Command{
 		"For Claude Code's SessionStart and SubagentStart events, it adds the usage directive to the " +
 		"context (lite-sandbox's Claude Code plugin registers it for both). With --claude-plugin, " +
 		"the sandbox's MCP tools are named as the plugin declares them " +
-		"(mcp__plugin_lite-sandbox_sandbox__*) in its redirects and directive.",
+		"(mcp__plugin_lite-sandbox_sandbox__*) in its redirects and directive. With --antigravity-plugin, " +
+		"Antigravity's sandbox tools are recognized and named under the server name lite-sandbox's " +
+		"Antigravity plugin gives them (lite-sandbox_sandbox).",
 	Hidden: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runHook(cmd, hookFlags)
@@ -200,6 +217,8 @@ func init() {
 		"ask the user to approve each `lite-sandbox config` command run with the sandbox's bash tool (the server runs only those the hook asked about)")
 	hookCmd.Flags().BoolVar(&hookFlags.claudePlugin, "claude-plugin", false,
 		"name the sandbox's MCP tools as lite-sandbox's Claude Code plugin declares them (mcp__plugin_lite-sandbox_sandbox__*)")
+	hookCmd.Flags().BoolVar(&hookFlags.antigravityPlugin, "antigravity-plugin", false,
+		"recognize and name Antigravity's sandbox MCP tools under the server name lite-sandbox's Antigravity plugin gives them (lite-sandbox_sandbox)")
 	rootCmd.AddCommand(hookCmd)
 }
 
@@ -212,7 +231,7 @@ func runHook(cmd *cobra.Command, opts hookOptions) error {
 
 	event, perr := hook.ParseEvent(cmd.InOrStdin())
 	if event != nil && event.FromAntigravity() {
-		return runAntigravityHook(event, perr, out, errOut)
+		return runAntigravityHook(event, opts, perr, out, errOut)
 	}
 	if event == nil {
 		// Could not even decode the envelope; defer (exit 0, no output).
@@ -254,16 +273,16 @@ func runHook(cmd *cobra.Command, opts hookOptions) error {
 // runAntigravityHook answers an Antigravity CLI event. Antigravity requires a
 // decision on stdout, so a deferral is written as one ("allow", which hands
 // the call to Antigravity's own policy) rather than left silent.
-func runAntigravityHook(event *hook.Event, perr error, out, errOut io.Writer) error {
+func runAntigravityHook(event *hook.Event, opts hookOptions, perr error, out, errOut io.Writer) error {
 	if perr != nil {
 		fmt.Fprintf(errOut, "lite-sandbox hook: %v\n", perr)
 	}
 	var decision *hook.Decision
 	if event.HookEventName == hook.EventPreToolUse {
-		// The flags are the installer's; none applies to Antigravity, which
-		// can't put an ask to the user (hook.Event.CanAsk) and whose shell is
-		// always redirected.
-		decision = evaluate(event, hookOptions{})
+		// The flags are the installer's; of them only --antigravity-plugin
+		// applies to Antigravity, which can't put an ask to the user
+		// (hook.Event.CanAsk) and whose shell is always redirected.
+		decision = evaluate(event, hookOptions{antigravityPlugin: opts.antigravityPlugin})
 	}
 	return decision.WriteAntigravity(out)
 }
@@ -294,7 +313,7 @@ func evaluate(event *hook.Event, opts hookOptions) *hook.Decision {
 	// sandbox bash command it is never pre-approved: the user confirms it.
 	// Its decisions are about running `lite-sandbox config`, so they get no
 	// hint suggesting it.
-	if isSandboxBashTool(event) {
+	if isSandboxBashTool(event, opts) {
 		if d := evaluateConfigRequest(event, opts); d != nil {
 			return d
 		}
@@ -320,7 +339,7 @@ func evaluateTool(event *hook.Event, opts hookOptions) *hook.Decision {
 	// (anthropics/claude-code#18950) but PreToolUse hooks still fire there.
 	// This grants nothing the installer's allow rules don't already: the tools
 	// validate and sandbox every command themselves.
-	if isSandboxMCPTool(event) {
+	if isSandboxMCPTool(event, opts) {
 		return hook.NewDecision(hook.DecisionAllow,
 			"Pre-approved by lite-sandbox: its MCP tools validate and sandbox every command themselves.")
 	}
@@ -524,11 +543,11 @@ func promptedCommands(command, cwd string) (*bash_sandboxed.Sandbox, []string) {
 // set, the same as outside plan mode. This is the place to consult a setting
 // that confines plan mode to reads instead.
 func evaluatePermissionRequest(event *hook.Event, opts hookOptions) *hook.PermissionRequestDecision {
-	if event.PermissionMode != hook.PermissionModePlan || !isSandboxMCPTool(event) ||
+	if event.PermissionMode != hook.PermissionModePlan || !isSandboxMCPTool(event, opts) ||
 		event.FromGrok() || event.FromPi() || event.FromCodex() || event.FromOpencode() || event.FromAntigravity() {
 		return nil
 	}
-	if isSandboxBashTool(event) && needsUserApproval(event, opts) {
+	if isSandboxBashTool(event, opts) && needsUserApproval(event, opts) {
 		return nil
 	}
 	return hook.NewPermissionRequestDecision(hook.BehaviorAllow)
@@ -715,7 +734,7 @@ func denyBuiltinBash(event *hook.Event, opts hookOptions) *hook.Decision {
 		instead = "Use the `bash` tool of the `lite-sandbox` MCP server instead " +
 			"(in Code Mode, call `tools[\"lite-sandbox\"].bash({ command })` from `execute`)."
 	case event.FromAntigravity():
-		instead = antigravityRedirectHint
+		instead = antigravityRedirectHint(opts.antigravityServer())
 	case event.FromPi() && event.ToolName == hook.PiToolPowerShell:
 		instead = "Use the " + tool + " tool instead (it runs bash, not PowerShell)."
 	case event.ToolName == hook.ToolMonitor:

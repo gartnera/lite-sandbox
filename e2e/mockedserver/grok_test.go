@@ -41,8 +41,44 @@ func grokShell(command string) mockmodel.ToolCall {
 //     directive must have reached the model;
 //   - --bash-ast-hook-mode: no MCP server; the hook validates shell commands in
 //     place, rejecting curl and letting echo run, and still confines file reads.
+//
+// Each runs with lite-sandbox's plugin (the default), which carries the MCP
+// server and hook, and with --plugin=false, which writes them into Grok's
+// own config. A plugin-disabled run checks the plugin is what governs the
+// session: with it turned off, the hook no longer runs.
 func TestGrok(t *testing.T) {
 	requireE2E(t)
+	for _, mode := range []struct {
+		name  string
+		flags []string
+	}{
+		{"plugin", nil},
+		{"plugin=false", []string{"--plugin=false"}},
+	} {
+		t.Run(mode.name, func(t *testing.T) { testGrokModes(t, mode.flags) })
+	}
+	// A [plugins].disabled entry turns the plugin off (`grok plugin disable`
+	// only manages plugins installed with `grok plugin install`): the
+	// built-in shell is then left to the permission deny rule, and the file
+	// tools to Grok, so the read outside the project goes through.
+	t.Run("plugin disabled", func(t *testing.T) {
+		calls := []mockmodel.ToolCall{{Name: "read_file", Arguments: map[string]any{"target_file": outsideReadable}}}
+		model := runGrokConfigured(t, calls, func(t *testing.T, grokHome string, environ []string) {
+			path := filepath.Join(grokHome, "config.toml")
+			config := readFile(t, path)
+			if !strings.Contains(config, "[plugins]\n") {
+				t.Fatalf("the install wrote no [plugins] table:\n%s", config)
+			}
+			writeFile(t, path, strings.Replace(config, "[plugins]\n", "[plugins]\ndisabled = [\"lite-sandbox\"]\n", 1))
+		})
+		results := lastResults(t, model.Server)
+		if len(results) != 1 || strings.Contains(results[0], hookOutsideReadable) || !strings.Contains(results[0], "localhost") {
+			t.Errorf("want %s read with the plugin disabled, got %q", outsideReadable, results)
+		}
+	})
+}
+
+func testGrokModes(t *testing.T, flags []string) {
 	t.Run("default", func(t *testing.T) {
 		calls := append([]mockmodel.ToolCall{
 			grokShell("echo built-in-shell"),
@@ -51,7 +87,7 @@ func TestGrok(t *testing.T) {
 			// clipped string instead of the path and must deny.
 			{Name: "write", Arguments: map[string]any{"file_path": outsidePath, "content": strings.Repeat("x", 140*1024)}},
 		}, grokSandboxCalls()...)
-		model := runGrok(t, calls)
+		model := runGrok(t, calls, flags...)
 		assertConversation(t, model.output, model.Server, calls, grokUseTool, true)
 		results := lastResults(t, model.Server)
 		assertResult(t, results, 0, grokHookBlockedShell)
@@ -68,7 +104,7 @@ func TestGrok(t *testing.T) {
 			grokShell(blockedCommand),
 			grokShell(allowedCommand),
 		}
-		model := runGrok(t, calls, "--bash-ast-hook-mode")
+		model := runGrok(t, calls, append([]string{"--bash-ast-hook-mode"}, flags...)...)
 		results := lastResults(t, model.Server)
 		t.Logf("tool results fed back: %q", results)
 		if len(results) != len(calls) {
@@ -95,6 +131,13 @@ const outsideReadable = "/etc/hosts"
 // runGrok installs lite-sandbox for Grok with installFlags into an isolated
 // GROK_HOME and runs `grok -p` once against a mock scripted with calls.
 func runGrok(t *testing.T, calls []mockmodel.ToolCall, installFlags ...string) agentRun {
+	t.Helper()
+	return runGrokConfigured(t, calls, nil, installFlags...)
+}
+
+// runGrokConfigured is runGrok with a step run after the install, before
+// Grok, to change its configuration.
+func runGrokConfigured(t *testing.T, calls []mockmodel.ToolCall, configure func(t *testing.T, grokHome string, environ []string), installFlags ...string) agentRun {
 	t.Helper()
 	model := startModel(t, calls)
 
@@ -126,7 +169,10 @@ func runGrok(t *testing.T, calls []mockmodel.ToolCall, installFlags ...string) a
 	writeFile(t, filepath.Join(grokHome, "config.toml"), string(b))
 
 	installSandbox(t, "grok", environ, installFlags...)
-	for _, f := range []string{"config.toml", "hooks/lite-sandbox.json"} {
+	if configure != nil {
+		configure(t, grokHome, environ)
+	}
+	for _, f := range []string{"config.toml", "hooks/lite-sandbox.json", "plugins/lite-sandbox/.mcp.json", "plugins/lite-sandbox/hooks/hooks.json"} {
 		if data, err := os.ReadFile(filepath.Join(grokHome, f)); err == nil {
 			t.Logf("%s:\n%s", f, data)
 		}
