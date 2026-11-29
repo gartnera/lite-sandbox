@@ -107,8 +107,22 @@ func isSandboxMCPTool(event *hook.Event) bool {
 		return strings.HasPrefix(event.ToolName, opencodeMCPToolPrefix)
 	}
 	return strings.HasPrefix(event.ToolName, mcpToolPrefix) ||
-		strings.HasPrefix(event.ToolName, claudePluginMCPToolPrefix) ||
+		isClaudePluginMCPTool(event.ToolName) ||
 		strings.HasPrefix(event.ToolName, grokMCPToolPrefix)
+}
+
+// sandboxMCPToolNames are the tools the sandbox's MCP server registers
+// (newMCPServer).
+var sandboxMCPToolNames = []string{"bash", "kill_shell", "list_shells"}
+
+// isClaudePluginMCPTool reports whether name is one of the sandbox's tools
+// under the Claude Code plugin's naming. It matches the tool names exactly
+// rather than the prefix, which another MCP server's tools could share: a
+// server named plugin_lite-sandbox_sandbox, or the plugin's own server under
+// a longer name, would otherwise be pre-approved too.
+func isClaudePluginMCPTool(name string) bool {
+	tool, ok := strings.CutPrefix(name, claudePluginMCPToolPrefix)
+	return ok && slices.Contains(sandboxMCPToolNames, tool)
 }
 
 // hookOptions are the hook's flags, fixed by the installer when it registers

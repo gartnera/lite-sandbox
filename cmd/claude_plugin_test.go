@@ -33,6 +33,11 @@ func TestClaudePluginHook(t *testing.T) {
 		"mcp__plugin_other_sandbox__bash",
 		"mcp__plugin_lite-sandbox_other__bash",
 		"mcp__plugin_lite-sandbox-extra_sandbox__bash",
+		// The plugin's prefix with a tool the server doesn't have: the
+		// tools of a server named sandbox_ in the plugin, or of a server
+		// named plugin_lite-sandbox_sandbox outside any plugin.
+		claudePluginMCPToolPrefix + "_evil",
+		claudePluginMCPToolPrefix + "bash2",
 	} {
 		if got := evaluate(&hook.Event{ToolName: tool, CWD: cwd}, opts); got != nil {
 			t.Errorf("%s: expected defer, got %s %q", tool, got.HookSpecificOutput.PermissionDecision, got.HookSpecificOutput.PermissionDecisionReason)
