@@ -235,19 +235,13 @@ func readGrokPluginConfig(t *testing.T, path string) grokPluginConfig {
 
 // TestRunInstallGrokPlugin covers the default install: lite-sandbox's plugin
 // in $GROK_HOME/plugins, enabled in [plugins], with the permission rules and
-// directive beside it, and the switch to and from --plugin=false.
+// directive beside it.
 func TestRunInstallGrokPlugin(t *testing.T) {
 	dir := setupGrokHome(t)
 	bin := "/opt/lite sandbox/lite-sandbox"
 	configPath := filepath.Join(dir, "config.toml")
 	pluginDir := filepath.Join(dir, "plugins", "lite-sandbox")
 
-	// Start from a settings-file install, which the plugin install replaces.
-	installPlugin = false
-	if err := runInstallGrok(bin); err != nil {
-		t.Fatal(err)
-	}
-	installPlugin = true
 	for range 2 { // idempotent
 		if err := runInstallGrok(bin); err != nil {
 			t.Fatalf("runInstallGrok: %v", err)
@@ -306,43 +300,19 @@ func TestRunInstallGrokPlugin(t *testing.T) {
 		t.Errorf("directive:\n%s", rules)
 	}
 
-	// Back to --plugin=false.
-	installPlugin = false
-	if err := runInstallGrok(bin); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(pluginDir); !os.IsNotExist(err) {
-		t.Errorf("the plugin is still there (stat err %v)", err)
-	}
-	if got := readGrokPluginConfig(t, configPath).Plugins.Enabled; len(got) != 0 {
-		t.Errorf("[plugins].enabled = %v after --plugin=false", got)
-	}
-	if _, ok := readGrokConfig(t, configPath).MCPServers["lite-sandbox"]; !ok {
-		t.Error("--plugin=false did not add the MCP server back")
-	}
 }
 
 // TestRunInstallGrokPluginUneditableTable: a [plugins] table the installer
-// can't rewrite stops the plugin install before it removes the
-// settings-file install's hook, which would leave Grok with none.
+// can't rewrite stops the plugin install before anything is written.
 func TestRunInstallGrokPluginUneditableTable(t *testing.T) {
 	dir := setupGrokHome(t)
-	installPlugin = false
-	if err := runInstallGrok("/bin/ls-sb"); err != nil {
-		t.Fatal(err)
-	}
 	configPath := filepath.Join(dir, "config.toml")
-	writeFile(t, configPath, "plugins = { enabled = [] }\n"+readFile(t, configPath))
-	before := readFile(t, configPath)
-	installPlugin = true
+	writeFile(t, configPath, "plugins = { enabled = [] }\n")
 	if err := runInstallGrok("/bin/ls-sb"); err == nil || !strings.Contains(err.Error(), "--plugin=false") {
 		t.Fatalf("err = %v", err)
 	}
-	if readFile(t, configPath) != before {
+	if readFile(t, configPath) != "plugins = { enabled = [] }\n" {
 		t.Errorf("config.toml changed:\n%s", readFile(t, configPath))
-	}
-	if _, err := os.Stat(filepath.Join(dir, "hooks", "lite-sandbox.json")); err != nil {
-		t.Errorf("the settings-file hook was removed: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "plugins")); !os.IsNotExist(err) {
 		t.Errorf("the plugin was written (stat err %v)", err)
@@ -369,34 +339,31 @@ func TestRunInstallGrokPluginBashASTHookMode(t *testing.T) {
 	}
 }
 
-// TestSetGrokPluginEnabled checks the [plugins] edits keep the rest of the
+// TestSetGrokPluginEnabled checks the [plugins] edit keeps the rest of the
 // table and file, and leave a table they can't rewrite alone.
 func TestSetGrokPluginEnabled(t *testing.T) {
 	for _, tc := range []struct {
 		name, before string
-		enable       bool
 		wantOK       bool
 		wantEnabled  string // comma-joined; checked when wantOK
 		wantKept     string // must survive verbatim
 	}{
-		{"no file", "", true, true, "lite-sandbox", ""},
-		{"no table", "# mine\nmodel = \"x\"\n\n[mcp_servers.a]\ncommand = \"a\"\n", true, true, "lite-sandbox", "# mine\nmodel = \"x\"\n\n[mcp_servers.a]\ncommand = \"a\"\n"},
-		{"table with other keys", "[plugins]\npaths = [\"/p\"]\nenabled = [\"other\"]\ndisabled = [\"lite-sandbox\"]\n\n# next\n[skills]\npaths = []\n", true, true, "other,lite-sandbox", "\n# next\n[skills]\npaths = []\n"},
-		{"multi-line list", "[plugins]\nenabled = [\n  \"other\",\n]\n", true, true, "other,lite-sandbox", ""},
-		{"already enabled", "[plugins]\nenabled = [\"lite-sandbox\"] # keep\n", true, true, "lite-sandbox", "enabled = [\"lite-sandbox\"] # keep"},
-		{"disable", "[plugins]\nenabled = [\"lite-sandbox\", \"other\"]\n[x]\ny = 1\n", false, true, "other", "[x]\ny = 1\n"},
-		{"disable, not listed", "[plugins]\nenabled = [\"other\"] # keep\n", false, true, "other", "# keep"},
-		{"inline table", "plugins = { enabled = [\"other\"] }\n", true, false, "", "plugins = { enabled = [\"other\"] }\n"},
-		{"dotted keys", "plugins.enabled = [\"other\"]\n", true, false, "", "plugins.enabled = [\"other\"]\n"},
-		{"sub-table", "[plugins]\nenabled = []\n[plugins.extra]\nx = 1\n", true, false, "", "[plugins.extra]\nx = 1\n"},
-		{"invalid TOML", "[plugins\n", true, false, "", "[plugins\n"},
+		{"no file", "", true, "lite-sandbox", ""},
+		{"no table", "# mine\nmodel = \"x\"\n\n[mcp_servers.a]\ncommand = \"a\"\n", true, "lite-sandbox", "# mine\nmodel = \"x\"\n\n[mcp_servers.a]\ncommand = \"a\"\n"},
+		{"table with other keys", "[plugins]\npaths = [\"/p\"]\nenabled = [\"other\"]\ndisabled = [\"lite-sandbox\"]\n\n# next\n[skills]\npaths = []\n", true, "other,lite-sandbox", "\n# next\n[skills]\npaths = []\n"},
+		{"multi-line list", "[plugins]\nenabled = [\n  \"other\",\n]\n", true, "other,lite-sandbox", ""},
+		{"already enabled", "[plugins]\nenabled = [\"lite-sandbox\"] # keep\n", true, "lite-sandbox", "enabled = [\"lite-sandbox\"] # keep"},
+		{"inline table", "plugins = { enabled = [\"other\"] }\n", false, "", "plugins = { enabled = [\"other\"] }\n"},
+		{"dotted keys", "plugins.enabled = [\"other\"]\n", false, "", "plugins.enabled = [\"other\"]\n"},
+		{"sub-table", "[plugins]\nenabled = []\n[plugins.extra]\nx = 1\n", false, "", "[plugins.extra]\nx = 1\n"},
+		{"invalid TOML", "[plugins\n", false, "", "[plugins\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")
 			if tc.before != "" {
 				writeFile(t, path, tc.before)
 			}
-			ok, err := setGrokPluginEnabled(path, tc.enable)
+			ok, err := setGrokPluginEnabled(path)
 			if err != nil || ok != tc.wantOK {
 				t.Fatalf("ok, err = %v, %v; want %v", ok, err, tc.wantOK)
 			}

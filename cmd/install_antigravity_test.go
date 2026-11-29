@@ -154,7 +154,7 @@ func TestInstallAntigravityLazyTools(t *testing.T) {
 
 // TestInstallAntigravityPlugin covers the default install: lite-sandbox's
 // plugin in ~/.gemini/config/plugins, plus the permission rules for its
-// server in settings.json, and the switch to and from --plugin=false.
+// server in settings.json.
 func TestInstallAntigravityPlugin(t *testing.T) {
 	home := setupAntigravityHome(t)
 	cfgDir := filepath.Join(home, ".gemini", "config")
@@ -164,13 +164,6 @@ func TestInstallAntigravityPlugin(t *testing.T) {
 	// The user turned the plugin off; a reinstall must not turn it back on.
 	writeFile(t, filepath.Join(cfgDir, "config.json"), `{"plugins": {"lite-sandbox": {"enabled": false}}}`)
 
-	// Start from a settings-file install, which the plugin install replaces.
-	installPlugin = false
-	if err := runInstallAntigravity("/bin/lite-sandbox"); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(cfgDir, "hooks.json"), strings.Replace(readFile(t, filepath.Join(cfgDir, "hooks.json")), "{", `{"my-linter": {},`, 1))
-	installPlugin = true
 	binPath := "/opt/lite sandbox/lite-sandbox"
 	for range 2 { // idempotent
 		if err := runInstallAntigravity(binPath); err != nil {
@@ -220,21 +213,11 @@ func TestInstallAntigravityPlugin(t *testing.T) {
 		t.Errorf("plugin rule:\n%s", rule)
 	}
 
-	// The settings-file install's entries are gone; the user's stay.
-	var globalMCP struct {
-		MCPServers map[string]any `json:"mcpServers"`
-	}
-	readJSONFile(t, filepath.Join(cfgDir, "mcp_config.json"), &globalMCP)
-	if _, ok := globalMCP.MCPServers["lite-sandbox"]; ok {
-		t.Errorf("mcp_config.json still has the lite-sandbox server: %v", globalMCP)
-	}
-	var globalHooks map[string]any
-	readJSONFile(t, filepath.Join(cfgDir, "hooks.json"), &globalHooks)
-	if _, ok := globalHooks["lite-sandbox"]; ok || globalHooks["my-linter"] == nil {
-		t.Errorf("hooks.json = %v", globalHooks)
-	}
-	if _, err := os.Stat(filepath.Join(cfgDir, "rules", "lite-sandbox.md")); !os.IsNotExist(err) {
-		t.Errorf("the global rule is still there (stat err %v)", err)
+	// Nothing goes in the global config files.
+	for _, f := range []string{"mcp_config.json", "hooks.json", filepath.Join("rules", "lite-sandbox.md")} {
+		if _, err := os.Stat(filepath.Join(cfgDir, f)); !os.IsNotExist(err) {
+			t.Errorf("the plugin install wrote %s (stat err %v)", f, err)
+		}
 	}
 	var settings struct {
 		Permissions struct {
@@ -251,19 +234,6 @@ func TestInstallAntigravityPlugin(t *testing.T) {
 		t.Errorf("the user's plugin state was changed: %s", got)
 	}
 
-	// Back to --plugin=false: the plugin goes, the settings-file entries come
-	// back.
-	installPlugin = false
-	if err := runInstallAntigravity(binPath); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(pluginDir); !os.IsNotExist(err) {
-		t.Errorf("the plugin is still there (stat err %v)", err)
-	}
-	readJSONFile(t, filepath.Join(cliDir, "settings.json"), &settings)
-	if !slices.Equal(settings.Permissions.Allow, []string{"command(git)", "mcp(lite-sandbox/*)"}) {
-		t.Errorf("allow = %v", settings.Permissions.Allow)
-	}
 }
 
 // TestInstallAntigravityPluginForeignDir checks a plugins/lite-sandbox

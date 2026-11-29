@@ -202,9 +202,10 @@ func antigravityPlugin(binPath string, eager bool) (agentPluginDir, error) {
 //
 // Either way, ~/.gemini/antigravity-cli/settings.json gets permission rules
 // allowing the sandbox's MCP tools and denying every run_command (the hook's
-// backstop), which a plugin can't carry. Each mode removes what the other
-// wrote, so the agent never loads both. The ~/.gemini/config files and
-// plugins are shared with the Antigravity App and IDE.
+// backstop), which a plugin can't carry. Neither mode removes what the
+// other wrote (docs/installation.md says what to delete when switching).
+// The ~/.gemini/config files and plugins are shared with the Antigravity
+// App and IDE.
 func runInstallAntigravity(binPath string) error {
 	if installBashASTHookMode {
 		fmt.Println("⚠ --bash-ast-hook-mode is not supported for Antigravity: its run_command tool is always redirected to the MCP tool — skipping Antigravity.")
@@ -221,8 +222,10 @@ func runInstallAntigravity(binPath string) error {
 	}
 	// Check the plugin directory first, so one that isn't ours stops the
 	// plugin install before any file is edited.
-	if _, err := checkPluginDir(paths.plugins, plugin); err != nil && installPlugin {
-		return err
+	if installPlugin {
+		if _, err := checkPluginDir(paths.plugins, plugin); err != nil {
+			return err
+		}
 	}
 	server := antigravityServerName
 	if installPlugin {
@@ -230,43 +233,28 @@ func runInstallAntigravity(binPath string) error {
 	}
 
 	if installPlugin {
-		// The plugin goes in before the settings-file install's entries come
-		// out, so a failure in between leaves both loaded (the hook runs
-		// twice), never neither.
 		pluginDir, err := writePluginDir(paths.plugins, plugin)
 		if err != nil {
 			return fmt.Errorf("failed to write the Antigravity plugin: %w", err)
 		}
 		fmt.Printf("✓ Wrote plugin %s to %s (MCP server, PreToolUse hook and usage directive)\n", plugin.name, pluginDir)
-	}
-	// The settings-file install's entries: written with --plugin=false,
-	// removed by the plugin install.
-	if err := configureAntigravityMCPServer(paths.mcpConfig, binPath, installAlwaysLoad, !installPlugin); err != nil {
-		return fmt.Errorf("failed to configure Antigravity MCP server: %w", err)
-	}
-	if err := configureAntigravityHook(paths.hooks, shellQuotePath(binPath)+" hook", !installPlugin); err != nil {
-		return fmt.Errorf("failed to configure Antigravity hook: %w", err)
-	}
-	if installPlugin {
-		if err := os.Remove(paths.rules); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("failed to remove %s: %w", paths.rules, err)
-		}
 	} else {
+		if err := configureAntigravityMCPServer(paths.mcpConfig, binPath, installAlwaysLoad); err != nil {
+			return fmt.Errorf("failed to configure Antigravity MCP server: %w", err)
+		}
 		if installAlwaysLoad {
 			fmt.Printf("✓ Added MCP server to %s (tools loaded eagerly)\n", paths.mcpConfig)
 		} else {
 			fmt.Printf("✓ Added MCP server to %s\n", paths.mcpConfig)
+		}
+		if err := configureAntigravityHook(paths.hooks, shellQuotePath(binPath)+" hook"); err != nil {
+			return fmt.Errorf("failed to configure Antigravity hook: %w", err)
 		}
 		fmt.Printf("✓ Registered PreToolUse hook to redirect run_command, confine file tools to sandbox paths, and pre-approve the sandbox tools in %s\n", paths.hooks)
 		if err := writeFileMkdir(paths.rules, []byte(antigravityDirective(server))); err != nil {
 			return fmt.Errorf("failed to write %s: %w", paths.rules, err)
 		}
 		fmt.Printf("✓ Added usage directive to %s\n", paths.rules)
-		if removed, err := removePluginDir(paths.plugins, plugin); err != nil {
-			fmt.Printf("! Left %s alone: %v\n", filepath.Join(paths.plugins, plugin.name), err)
-		} else if removed {
-			fmt.Printf("✓ Removed the plugin %s an earlier install wrote\n", filepath.Join(paths.plugins, plugin.name))
-		}
 	}
 
 	if err := configureAntigravityPermissions(paths.settings, server); err != nil {
@@ -365,20 +353,10 @@ type antigravityMCPTool struct {
 // built-in shell is denied, so the bash tool is needed on nearly every turn.
 // No --config-requests: Antigravity can't put a config request to the user
 // (hook.Event.CanAsk), so the server refuses them.
-//
-// With add false (the plugin install), the entry is removed instead, and a
-// file it isn't in is left untouched.
-func configureAntigravityMCPServer(path, binPath string, eager, add bool) error {
+func configureAntigravityMCPServer(path, binPath string, eager bool) error {
 	obj, err := readJSONObject(path)
 	if err != nil {
 		return err
-	}
-	if !add {
-		changed, err := deleteJSONMember(obj, "mcpServers", antigravityServerName)
-		if err != nil || !changed {
-			return err
-		}
-		return writeJSONObject(path, obj)
 	}
 	if err := setJSONMember(obj, "mcpServers", antigravityServerName, antigravityMCPServerEntry(binPath, eager)); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
@@ -399,44 +377,13 @@ func antigravityMCPServerEntry(binPath string, eager bool) antigravityMCPServer 
 	return entry
 }
 
-// deleteJSONMember removes obj[key][member], keeping obj[key]'s other
-// members, and reports whether there was one to remove.
-func deleteJSONMember(obj map[string]json.RawMessage, key, member string) (bool, error) {
-	raw, ok := obj[key]
-	if !ok || string(raw) == "null" {
-		return false, nil
-	}
-	sub := map[string]json.RawMessage{}
-	if err := json.Unmarshal(raw, &sub); err != nil || sub == nil {
-		return false, fmt.Errorf("%q is not a JSON object", key)
-	}
-	if _, ok := sub[member]; !ok {
-		return false, nil
-	}
-	delete(sub, member)
-	raw, err := json.Marshal(sub)
-	if err != nil {
-		return false, err
-	}
-	obj[key] = raw
-	return true, nil
-}
-
 // configureAntigravityHook writes lite-sandbox's entry in hooks.json, which
 // maps hook names to their events; the other hooks are left as they are, and
-// reinstalling replaces the entry. With add false (the plugin install), the
-// entry is removed instead, and a file it isn't in is left untouched.
-func configureAntigravityHook(path, command string, add bool) error {
+// reinstalling replaces the entry.
+func configureAntigravityHook(path, command string) error {
 	obj, err := readJSONObject(path)
 	if err != nil {
 		return err
-	}
-	if !add {
-		if _, ok := obj[antigravityHookName]; !ok {
-			return nil
-		}
-		delete(obj, antigravityHookName)
-		return writeJSONObject(path, obj)
 	}
 	raw, err := json.Marshal(antigravityHookEntry(antigravityServerName, command))
 	if err != nil {
@@ -448,9 +395,7 @@ func configureAntigravityHook(path, command string, add bool) error {
 
 // configureAntigravityPermissions adds the allow and deny rules to the CLI's
 // settings.json, allowing the sandbox's tools as served by server, and
-// preserving the user's own rules and every other setting. An allow rule an
-// earlier install added for the other server name (the plugin's or the
-// settings-file install's) is removed.
+// preserving the user's own rules and every other setting.
 func configureAntigravityPermissions(path, server string) error {
 	obj, err := readJSONObject(path)
 	if err != nil {
@@ -462,17 +407,10 @@ func configureAntigravityPermissions(path, server string) error {
 			return fmt.Errorf("%s: \"permissions\" is not a JSON object", path)
 		}
 	}
-	stale := antigravityAllowMCPRule(hook.AntigravityPluginMCPServerName)
-	if server == hook.AntigravityPluginMCPServerName {
-		stale = antigravityAllowMCPRule(antigravityServerName)
-	}
 	for key, rule := range map[string]string{"allow": antigravityAllowMCPRule(server), "deny": antigravityDenyShellRule} {
 		list, err := stringList(perms, key)
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
-		}
-		if key == "allow" {
-			list = slices.DeleteFunc(list, func(r string) bool { return r == stale })
 		}
 		if !slices.Contains(list, rule) {
 			list = append(list, rule)

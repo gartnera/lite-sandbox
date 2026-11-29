@@ -470,9 +470,14 @@ This sets Grok up with lite-sandbox's **plugin**, in Grok's **user** config dire
 
 `grok inspect` lists the plugin as `lite-sandbox (user, enabled)`. To turn it off, add it to `disabled` in `[plugins]` (`disabled = ["lite-sandbox"]`), which wins over `enabled` and which a reinstall leaves as it is. `grok plugin enable|disable` only manage plugins installed with `grok plugin install`, so they don't find it. With the plugin off, the hook no longer confines the file tools, but the permission rule still denies the built-in shell.
 
-With `--plugin=false`, the installer writes the MCP server under `[mcp_servers.lite-sandbox]` in `config.toml` and the hook to `hooks/lite-sandbox.json` (hooks in `~/.grok/hooks` are always trusted, like user plugins) instead of the plugin, with the same permission rules and directive. Each mode removes what the other wrote, so Grok never loads the server or the hook twice.
+With `--plugin=false`, the installer writes the MCP server under `[mcp_servers.lite-sandbox]` in `config.toml` and the hook to `hooks/lite-sandbox.json` (hooks in `~/.grok/hooks` are always trusted, like user plugins) instead of the plugin, with the same permission rules and directive.
 
-Re-running the install (including to switch modes) is idempotent. The plugin directory, hook file and rules file are owned outright and rewritten, the permission block is replaced, and the MCP table (with `--plugin=false`) is rewritten in place. A `plugins/lite-sandbox` directory that isn't lite-sandbox's plugin stops the install. `--bash-ast-hook-mode` works too: the hook AST-checks `run_terminal_command` in place instead of redirecting it, the shell deny rule is dropped, and no MCP server or directive is configured (the plugin carries only the hook). The file tools stay confined.
+Neither mode removes what the other wrote, so when you switch, remove the other mode's files by hand (paths relative to `~/.grok`, or `$GROK_HOME`). Otherwise Grok runs the hook twice, and a `[mcp_servers.lite-sandbox]` table takes precedence over the plugin's server of the same name:
+
+- **To the plugin** (from an earlier install, or `--plugin=false`): delete `hooks/lite-sandbox.json` and the `[mcp_servers.lite-sandbox]` table in `config.toml`.
+- **To `--plugin=false`**: delete `plugins/lite-sandbox/` and remove `"lite-sandbox"` from `enabled` in `[plugins]` in `config.toml`.
+
+Re-running the install is idempotent. The plugin directory, hook file and rules file are owned outright and rewritten, the permission block is replaced, and the MCP table (with `--plugin=false`) is rewritten in place. A `plugins/lite-sandbox` directory that isn't lite-sandbox's plugin stops the install. `--bash-ast-hook-mode` works too: the hook AST-checks `run_terminal_command` in place instead of redirecting it, the shell deny rule is dropped, and no MCP server or directive is configured (the plugin carries only the hook). The file tools stay confined.
 
 Things to know about Grok's hook runner:
 
@@ -589,9 +594,14 @@ It's detected when `agy` is on `PATH` or `~/.gemini/antigravity-cli` exists (`~/
 
 `agy plugin disable lite-sandbox` (or `/plugin` in the TUI) turns the plugin off: Antigravity records that in `~/.gemini/config/config.json`, and a reinstall leaves it as it is. With the plugin off, its hook no longer confines the file tools and its MCP server isn't loaded, but the deny rule still blocks `run_command`.
 
-With `--plugin=false`, the installer writes the plugin's parts into Antigravity's global config files instead: the MCP server under `mcpServers.lite-sandbox` in `~/.gemini/config/mcp_config.json` (its tools then named `mcp_lite-sandbox_bash`, ...), the `lite-sandbox` hook in `~/.gemini/config/hooks.json` (leaving your other hooks alone), and the directive in `~/.gemini/config/rules/lite-sandbox.md`, and allows `mcp(lite-sandbox/*)` instead. Each mode removes what the other wrote, including the other mode's allow rule, so Antigravity never loads both.
+With `--plugin=false`, the installer writes the plugin's parts into Antigravity's global config files instead: the MCP server under `mcpServers.lite-sandbox` in `~/.gemini/config/mcp_config.json` (its tools then named `mcp_lite-sandbox_bash`, ...), the `lite-sandbox` hook in `~/.gemini/config/hooks.json` (leaving your other hooks alone), and the directive in `~/.gemini/config/rules/lite-sandbox.md`, and allows `mcp(lite-sandbox/*)` instead.
 
-Re-running the install is idempotent: the plugin directory is owned outright and rewritten, and in the other files it replaces lite-sandbox's entries and keeps everything else. A `plugins/lite-sandbox` directory that isn't lite-sandbox's plugin stops the plugin install (`--plugin=false` leaves it alone). The files must be plain JSON (a UTF-8 byte order mark is fine); if one doesn't parse, the installer stops and leaves it as it was. Restart `agy` for the changes to take effect: `/hooks` lists the lite-sandbox hook and `/mcp` the server.
+Neither mode removes what the other wrote, so when you switch, remove the other mode's entries by hand. Otherwise Antigravity loads two sandbox servers and runs the hook twice:
+
+- **To the plugin** (from an earlier install, or `--plugin=false`): in `~/.gemini/config`, delete the `lite-sandbox` entry under `mcpServers` in `mcp_config.json`, the `lite-sandbox` entry in `hooks.json`, and `rules/lite-sandbox.md`; in `~/.gemini/antigravity-cli/settings.json`, delete `mcp(lite-sandbox/*)` from `permissions.allow`.
+- **To `--plugin=false`**: delete `~/.gemini/config/plugins/lite-sandbox/` (or run `agy plugin uninstall lite-sandbox`), and `mcp(lite-sandbox_sandbox/*)` from `permissions.allow`.
+
+Re-running the install is idempotent: the plugin directory is owned outright and rewritten, and in the other files it replaces lite-sandbox's entries and keeps everything else. A `plugins/lite-sandbox` directory that isn't lite-sandbox's plugin stops the plugin install. The files must be plain JSON (a UTF-8 byte order mark is fine); if one doesn't parse, the installer stops and leaves it as it was. Restart `agy` for the changes to take effect: `/hooks` lists the lite-sandbox hook and `/mcp` the server.
 
 Things to know:
 

@@ -73,15 +73,3 @@ func writePluginDir(dir string, p agentPluginDir) (string, error) {
 	}
 	return pluginDir, nil
 }
-
-// removePluginDir removes dir/<p.name> when it holds a copy of p an earlier
-// install wrote, as switching to the settings-file install (--plugin=false)
-// does, so the agent doesn't load both. It reports whether it removed one;
-// a directory that isn't lite-sandbox's is left alone and reported.
-func removePluginDir(dir string, p agentPluginDir) (bool, error) {
-	exists, err := checkPluginDir(dir, p)
-	if err != nil || !exists {
-		return false, err
-	}
-	return true, os.RemoveAll(filepath.Join(dir, p.name))
-}

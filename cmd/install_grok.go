@@ -202,8 +202,9 @@ func grokPlugin(binPath string, p grokPlan) (agentPluginDir, error) {
 // hook, and enables it in config.toml's [plugins]. With --plugin=false it
 // writes those into Grok's own config instead: the MCP server in
 // config.toml, and the hook in ~/.grok/hooks/lite-sandbox.json (hooks there
-// are always trusted, unlike project hooks). Each mode removes what the
-// other wrote, so Grok never loads both. Either way:
+// are always trusted, unlike project hooks). Neither mode removes what the
+// other wrote (docs/installation.md says what to delete when switching).
+// Either way:
 //
 //   - config.toml gets a permission rule auto-allowing the MCP server's tools
 //     (a hook "allow" does not skip Grok's approval prompt) and, in the
@@ -237,16 +238,15 @@ func runInstallGrok(binPath string) error {
 	}
 	// Check the plugin directory first, so one that isn't ours stops the
 	// plugin install before any file is edited.
-	if _, err := checkPluginDir(pluginsDir, plugin); err != nil && installPlugin {
-		return err
+	if installPlugin {
+		if _, err := checkPluginDir(pluginsDir, plugin); err != nil {
+			return err
+		}
 	}
 
 	if installPlugin {
-		// 1. The plugin: MCP server and hook. It's enabled first: a
-		// [plugins] table that can't be rewritten stops the install before
-		// the settings-file install's hook is removed, which would leave
-		// Grok with no hook at all.
-		enabled, err := setGrokPluginEnabled(configPath, true)
+		// 1. The plugin: MCP server and hook, enabled in [plugins].
+		enabled, err := setGrokPluginEnabled(configPath)
 		if err != nil {
 			return fmt.Errorf("failed to enable the Grok plugin: %w", err)
 		}
@@ -254,15 +254,6 @@ func runInstallGrok(binPath string) error {
 			return fmt.Errorf("cannot enable the lite-sandbox plugin in %s: its [plugins] table can't be rewritten "+
 				"(e.g. it is an inline table, or the file doesn't parse); add %s to its enabled list and rerun, "+
 				"or install with --plugin=false", configPath, tomlString(grokPluginName))
-		}
-		// The settings-file install's MCP table would take precedence over
-		// the plugin's server of the same name, and its hook file would run
-		// the hook twice, so both go.
-		if err := removeTOMLTable(configPath, "[mcp_servers."+grokServerName+"]"); err != nil {
-			return fmt.Errorf("failed to update %s: %w", configPath, err)
-		}
-		if err := os.Remove(hookPath); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("failed to remove %s: %w", hookPath, err)
 		}
 		pluginDir, err := writePluginDir(pluginsDir, plugin)
 		if err != nil {
@@ -280,8 +271,6 @@ func runInstallGrok(binPath string) error {
 				return fmt.Errorf("failed to configure Grok MCP server: %w", err)
 			}
 			fmt.Printf("✓ Added MCP server to %s\n", configPath)
-		} else if err := removeTOMLTable(configPath, "[mcp_servers."+grokServerName+"]"); err != nil {
-			return fmt.Errorf("failed to update %s: %w", configPath, err)
 		}
 		// 1b. PreToolUse hook.
 		if err := writeGrokHookFile(hookPath, plan.hookCommand); err != nil {
@@ -291,16 +280,6 @@ func runInstallGrok(binPath string) error {
 			fmt.Printf("✓ Registered PreToolUse hook to AST-check the built-in shell (runs unsandboxed) and confine file tools to sandbox paths in %s\n", hookPath)
 		} else {
 			fmt.Printf("✓ Registered PreToolUse hook to redirect the built-in shell and confine file tools to sandbox paths in %s\n", hookPath)
-		}
-		removed, err := removePluginDir(pluginsDir, plugin)
-		if err != nil {
-			fmt.Printf("! Left %s alone: %v\n", filepath.Join(pluginsDir, plugin.name), err)
-		}
-		if removed {
-			if _, err := setGrokPluginEnabled(configPath, false); err != nil {
-				return fmt.Errorf("failed to update %s: %w", configPath, err)
-			}
-			fmt.Printf("✓ Removed the plugin %s an earlier install wrote\n", filepath.Join(pluginsDir, plugin.name))
 		}
 	}
 
@@ -432,47 +411,14 @@ func writeGrokHookFile(hookPath, command string) error {
 	return writeFileMkdir(hookPath, out)
 }
 
-// removeTOMLTable removes the table under header from the TOML file at path,
-// as upsertTOMLTable wrote it: the header and its run of key = value lines.
-// A missing file or table is left as it is.
-func removeTOMLTable(path, header string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	lines := strings.Split(string(data), "\n")
-	start := slices.IndexFunc(lines, func(ln string) bool { return strings.TrimSpace(ln) == header })
-	if start == -1 {
-		return nil
-	}
-	end := len(lines)
-	for i := start + 1; i < len(lines); i++ {
-		t := strings.TrimSpace(lines[i])
-		if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "[") {
-			end = i
-			break
-		}
-	}
-	// Drop one blank line the table was separated by, so repeated switches
-	// don't accumulate them.
-	if end < len(lines) && strings.TrimSpace(lines[end]) == "" && end+1 < len(lines) {
-		end++
-	}
-	out := strings.Join(append(slices.Clone(lines[:start]), lines[end:]...), "\n")
-	return writeIfChanged(path, data, out)
-}
-
-// setGrokPluginEnabled adds lite-sandbox's plugin to (or, with enable false,
-// removes it from) the enabled list of config.toml's [plugins] table, keeping
-// the table's other keys. With no [plugins] table, enabling appends one. A
+// setGrokPluginEnabled adds lite-sandbox's plugin to the enabled list of
+// config.toml's [plugins] table, keeping the table's other keys. With no
+// [plugins] table, it appends one. A
 // [plugins] table that isn't a plain [plugins] section (an inline table,
 // dotted keys) can't be rewritten in place: it reports false and leaves the
 // file alone. The table is rendered afresh, so comments inside it are lost;
 // everything outside it is kept as it was.
-func setGrokPluginEnabled(configPath string, enable bool) (bool, error) {
+func setGrokPluginEnabled(configPath string) (bool, error) {
 	data, err := os.ReadFile(configPath)
 	if err != nil && !os.IsNotExist(err) {
 		return false, err
@@ -502,15 +448,10 @@ func setGrokPluginEnabled(configPath string, enable bool) (bool, error) {
 			enabled = append(enabled, name)
 		}
 	}
-	has := slices.Contains(enabled, grokPluginName)
-	switch {
-	case enable && has, !enable && !has:
+	if slices.Contains(enabled, grokPluginName) {
 		return true, nil
-	case enable:
-		enabled = append(enabled, grokPluginName)
-	default:
-		enabled = slices.DeleteFunc(enabled, func(n string) bool { return n == grokPluginName })
 	}
+	enabled = append(enabled, grokPluginName)
 
 	if !present {
 		block := "[plugins]\nenabled = [" + tomlString(grokPluginName) + "]\n"
@@ -542,11 +483,7 @@ func setGrokPluginEnabled(configPath string, enable bool) (bool, error) {
 		}
 		end--
 	}
-	if len(enabled) == 0 {
-		delete(table, "enabled")
-	} else {
-		table["enabled"] = enabled
-	}
+	table["enabled"] = enabled
 	body, err := toml.Marshal(table)
 	if err != nil {
 		return false, err
