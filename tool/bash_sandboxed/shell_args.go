@@ -82,6 +82,9 @@ var blockedBashFlags = map[string]string{
 // of words (-norc's o takes the next one); such a word is refused, so every
 // shell agrees on which word runs.
 //
+// A word with an unquoted glob or brace, up to and including the operand,
+// is refused (see refuseExpandedShellWords).
+//
 // A word that is not literal text leaves the parse incomplete: its value
 // decides whether it is an option or an operand. It is skipped, and the
 // words after it are still read as options, so a blocked flag among them is
@@ -160,7 +163,10 @@ options:
 	}
 
 	if unknown {
-		return inv, nil
+		return inv, refuseExpandedShellWords(words, n-1)
+	}
+	if err := refuseExpandedShellWords(words, i); err != nil {
+		return inv, err
 	}
 	inv.complete = true
 	switch {
@@ -174,6 +180,33 @@ options:
 	return inv, nil
 }
 
+// refuseExpandedShellWords refuses a word in words[1:last+1] with an
+// unquoted glob or brace. The shell expands it before bash reads its
+// options, into other words or none ({-c,} is -c, -{e,} is -e and -,
+// 'cmd'{,} is cmd twice) or, when a glob matches nothing, leaves it as
+// typed, so the words bash reads are not the ones on the command line and
+// the static check cannot say which runs. Refusing it fails closed where
+// the static check is all there is (--bash-ast-hook-mode). Words the runtime
+// has already expanded (literalWords) have no glob to refuse.
+func refuseExpandedShellWords(words []*syntax.Word, last int) error {
+	for i := 1; i <= last && i < len(words); i++ {
+		if err := refuseExpandedWord(words[0], words[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refuseExpandedWord refuses w, an argument of the command named by cmd, if
+// the shell expands it (an unquoted glob or brace) before cmd sees it.
+func refuseExpandedWord(cmd, w *syntax.Word) error {
+	if v, bad := literalWord(w); bad == nil && v.glob {
+		name, _ := wordLiteral(cmd)
+		return fmt.Errorf("%s: %q is expanded by the shell before %s reads it, so it cannot be checked; quote it", name, wordText(w), name)
+	}
+	return nil
+}
+
 func isBashLongOption(name string) bool {
 	_, ok := bashLongOptions[name]
 	return ok
@@ -181,22 +214,22 @@ func isBashLongOption(name string) bool {
 
 // shellScript is the commandSpec.script of bash and sh: the -c command
 // string, or the script file.
-func shellScript(args []*syntax.Word) (int, bool) {
+func shellScript(args []*syntax.Word) (int, bool, error) {
 	inv, err := parseShellArgs(args, blockedBashFlags)
 	switch {
 	case err != nil:
-		return -1, false
+		return -1, false, err
 	case inv.command >= 0:
-		return inv.command, true
+		return inv.command, true, nil
 	default:
-		return inv.script, false
+		return inv.script, false, nil
 	}
 }
 
 // sourcedFile is the commandSpec.script of source and .: the file they read.
-func sourcedFile(args []*syntax.Word) (int, bool) {
+func sourcedFile(args []*syntax.Word) (int, bool, error) {
 	if len(args) < 2 {
-		return -1, false
+		return -1, false, nil
 	}
-	return 1, false
+	return 1, false, refuseExpandedWord(args[0], args[1])
 }
