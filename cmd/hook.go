@@ -292,12 +292,14 @@ func runAntigravityHook(event *hook.Event, opts hookOptions, perr error, out, er
 // plugin registers it for both, since a plugin can't add to CLAUDE.md, and a
 // subagent may not see what SessionStart added to the main conversation. The
 // config request directive is included only when the hook puts config
-// requests to the user (--config-requests).
+// requests to the user (--config-requests); the REPL directive always is.
 func sessionDirective(event *hook.Event, opts hookOptions) *hook.ContextDecision {
-	directives := claudeDirectivesFor(opts.claudeSandboxTool())
+	tool := opts.claudeSandboxTool()
+	directives := claudeDirectivesFor(tool)
 	if !opts.configRequests {
 		directives = directives[:1]
 	}
+	directives = append(directives, claudeREPLDirective(tool))
 	return hook.NewContextDecision(event.HookEventName, strings.Join(directives, "\n\n"))
 }
 
