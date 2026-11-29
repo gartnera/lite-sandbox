@@ -180,6 +180,30 @@ options:
 	return inv, nil
 }
 
+// hasUnquotedBrace reports whether w has a { outside quotes that no
+// backslash escapes. A word the runtime has already expanded (no position,
+// see literalWords) has none.
+func hasUnquotedBrace(w *syntax.Word) bool {
+	if !w.Pos().IsValid() {
+		return false
+	}
+	for _, part := range w.Parts {
+		lit, ok := part.(*syntax.Lit)
+		if !ok {
+			continue
+		}
+		for i := 0; i < len(lit.Value); i++ {
+			switch lit.Value[i] {
+			case '\\':
+				i++
+			case '{':
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // refuseExpandedShellWords refuses a word in words[1:last+1] with an
 // unquoted glob or brace. The shell expands it before bash reads its
 // options, into other words or none ({-c,} is -c, -{e,} is -e and -,
@@ -198,9 +222,11 @@ func refuseExpandedShellWords(words []*syntax.Word, last int) error {
 }
 
 // refuseExpandedWord refuses w, an argument of the command named by cmd, if
-// the shell expands it (an unquoted glob or brace) before cmd sees it.
+// the shell expands it (an unquoted glob or brace) before cmd sees it. Any
+// unquoted { counts here, find's {} too: bash still expands a{},b} (into a}
+// and ab).
 func refuseExpandedWord(cmd, w *syntax.Word) error {
-	if v, bad := literalWord(w); bad == nil && v.glob {
+	if v, bad := literalWord(w); bad == nil && (v.glob || hasUnquotedBrace(w)) {
 		name, _ := wordLiteral(cmd)
 		return fmt.Errorf("%s: %q is expanded by the shell before %s reads it, so it cannot be checked; quote it", name, wordText(w), name)
 	}

