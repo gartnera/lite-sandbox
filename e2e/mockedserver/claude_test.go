@@ -15,7 +15,9 @@ import (
 // mcp__<server>__<tool> naming.
 const claudeSandboxTool = "mcp__lite-sandbox__bash"
 
-// TestClaudeCode drives Claude Code through `lite-sandbox install claude` and
+// TestClaudeCode drives Claude Code through `lite-sandbox install claude
+// --plugin=false` (the settings-file install; TestClaudeCodePlugin covers the
+// default plugin install) and
 // a non-interactive `claude -p`, pointed at the mock via ANTHROPIC_BASE_URL,
 // in each install mode:
 //
@@ -75,7 +77,7 @@ func TestClaudeCode(t *testing.T) {
 		calls := []mockmodel.ToolCall{write(inside), write(outside), write(envrc)}
 		model := startModel(t, calls)
 		_, environ := claudeEnv(t, model)
-		installSandbox(t, "claude", environ, "--with-tool-hook")
+		installSandbox(t, "claude", environ, "--plugin=false", "--with-tool-hook")
 		grant := exec.Command(bins.sandbox, "config", "paths", "allow", "--global", "--write", granted)
 		grant.Env = environ
 		if out, err := grant.CombinedOutput(); err != nil {
@@ -103,7 +105,7 @@ func TestClaudeCode(t *testing.T) {
 		calls := []mockmodel.ToolCall{bash(hookFailedOpenCommand)}
 		model := startModel(t, calls)
 		configDir, environ := claudeEnv(t, model)
-		installSandbox(t, "claude", environ, "--with-tool-hook")
+		installSandbox(t, "claude", environ, "--plugin=false", "--with-tool-hook")
 		breakClaudeHook(t, filepath.Join(configDir, "settings.json"))
 		runAgent(t, newProject(t), append(environ, "IS_SANDBOX=1"), bins.claude,
 			"-p", "--output-format", "json", "--dangerously-skip-permissions", prompt)
@@ -285,7 +287,7 @@ func runClaude(t *testing.T, calls []mockmodel.ToolCall, installFlags ...string)
 	model := startModel(t, calls)
 	_, environ := claudeEnv(t, model)
 
-	installSandbox(t, "claude", environ, installFlags...)
+	installSandbox(t, "claude", environ, append([]string{"--plugin=false"}, installFlags...)...)
 
 	output := runAgent(t, newProject(t), environ, bins.claude, "-p", "--output-format", "json", prompt)
 	return agentRun{model, output}

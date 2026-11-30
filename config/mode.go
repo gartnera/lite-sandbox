@@ -178,12 +178,17 @@ func DefaultDeniedReadPaths() []DeniedPath {
 		// Saved API keys and OAuth credentials, and the MCP servers' tokens.
 		out = append(out, file(filepath.Join(pi, "auth.json")), file(filepath.Join(pi, "mcp-auth.json")))
 	}
+	if cli := AntigravityCLIDir(home); dirExists(cli) {
+		// The MCP servers' OAuth tokens. Antigravity keeps its sign-in in the
+		// OS keychain, falling back to a file in the same directory.
+		out = append(out, file(filepath.Join(cli, "mcp_oauth_tokens.json")))
+	}
 	return append(out, SSHPrivateKeyEntries(home)...)
 }
 
 // AgentConfigDirs returns the coding agents' configuration directories
 // whether or not the agent is installed: Claude Code's, Codex's, opencode's,
-// Crush's, Grok Build's and pi's. DefaultDeniedWritePaths protects what is
+// Crush's, Grok Build's, pi's and Antigravity's. DefaultDeniedWritePaths protects what is
 // inside them only once the directory exists; the bash tool's boundary errors
 // use this list so they never propose a grant over one that would outlive the
 // agent's installation.
@@ -202,6 +207,8 @@ func AgentConfigDirs() []string {
 		filepath.Join(xdg, "crush"),
 		GrokHome(home),
 		PiAgentDir(home),
+		AntigravityConfigDir(home),
+		AntigravityCLIDir(home),
 	}
 	if d := os.Getenv("OPENCODE_CONFIG_DIR"); d != "" {
 		out = append(out, d)
@@ -344,6 +351,30 @@ func DefaultDeniedWritePaths() []DeniedPath {
 	// commands it runs, writes its sessions there.
 	if pi := PiAgentDir(home); dirExists(pi) {
 		out = append(out, dir(pi))
+	}
+	// Antigravity: ~/.gemini/config (shared by its App, IDE and CLI) holds the
+	// MCP servers, hooks, rules, skills, plugins and global AGENTS.md /
+	// GEMINI.md, all of which it loads and runs outside the sandbox; the
+	// CLI's settings.json holds the permission rules that deny run_command.
+	// The global instruction files directly in ~/.gemini are loaded too. The
+	// config directory is protected even before it exists, since Antigravity
+	// loads it as soon as it appears (the OS sandbox creates a missing
+	// directory entry); the other directories, the CLI's and the global
+	// skills and ~/.gemini/bin (agy's updater state, agy.version.json), only
+	// when they exist, so none is created where Antigravity never made one.
+	if cfg, cli := AntigravityConfigDir(home), AntigravityCLIDir(home); dirExists(cfg) || dirExists(cli) {
+		gemini := filepath.Dir(cfg)
+		out = append(out,
+			dir(cfg),
+			file(filepath.Join(cli, "settings.json")),
+			file(filepath.Join(gemini, "AGENTS.md")),
+			file(filepath.Join(gemini, "GEMINI.md")),
+		)
+		for _, d := range []string{filepath.Join(cli, "skills"), filepath.Join(gemini, "skills"), filepath.Join(gemini, "bin")} {
+			if dirExists(d) {
+				out = append(out, dir(d))
+			}
+		}
 	}
 	return out
 }
@@ -529,6 +560,20 @@ func GrokHome(home string) string {
 		return d
 	}
 	return filepath.Join(home, ".grok")
+}
+
+// AntigravityConfigDir is the configuration directory Antigravity's App, IDE
+// and CLI share: ~/.gemini/config (MCP servers, hooks, rules, skills,
+// plugins). The Antigravity installer resolves it through here too, so it
+// and the deny lists always agree.
+func AntigravityConfigDir(home string) string {
+	return filepath.Join(home, ".gemini", "config")
+}
+
+// AntigravityCLIDir is Antigravity CLI's own data directory,
+// ~/.gemini/antigravity-cli (settings.json, conversations, caches).
+func AntigravityCLIDir(home string) string {
+	return filepath.Join(home, ".gemini", "antigravity-cli")
 }
 
 // PiAgentDir mirrors pi's own resolution of its agent directory:

@@ -420,8 +420,23 @@ func TestCheckLaunchFlags(t *testing.T) {
 	if err := checkLaunchFlags(target("codex"), flags("permission-mode=plan")); err == nil {
 		t.Error("--permission-mode accepted for codex")
 	}
+	// opencode v1 has no hook; v2's plugin always confines its file tools.
+	stubOpencodeVersion(t, "1.18.29\n", nil)
 	if err := checkLaunchFlags(target("opencode"), flags("with-tool-hook=true")); err == nil {
-		t.Error("explicit --with-tool-hook accepted for opencode")
+		t.Error("explicit --with-tool-hook accepted for opencode v1")
+	}
+	if err := checkLaunchFlags(target("opencode"), flags("with-tool-hook=false")); err != nil {
+		t.Errorf("--with-tool-hook=false refused for opencode v1: %v", err)
+	}
+	stubOpencodeVersion(t, "2.4.1\n", nil)
+	if err := checkLaunchFlags(target("opencode"), flags("with-tool-hook=true")); err != nil {
+		t.Errorf("explicit --with-tool-hook refused for opencode v2: %v", err)
+	}
+	if err := checkLaunchFlags(target("opencode"), flags("with-tool-hook=false")); err == nil {
+		t.Error("--with-tool-hook=false accepted for opencode v2")
+	}
+	if err := checkLaunchFlags(target("opencode"), flags("bash-ast-hook-mode=true")); err == nil {
+		t.Error("--bash-ast-hook-mode accepted for opencode v2")
 	}
 	if err := checkLaunchFlags(target("crush"), flags("with-tool-hook=false")); err != nil {
 		t.Errorf("--with-tool-hook=false refused for crush: %v", err)
@@ -456,5 +471,39 @@ func TestWithEnv(t *testing.T) {
 	want := []string{"AB=2", "B=3", "A=x", "C=y"}
 	if !slices.Equal(got, want) {
 		t.Errorf("withEnv = %v, want %v", got, want)
+	}
+}
+
+// TestCodexLaunchSpecQuotesHookPath checks the hook command passed for a
+// binary under a directory with a space quotes the path, since Codex runs it
+// through a shell, while the MCP server's command, which Codex runs without
+// one, stays as is.
+func TestCodexLaunchSpecQuotesHookPath(t *testing.T) {
+	isolateUserDirs(t)
+	t.Setenv("CODEX_HOME", t.TempDir())
+	for _, tc := range []struct {
+		name  string
+		flags []func(*launchFlags)
+		want  string
+	}{
+		{"default", nil, `'/Users/Jane Doe/bin/lite-sandbox' hook`},
+		{"bash-ast-hook-mode", []func(*launchFlags){bashASTHookMode, noToolHook}, `'/Users/Jane Doe/bin/lite-sandbox' hook --validate-bash`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setLaunchFlags(t, tc.flags...)
+			const bin = "/Users/Jane Doe/bin/lite-sandbox"
+			spec, err := codexLaunchSpec(bin, nil)
+			if err != nil {
+				t.Fatalf("codexLaunchSpec: %v", err)
+			}
+			ov := codexOverrides(t, spec.args)
+			if cmd, ok := ov["mcp_servers.lite-sandbox.command"]; ok && cmd != bin {
+				t.Errorf("MCP command = %v, want %q", cmd, bin)
+			}
+			group := asMap(asSlice(ov["hooks.PreToolUse"])[0])
+			if got := asMap(asSlice(group["hooks"])[0])["command"]; got != tc.want {
+				t.Errorf("hook command = %v, want %q", got, tc.want)
+			}
+		})
 	}
 }

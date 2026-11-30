@@ -22,7 +22,37 @@ const (
 	bashDepthKey contextKey = iota
 	// sandboxPathsKey carries read/write allowed paths into nested interpreters.
 	sandboxPathsKey
+	// declaredFuncsKey carries the functions the running script declares
+	// (collectDeclaredFunctions), which a script it evals may call.
+	declaredFuncsKey
 )
+
+// withDeclaredFuncs records funcs as the functions the interpreter about to
+// run under ctx declares, replacing an outer script's: a nested shell does
+// not inherit its caller's functions.
+func withDeclaredFuncs(ctx context.Context, funcs map[string]bool) context.Context {
+	return context.WithValue(ctx, declaredFuncsKey, funcs)
+}
+
+// validateEvalText validates the script an eval is about to run: its
+// arguments joined by spaces, parsed and checked as the static pass checks a
+// command line, before the interpreter's eval builtin parses and runs the
+// same text. The commands it runs then pass the runtime handlers as any
+// other. This is what covers an eval whose text is only known after
+// expansion (eval "$cmd"), which the static pass cannot see.
+func (s *Sandbox) validateEvalText(ctx context.Context, args []string) error {
+	script := strings.Join(args[1:], " ")
+	if strings.TrimSpace(script) == "" {
+		return nil
+	}
+	paths, ok := ctx.Value(sandboxPathsKey).(*sandboxPaths)
+	if !ok || paths == nil {
+		return fmt.Errorf("eval: sandbox paths not available in context")
+	}
+	funcs, _ := ctx.Value(declaredFuncsKey).(map[string]bool)
+	dir := interp.HandlerCtx(ctx).Dir
+	return s.validateScriptText(ctx, args[0], script, dir, paths.readAllowedPaths, paths.writeAllowedPaths, 0, funcs)
+}
 
 // maxBashDepth is the maximum nesting depth for bash/sh execution.
 const maxBashDepth = 10
@@ -393,6 +423,7 @@ func (s *Sandbox) runNestedInterp(ctx context.Context, f *syntax.File, hc interp
 		}
 	}
 
+	ctx = withDeclaredFuncs(ctx, collectDeclaredFunctions(f, hc.Dir))
 	return runner.Run(withEnvOverride(ctx, nil), f)
 }
 
@@ -650,6 +681,67 @@ func (s *Sandbox) runtimeArgValidator(ctx context.Context, name string, args []s
 	return s.report(ctx, layerRuntime, ruleArgValidator, validator(s, literalWords(args)))
 }
 
+// checkBuiltin is the CallHandler's gate for a builtin about to run (args[0]
+// is its name): the deny list, ask entries, the whitelist, its argument
+// validator, and, for eval, the script it runs (validateEvalText).
+func (s *Sandbox) checkBuiltin(ctx context.Context, args []string, useOSSandbox bool) error {
+	name := args[0]
+	if entry, denied := s.deniedCommand(name, args[1:]); denied {
+		if err := s.report(ctx, layerRuntime, ruleCommandDenylist, commandDeniedError(name, entry)); err != nil {
+			return err
+		}
+	}
+	askApproved, askErr := s.checkAsk(ctx, name, args[1:])
+	if err := s.report(ctx, layerRuntime, ruleCommandAsk, askErr); err != nil {
+		return err
+	}
+	osOnly := osSandboxOnlyCommands[name] && useOSSandbox
+	if !s.commandWhitelisted(name) && !s.extraAllowsArgs(name, args[1:]) && !osOnly && !askApproved {
+		if err := s.report(ctx, layerRuntime, ruleCommandWhitelist, commandNotAllowed(name)); err != nil {
+			return err
+		}
+	}
+	if err := s.runtimeArgValidator(ctx, name, args); err != nil {
+		return err
+	}
+	if lookupCommand(name).evalsArgs {
+		return s.validateEvalText(ctx, args)
+	}
+	return nil
+}
+
+// invokedBuiltin returns the builtin a `builtin` or `command` invocation
+// runs, with its arguments, as the interpreter resolves it: `builtin NAME`
+// runs builtin NAME, `command NAME` runs it too when NAME is a builtin (and
+// execs NAME otherwise, which the ExecHandler sees). It returns args itself
+// for any other builtin, and nil when no builtin runs: `command -v` only
+// prints, any other option to command is refused, and a name that is not a
+// builtin runs nothing here.
+func invokedBuiltin(args []string) []string {
+	for len(args) > 0 {
+		switch args[0] {
+		case "builtin":
+			args = args[1:]
+		case "command":
+			args = args[1:]
+			// The interpreter's command reads options until "--" or a word
+			// not starting with - or +; only -v is accepted, and it prints.
+			if len(args) > 0 && args[0] != "--" && (strings.HasPrefix(args[0], "-") || strings.HasPrefix(args[0], "+")) {
+				return nil
+			}
+			if len(args) > 0 && args[0] == "--" {
+				args = args[1:]
+			}
+		default:
+			if !interp.IsBuiltin(args[0]) {
+				return nil
+			}
+			return args
+		}
+	}
+	return nil
+}
+
 // buildSecurityHandlers returns the common CallHandler, OpenHandler, and
 // ExecHandler options used by both the top-level and nested interpreters.
 func (s *Sandbox) buildSecurityHandlers(readAllowedPaths, writeAllowedPaths []string, useOSSandbox bool) []interp.RunnerOption {
@@ -692,25 +784,18 @@ func (s *Sandbox) buildSecurityHandlers(readAllowedPaths, writeAllowedPaths []st
 			// not implement, so letting it through here surfaces the
 			// interpreter's own "unsupported builtin" error rather than a
 			// misleading "not allowed"; agents fall back to pkill.
+			//
+			// `builtin NAME` and `command NAME` run builtin NAME without the
+			// interpreter calling this handler again, so the builtin they
+			// invoke (`builtin eval "$x"`) is checked here as well.
 			if len(args) > 0 && interp.IsBuiltin(args[0]) {
-				name := args[0]
-				if entry, denied := s.deniedCommand(name, args[1:]); denied {
-					if err := s.report(ctx, layerRuntime, ruleCommandDenylist, commandDeniedError(name, entry)); err != nil {
-						return nil, err
-					}
-				}
-				askApproved, askErr := s.checkAsk(ctx, name, args[1:])
-				if err := s.report(ctx, layerRuntime, ruleCommandAsk, askErr); err != nil {
+				if err := s.checkBuiltin(ctx, args, useOSSandbox); err != nil {
 					return nil, err
 				}
-				osOnly := osSandboxOnlyCommands[name] && useOSSandbox
-				if !s.commandWhitelisted(name) && !s.extraAllowsArgs(name, args[1:]) && !osOnly && !askApproved {
-					if err := s.report(ctx, layerRuntime, ruleCommandWhitelist, commandNotAllowed(name)); err != nil {
+				if inner := invokedBuiltin(args); len(inner) > 0 && inner[0] != args[0] {
+					if err := s.checkBuiltin(ctx, inner, useOSSandbox); err != nil {
 						return nil, err
 					}
-				}
-				if err := s.runtimeArgValidator(ctx, name, args); err != nil {
-					return nil, err
 				}
 			}
 			return args, nil

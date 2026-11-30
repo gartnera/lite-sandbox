@@ -15,7 +15,11 @@ import (
 //
 //   - .claude: Claude Code's settings, hooks, skills, agents, commands.
 //   - .codex: Codex's project config.toml and hooks.json.
-//   - .agents: the cross-agent skills directory (Codex, opencode v2, Crush).
+//   - .agents: the cross-agent skills directory (Codex, opencode v2, Crush),
+//     and Antigravity's workspace hooks.json, mcp_config.json, rules and skills.
+//   - .agent, _agents, _agent: the other names Antigravity takes a workspace
+//     customization root by (agy 1.5.20's embedded docs: ".agents/ (or
+//     .agent/, _agents/, _agent/)"), loading the same hooks and MCP servers.
 //   - .opencode: opencode's project opencode.json(c), agents, modes,
 //     commands and plugins (unsandboxed JavaScript).
 //   - .crush: Crush's data directory, with its project commands and skills.
@@ -32,6 +36,9 @@ var agentConfigDirs = map[string]bool{
 	".claude":   true,
 	".codex":    true,
 	".agents":   false,
+	".agent":    false,
+	"_agents":   false,
+	"_agent":    false,
 	".opencode": false,
 	".crush":    false,
 	".grok":     false,

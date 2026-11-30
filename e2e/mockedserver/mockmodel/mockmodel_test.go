@@ -28,7 +28,10 @@ func post(t *testing.T, url string, body map[string]any) string {
 // tool, how it appends a tool result to the transcript, and how it reads a tool
 // call / text out of the reply.
 type client struct {
-	path       string
+	path string
+	// streamPath, when set, is the path for a streamed request (the Gemini
+	// API streams from a different method rather than on a body flag).
+	streamPath string
 	tool       func(name string) any
 	request    func(stream bool, tools []any, transcript []any) map[string]any
 	result     func(callIdx int, content any) any
@@ -110,6 +113,61 @@ var clients = map[string]client{
 		},
 		sseMarkers: []string{"event: message_start", "event: content_block_delta", "event: message_stop"},
 	},
+	"gemini": {
+		path:       "/v1beta/models/gemini-x:generateContent",
+		streamPath: "/v1beta/models/gemini-x:streamGenerateContent?alt=sse",
+		tool: func(name string) any {
+			return map[string]any{"functionDeclarations": []any{map[string]any{"name": name, "parameters": map[string]any{"type": "OBJECT"}}}}
+		},
+		request: func(stream bool, tools []any, transcript []any) map[string]any {
+			var contents []any
+			for _, m := range transcript {
+				msg := m.(map[string]any)
+				if _, ok := msg["content"]; ok {
+					msg = map[string]any{"role": "user", "parts": []any{map[string]any{"text": msg["content"]}}}
+				}
+				contents = append(contents, msg)
+			}
+			req := map[string]any{"contents": contents, "systemInstruction": map[string]any{"parts": []any{map[string]any{"text": "SYS"}}}}
+			if tools != nil {
+				req["tools"] = tools
+			}
+			return req
+		},
+		result: func(i int, content any) any {
+			return map[string]any{"role": "user", "parts": []any{map[string]any{"functionResponse": map[string]any{
+				"id": chatCallID(i), "name": "x_bash", "response": map[string]any{"output": flattenParts(content)},
+			}}}}
+		},
+		hasCall: func(body, name, args string) bool {
+			return strings.Contains(body, `"functionCall"`) && strings.Contains(body, `"name":"`+name+`"`) && strings.Contains(body, `"args":`+args)
+		},
+		hasText: func(body, text string) bool {
+			return strings.Contains(body, `"text":`+quote(text)) && !strings.Contains(body, `"functionCall"`)
+		},
+		sseMarkers: []string{"data: {"},
+	},
+}
+
+// url is the endpoint c posts a request to.
+func (c client) url(base string, stream bool) string {
+	if stream && c.streamPath != "" {
+		return base + c.streamPath
+	}
+	return base + c.path
+}
+
+// flattenParts flattens a test result given as content parts to its text.
+func flattenParts(content any) any {
+	parts, ok := content.([]any)
+	if !ok {
+		return content
+	}
+	var texts []string
+	for _, p := range parts {
+		texts = append(texts, p.(map[string]any)["text"].(string))
+	}
+	return strings.Join(texts, "\n")
 }
 
 func quote(s string) string      { b, _ := json.Marshal(s); return string(b) }
@@ -131,7 +189,7 @@ func TestScriptedConversation(t *testing.T) {
 					SideText:  "Title",
 				})
 				defer srv.Close()
-				url := srv.BaseURL + c.path
+				url := c.url(srv.BaseURL, stream)
 				tools := []any{c.tool("x_bash")}
 
 				// Side request (no tools) gets the canned text and consumes no tool call.
@@ -204,7 +262,7 @@ func TestStreamsDecode(t *testing.T) {
 		t.Run(proto, func(t *testing.T) {
 			srv := Start(Script{ToolCalls: []ToolCall{{Name: "x", Arguments: map[string]any{"a": 1}}}})
 			defer srv.Close()
-			body := post(t, srv.BaseURL+c.path, c.request(true, []any{c.tool("x")}, []any{}))
+			body := post(t, c.url(srv.BaseURL, true), c.request(true, []any{c.tool("x")}, []any{}))
 			n := 0
 			for _, line := range strings.Split(body, "\n") {
 				if !strings.HasPrefix(line, "data: ") || line == "data: [DONE]" {
@@ -305,5 +363,53 @@ func TestResponsesCustomTool(t *testing.T) {
 	}
 	if turn, ok := s.AnswerTurn(); !ok || len(turn.ToolResults) != 1 || turn.ToolResults[0] != "patched" {
 		t.Errorf("answer turn = %+v, %v", turn, ok)
+	}
+}
+
+// TestGeminiAux covers the Gemini API requests around generateContent: model
+// metadata, token counting, and a stream requested without alt=sse (a JSON
+// array of responses).
+func TestGeminiAux(t *testing.T) {
+	srv := Start(Script{ToolCalls: []ToolCall{{Name: "x", Arguments: map[string]any{}}}})
+	defer srv.Close()
+	for _, path := range []string{"/v1beta/models", "/v1beta/models/gemini-x"} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("GET %s: %d", path, resp.StatusCode)
+		}
+	}
+	if body := post(t, srv.URL+"/v1beta/models/gemini-x:countTokens", map[string]any{}); !strings.Contains(body, "totalTokens") {
+		t.Errorf("countTokens: %s", body)
+	}
+	c := clients["gemini"]
+	body := post(t, srv.URL+"/v1beta/models/gemini-x:streamGenerateContent", c.request(true, []any{c.tool("x")}, []any{}))
+	if !strings.HasPrefix(strings.TrimSpace(body), "[") || !c.hasCall(body, "x", "{}") {
+		t.Errorf("stream without alt=sse should be a JSON array with the call: %s", body)
+	}
+	if len(srv.Unhandled()) != 0 {
+		t.Errorf("unhandled: %v", srv.Unhandled())
+	}
+}
+
+// TestAlternatives checks a scripted call is issued under the first of its
+// spellings the harness offered.
+func TestAlternatives(t *testing.T) {
+	call := ToolCall{Name: "a", Arguments: map[string]any{"v": 1}, Alternatives: []ToolCall{
+		{Name: "b", Arguments: map[string]any{"v": 2}},
+		{Name: "c", Arguments: map[string]any{"v": 3}},
+	}}
+	c := clients["chat"]
+	for offered, want := range map[string]string{"a": `{"v":1}`, "c": `{"v":3}`, "z": `{"v":1}`} {
+		srv := Start(Script{ToolCalls: []ToolCall{call}})
+		body := post(t, srv.BaseURL+c.path, c.request(false, []any{c.tool(offered)}, []any{}))
+		srv.Close()
+		name := map[string]string{"a": "a", "c": "c", "z": "a"}[offered]
+		if !c.hasCall(body, name, want) {
+			t.Errorf("offered %s: want %s %s, got %s", offered, name, want, body)
+		}
 	}
 }

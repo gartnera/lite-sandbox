@@ -259,20 +259,23 @@ no ticket it refuses every prompted invocation in it. So a prompted command is
 refused when the hook can't see it in the command line:
 
 - a command named through a variable or substitution (`$CMD`), or inside a
-  `bash -c` string the hook doesn't read;
+  `bash -c` string or `eval` script the hook doesn't read;
 - a command run by a script file (`./build.sh`, `bash build.sh`): the approval
   covers the command line, not the commands of a file you weren't shown;
 - a command run by a wrapper (`find -exec`, `xargs`, `env`, `timeout`,
   `nice`, `nohup`, `setsid`, `stdbuf`, `xcrun`), which is refused even in an approved call: run it on its own.
 
-Claude Code and pi put the `ask` to you, and existing installs need no
-change: through the sandbox's bash tool they rely on the
-`--config-requests` flags that `install claude`, `launch claude`, `install
-pi` and `launch pi` set, and in `--bash-ast-hook-mode` the hook answers `ask`
+Claude Code, pi and opencode v2 put the `ask` to you. Through the sandbox's
+bash tool they rely on the `--config-requests` flags that `install` and
+`launch` set for those agents (an opencode v2 install made before the plugin
+existed needs `install opencode` re-run to get them), and in
+`--bash-ast-hook-mode` the hook answers `ask`
 for the built-in Bash tool directly (which runs the command once you approve,
 so no ticket is needed). pi's lite-sandbox extension asks in a confirmation
 dialog, and blocks the call in print (`-p`) and JSON mode, which have no UI.
-Codex, opencode, Crush and Grok Build can't ask, so for them a
+lite-sandbox's opencode plugin asks through opencode's permission prompt,
+which a non-interactive `opencode run` rejects unless it runs with `--auto`.
+Codex, opencode v1, Crush, Grok Build and Antigravity CLI can't ask, so for them a
 prompted command is refused, as if denied. Codex in particular parses an
 `ask` but doesn't support it, running the tool call anyway, so the hook tells
 its events apart by the `turn_id` and `model` fields Codex adds and never
@@ -386,11 +389,16 @@ no spelling of the input can make the hook see a different command from the
 one the server runs. Without the hook there is no prompt and so no ticket, and the
 change never runs unapproved. It needs both halves, the hook registered with
 `--config-requests` and the server started with `serve-mcp --config-requests`.
-`install claude`, `launch claude`, `install pi`, and `launch pi` set both (pi's
-extension puts the `ask` to you in a confirmation dialog). Codex, opencode, Crush, and
-Grok Build don't get either flag, so for them the built-in deny holds exactly
+`install` and `launch` set both for Claude Code, pi, and opencode v2 (pi's
+extension puts the `ask` to you in a confirmation dialog, and lite-sandbox's
+opencode plugin in opencode's own permission prompt, titled with the request
+and its scope). Codex, opencode v1, Crush,
+Grok Build, and Antigravity CLI don't get either flag, so for them the built-in deny holds exactly
 as before. In a non-interactive `claude -p` run, nobody can answer the
-prompt, so Claude Code denies the call.
+prompt, so Claude Code denies the call. A non-interactive `opencode run`
+rejects the prompt too, unless it runs with `--auto` (or `--yolo` /
+`--dangerously-skip-permissions`), which allows every prompt unattended,
+config requests included.
 
 The hint pointing the agent at config requests is added to errors about a
 command or path that isn't allowed yet. It isn't added to a
@@ -673,7 +681,7 @@ instead. There are two kinds:
   `~/.config/gh`, `~/Library/Keychains`, and the agents' own credentials
   (`~/.claude.json`, `~/.claude/.credentials.json`, `~/.codex/auth.json`,
   `~/.grok/auth.json`, `~/.grok/mcp_credentials.json`, `~/.pi/agent/auth.json`,
-  `~/.pi/agent/mcp-auth.json`). The
+  `~/.pi/agent/mcp-auth.json`, `~/.gemini/antigravity-cli/mcp_oauth_tokens.json`). The
   SSH private keys in `~/.ssh` (every file there except `known_hosts[2]`,
   `config`, `authorized_keys[2]`, and `*.pub`, detected by name) are also on this
   list, one entry per key. The two credential masks (the SSH keys, and `~/.aws`
@@ -695,7 +703,11 @@ instead. There are two kinds:
   `config.toml`, `hooks/`, `disabled-hooks`, `rules/`, and the other files in
   `~/.grok` that decide what it loads, and pi's whole agent directory,
   `~/.pi/agent` or `$PI_CODING_AGENT_DIR`, which holds its settings,
-  extensions, MCP servers, and packages). Agent entries are listed only when that
+  extensions, MCP servers, and packages, and Antigravity's whole
+  `~/.gemini/config` (MCP servers, hooks, rules, skills, plugins, shared by its
+  App, IDE and CLI), the CLI's `~/.gemini/antigravity-cli/settings.json`,
+  `~/.gemini/AGENTS.md` and `GEMINI.md`, and, where they exist, the CLI's
+  `skills/`, `~/.gemini/skills`, and `~/.gemini/bin`, agy's updater state). Agent entries are listed only when that
   agent's config directory exists.
 
 On Linux, a missing deny-listed directory is created (mode 0700) so it can be

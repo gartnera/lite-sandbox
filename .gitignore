@@ -1,6 +1,6 @@
 .claude/*
 !.claude/skills/
-lite-sandbox
+/lite-sandbox
 __pycache__/
 .venv/
 .pytest_cache/

@@ -19,6 +19,7 @@ import (
 var installWithToolHook bool
 var installBashASTHookMode bool
 var installAlwaysLoad bool
+var installPlugin bool
 
 // mcpToolPermissions are the Claude Code permission entries auto-allowed for the
 // lite-sandbox MCP server: the bash tool and its background-process management
@@ -35,26 +36,31 @@ var mcpToolPermissions = []string{
 }
 
 var installCmd = &cobra.Command{
-	Use:   "install [claude|codex|opencode|crush|grok|pi ...]",
-	Short: "Configure installed agent CLIs (Claude Code, Codex, opencode, Crush, Grok Build, pi) to use lite-sandbox",
+	Use:   "install [claude|codex|opencode|crush|grok|pi|agy ...]",
+	Short: "Configure installed agent CLIs (Claude Code, Codex, opencode, Crush, Grok Build, pi, Antigravity) to use lite-sandbox",
 	Long: `Configures AI coding agents to route shell commands through lite-sandbox.
 
 With no arguments, autodetects which supported agent CLIs are installed on this
 host — their binary is on PATH or their config directory exists — and configures
 every detected one. Pass agent names to configure an explicit set instead:
 
-  lite-sandbox install                 # autodetect claude / codex / opencode / crush / grok / pi
+  lite-sandbox install                 # autodetect claude / codex / opencode / crush / grok / pi / agy
   lite-sandbox install claude codex    # configure exactly these
 
 Per agent:
 
-  claude   — adds the MCP server to ~/.claude.json, auto-allows the
+  claude   — writes lite-sandbox's Claude Code plugins to ~/.claude/skills
+             (honoring CLAUDE_CONFIG_DIR), each of which you can turn on or
+             off in /plugin: lite-sandbox (the MCP server, a hook that blocks
+             the built-in Bash and Monitor tools with a redirect and
+             pre-approves the sandbox tools, also in subagents, skills and
+             plan mode, and the usage directive), lite-sandbox-file-tools (on
+             with --with-tool-hook) and lite-sandbox-bash-ast (on, in place of
+             lite-sandbox, with --bash-ast-hook-mode). With --plugin=false it
+             instead adds the MCP server to ~/.claude.json, auto-allows the
              mcp__lite-sandbox__* tools and denies the built-in Bash tool in
-             ~/.claude/settings.json, registers a PreToolUse hook that
-             pre-approves those tools inside subagents and skills (which do
-             not inherit permissions.allow — anthropics/claude-code#18950),
-             and adds a usage directive to ~/.claude/CLAUDE.md (all honoring
-             CLAUDE_CONFIG_DIR, under which .claude.json also lives)
+             ~/.claude/settings.json, registers the hooks there, and adds a
+             usage directive to ~/.claude/CLAUDE.md
   codex    — registers the MCP server and a PreToolUse hook in
              ~/.codex/config.toml (honoring CODEX_HOME) and adds a usage
              directive to ~/.codex/AGENTS.md; Codex has no permission deny, so
@@ -70,13 +76,16 @@ Per agent:
              ~/.config/crush/crushrc (or the legacy crush.json, whichever
              exists; honoring CRUSH_GLOBAL_CONFIG / XDG_CONFIG_HOME), and adds
              a usage directive to ~/.config/crush/CRUSH.md
-  grok     — registers the MCP server in ~/.grok/config.toml with permission
-             rules that auto-allow its tools and deny the built-in shell,
-             writes a PreToolUse hook to ~/.grok/hooks/lite-sandbox.json that
-             redirects the built-in shell and confines read_file / grep /
-             list_dir / search_replace / write to the sandbox's paths (always:
-             --with-tool-hook is implied), and adds a usage directive to
-             ~/.grok/rules/lite-sandbox.md (all honoring GROK_HOME)
+  grok     — writes lite-sandbox's Grok Build plugin to ~/.grok/plugins/
+             lite-sandbox and enables it in [plugins] in ~/.grok/config.toml:
+             the MCP server and a PreToolUse hook that redirects the built-in
+             shell and confines read_file / grep / list_dir / search_replace /
+             write to the sandbox's paths (always: --with-tool-hook is
+             implied). With --plugin=false the MCP server goes in config.toml
+             and the hook in ~/.grok/hooks/lite-sandbox.json instead. Either
+             way, adds permission rules to config.toml that auto-allow the
+             sandbox tools and deny the built-in shell, and a usage directive
+             to ~/.grok/rules/lite-sandbox.md (all honoring GROK_HOME)
   pi       — writes an extension to ~/.pi/agent/extensions/lite-sandbox.ts
              that registers the MCP server, forwards the built-in shell and
              file tools to the hook (redirecting bash, confining read / write
@@ -85,13 +94,28 @@ Per agent:
              adds a usage directive to the system prompt; and removes the
              built-in bash tool from defaultTools in ~/.pi/agent/settings.json
              (all honoring PI_CODING_AGENT_DIR). Needs pi 1.0 or later.
+  agy      — (Antigravity CLI; "antigravity" also works) writes lite-sandbox's
+             Antigravity plugin to ~/.gemini/config/plugins/lite-sandbox: the
+             MCP server, a PreToolUse hook that redirects run_command and
+             confines read_file / write_file / edit_file to the sandbox's paths
+             (always: --with-tool-hook is implied), and a usage directive rule.
+             With --plugin=false those go in ~/.gemini/config/mcp_config.json,
+             hooks.json and rules/lite-sandbox.md instead. Either way, allows
+             the sandbox tools and denies run_command in
+             ~/.gemini/antigravity-cli/settings.json. The plugin and
+             ~/.gemini/config files also apply to the Antigravity App and IDE.
+
+For claude's default plugin install, --with-tool-hook and --bash-ast-hook-mode
+only choose which of the plugins start enabled (see above); all three are
+written either way. The rest of this describes the hook they correspond to,
+which --plugin=false registers in settings.json.
 
 With --with-tool-hook, registers a PreToolUse hook that governs the built-in
 tools instead of the blunt Bash deny: it blocks the built-in Bash and Monitor
 tools with a message redirecting to mcp__lite-sandbox__bash, and denies Read outside the
 sandbox's readable paths and Write/Edit/NotebookEdit outside its writable paths,
 matching the boundaries the bash tool enforces. Applies to claude and codex;
-grok and pi always get it; opencode has no compatible hook protocol and Crush's
+grok, pi and agy always get it; opencode has no compatible hook protocol and Crush's
 built-in tools are not governed by the hook, so the flag is a no-op for those
 two.
 
@@ -104,7 +128,8 @@ routing execution through the MCP tool. Combine it with --with-tool-hook to also
 confine the built-in Read/Write/Edit tools to the sandbox's paths; on its own it
 governs only Bash and Monitor. Applies to claude, codex, grok and pi (which still confine their
 file tools); opencode and crush are skipped in this mode since the check
-requires a hook over their built-in shell.
+requires a hook over their built-in shell, and so is agy, whose run_command is
+always redirected.
 
 The sandbox's own config (lite-sandbox config path) is left strict by default:
 a first install creates it with only audit: true, so the mode stays at its
@@ -121,13 +146,14 @@ docs/adoption.md for the workflow.
 deferral so they are present in the model's initial tool list rather than loaded
 on demand — the built-in shell is denied/redirected, so the sandbox bash tool is
 needed on essentially every turn. For claude it sets alwaysLoad on the MCP server
-entry; for codex it sets omit_tools_from = ["deferred"]. Pass --always-load=false
+entry; for codex it sets omit_tools_from = ["deferred"]; for agy it marks the
+tools eager in mcp_config.json. Pass --always-load=false
 to let the tools be deferred. The flag is a no-op for opencode, crush, grok
 (Grok always reaches MCP tools through its search_tool / use_tool pair; opencode
 v2 through Code Mode's execute tool) and pi (whose extension always declares
 the tools to the model directly), and in --bash-ast-hook-mode (which does not
 configure the MCP server).`,
-	ValidArgs: []string{"claude", "codex", "opencode", "crush", "grok", "pi"},
+	ValidArgs: []string{"claude", "codex", "opencode", "crush", "grok", "pi", "agy", "antigravity"},
 	Args:      cobra.OnlyValidArgs,
 	RunE:      runInstall,
 }
@@ -139,6 +165,8 @@ func init() {
 		"statically AST-check the built-in Bash tool in the hook instead of redirecting it — Bash still runs unsandboxed (no runtime enforcement), no MCP server, no Bash deny; combine with --with-tool-hook to also confine Read/Write/Edit")
 	installCmd.Flags().BoolVar(&installAlwaysLoad, "always-load", true,
 		"exempt the sandbox MCP tools from tool-search deferral so they load at session start (claude: alwaysLoad; codex: omit_tools_from=[\"deferred\"]); --always-load=false to defer them")
+	installCmd.Flags().BoolVar(&installPlugin, "plugin", true,
+		"claude, grok, agy: set the agent up with lite-sandbox's plugin(s) (claude: in its skills directory; grok: ~/.grok/plugins; agy: ~/.gemini/config/plugins); --plugin=false writes the MCP server, hooks and directive into the agent's own config files instead")
 	installCmd.Flags().StringVar(&installMode, "mode", "",
 		"enforcement mode to write into the sandbox config: open, denylist, or allowlist (default: leave the config's mode alone, i.e. allowlist for a new config)")
 	installCmd.Flags().BoolVar(&installCodex, "codex", false,
@@ -177,8 +205,12 @@ func installTargets() []installTarget {
 		{"crush", "Crush", detectCrush, runInstallCrush},
 		{"grok", "Grok Build", detectGrok, runInstallGrok},
 		{"pi", "pi", detectPi, runInstallPi},
+		{"agy", "Antigravity CLI", detectAntigravity, runInstallAntigravity},
 	}
 }
+
+// installAliases maps other names an agent may be given by to its target.
+var installAliases = map[string]string{"antigravity": "agy"}
 
 // cliOnPath reports whether an executable named bin is on PATH.
 func cliOnPath(bin string) bool {
@@ -259,9 +291,12 @@ func resolveInstallTargets(args []string) ([]installTarget, bool, error) {
 	if len(args) > 0 {
 		var targets []installTarget
 		for _, arg := range args {
+			if alias, ok := installAliases[arg]; ok {
+				arg = alias
+			}
 			i := slices.IndexFunc(all, func(t installTarget) bool { return t.name == arg })
 			if i == -1 {
-				return nil, false, fmt.Errorf("unknown agent %q (supported: claude, codex, opencode, crush, grok, pi)", arg)
+				return nil, false, fmt.Errorf("unknown agent %q (supported: claude, codex, opencode, crush, grok, pi, agy)", arg)
 			}
 			if slices.ContainsFunc(targets, func(t installTarget) bool { return t.name == arg }) {
 				continue
@@ -278,7 +313,7 @@ func resolveInstallTargets(args []string) ([]installTarget, bool, error) {
 		}
 	}
 	if len(detected) == 0 {
-		return nil, false, fmt.Errorf("no supported agent CLI detected (no claude, codex, opencode, crush, grok, or pi binary on PATH and no ~/.claude (or $CLAUDE_CONFIG_DIR), ~/.codex, ~/.config/opencode, ~/.config/crush, ~/.grok, or ~/.pi/agent directory) — name one explicitly, e.g. `lite-sandbox install claude`")
+		return nil, false, fmt.Errorf("no supported agent CLI detected (no claude, codex, opencode, crush, grok, pi, or agy binary on PATH and no ~/.claude (or $CLAUDE_CONFIG_DIR), ~/.codex, ~/.config/opencode, ~/.config/crush, ~/.grok, ~/.pi/agent, or ~/.gemini/antigravity-cli directory) — name one explicitly, e.g. `lite-sandbox install claude`")
 	}
 	return detected, true, nil
 }
@@ -333,7 +368,9 @@ func runInstall(cmd *cobra.Command, args []string) error {
 	return errors.Join(errs...)
 }
 
-// runInstallClaude configures Claude Code: MCP server in ~/.claude.json,
+// runInstallClaude configures Claude Code: by default by writing lite-sandbox's
+// plugins into its skills directory (installClaudePlugins); with
+// --plugin=false, with the MCP server in ~/.claude.json,
 // permissions + optional PreToolUse hook in ~/.claude/settings.json, and a
 // usage directive in ~/.claude/CLAUDE.md. All paths honor CLAUDE_CONFIG_DIR
 // the way Claude Code does (see claudePaths).
@@ -344,6 +381,14 @@ func runInstallClaude(binPath string) error {
 	}
 	if err := os.MkdirAll(claudeDir, 0755); err != nil {
 		return fmt.Errorf("failed to create %s: %w", claudeDir, err)
+	}
+	if installPlugin {
+		if err := installClaudePlugins(claudeDir, binPath, claudeInstallOptions()); err != nil {
+			return fmt.Errorf("failed to write the Claude Code plugins: %w", err)
+		}
+		fmt.Println("\n✓ Claude Code installation complete!")
+		fmt.Println("Restart Claude Code for the changes to take effect. Turn the plugins on or off with /plugin.")
+		return nil
 	}
 	settingsPath := filepath.Join(claudeDir, "settings.json")
 

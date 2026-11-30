@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/gartnera/lite-sandbox/config"
 	"github.com/gartnera/lite-sandbox/internal/hook"
+	"github.com/gartnera/lite-sandbox/internal/version"
 )
 
 // grokServerName is the name lite-sandbox is registered under in Grok Build's
@@ -56,6 +58,17 @@ const (
 	grokPermissionBlockStart = "# >>> lite-sandbox permissions (managed by `lite-sandbox install grok`) — do not edit inside >>>"
 	grokPermissionBlockEnd   = "# <<< lite-sandbox permissions (managed by `lite-sandbox install grok`) <<<"
 )
+
+// lite-sandbox's Grok Build plugin, which `install grok` writes by default:
+// a plugin directory named grokPluginName under Grok's user plugins
+// directory ($GROK_HOME/plugins), whose plugins Grok trusts automatically
+// but loads only once enabled, so the install also lists it in
+// [plugins].enabled in config.toml. A [plugins].disabled entry (what
+// `grok plugin disable` writes) wins over that, and a reinstall leaves it.
+// Grok doesn't qualify a plugin's MCP server names, so the plugin's server
+// is grokServerName, under the same tool names as the settings-file
+// install's.
+const grokPluginName = "lite-sandbox"
 
 // grokHome returns Grok Build's configuration directory: $GROK_HOME when set,
 // otherwise ~/.grok (config.GrokHome, shared with the built-in deny lists).
@@ -114,22 +127,94 @@ func grokInstallPlan(binPath string) (grokPlan, error) {
 	return p, nil
 }
 
+// grokHookGroups is lite-sandbox's PreToolUse hook registration, in its hook
+// file or its plugin's hooks/hooks.json: command on every tool the hook
+// governs, with a timeout that keeps Grok from cutting it short.
+func grokHookGroups(command string) map[string]any {
+	return map[string]any{
+		"PreToolUse": []any{
+			map[string]any{
+				"matcher": hook.GrokHookMatcher,
+				"hooks": []any{
+					map[string]any{
+						"type":    "command",
+						"command": command,
+						"timeout": grokHookTimeoutSec,
+					},
+				},
+			},
+		},
+	}
+}
+
+// grokPlugin renders lite-sandbox's Grok Build plugin for the binary at
+// binPath and the plan: the MCP server (unless --bash-ast-hook-mode) and the
+// PreToolUse hook. A plugin can carry neither permission rules nor rules
+// files, so those stay in config.toml and rules/.
+func grokPlugin(binPath string, p grokPlan) (agentPluginDir, error) {
+	plugin := agentPluginDir{
+		name:     grokPluginName,
+		manifest: filepath.Join(".grok-plugin", "plugin.json"),
+		files:    map[string][]byte{},
+	}
+	description := "Run every shell command through lite-sandbox's sandboxed bash tool: adds the MCP server, " +
+		"redirects the built-in shell tools, and confines the built-in file tools to lite-sandbox's paths."
+	if p.validateBash {
+		description = "Keep Grok's built-in shell with lite-sandbox's AST check in front of it, and confine " +
+			"the built-in file tools to lite-sandbox's paths. Static check only, no OS sandbox."
+	}
+	manifest, err := marshalPluginJSON(map[string]any{
+		"name":        grokPluginName,
+		"version":     version.Version(),
+		"description": description,
+		"homepage":    "https://github.com/gartnera/lite-sandbox",
+	})
+	if err != nil {
+		return plugin, err
+	}
+	plugin.files[plugin.manifest] = manifest
+	if p.configMCP {
+		mcp, err := marshalPluginJSON(map[string]any{"mcpServers": map[string]any{
+			grokServerName: map[string]any{"command": binPath, "args": []string{"serve-mcp"}},
+		}})
+		if err != nil {
+			return plugin, err
+		}
+		plugin.files[".mcp.json"] = mcp
+	}
+	hooks, err := marshalPluginJSON(map[string]any{"hooks": grokHookGroups(p.hookCommand)})
+	if err != nil {
+		return plugin, err
+	}
+	plugin.files[filepath.Join("hooks", "hooks.json")] = hooks
+	return plugin, nil
+}
+
 // runInstallGrok configures Grok Build (xAI's `grok` CLI). Grok's PreToolUse
 // protocol is Claude-compatible, so the same `lite-sandbox hook` governs it;
 // only the tool names differ, and the hook knows Grok's. Unlike Claude Code,
 // the file tools are always governed — --with-tool-hook is implied — because
 // Grok's read_file, grep and list_dir otherwise run without a prompt anywhere
-// on disk:
+// on disk.
 //
-//   - MCP server in ~/.grok/config.toml, with a permission rule auto-allowing
-//     its tools (a hook "allow" does not skip Grok's approval prompt).
-//   - A permission rule denying the built-in shell (default mode only).
-//   - ~/.grok/hooks/lite-sandbox.json: a PreToolUse hook that redirects the
-//     built-in shell (or AST-checks it, in --bash-ast-hook-mode) and confines
-//     the file tools to the sandbox's paths. Hooks in ~/.grok/hooks are always
-//     trusted, unlike project hooks.
-//   - ~/.grok/rules/lite-sandbox.md: the usage directive.
+// By default it writes lite-sandbox's plugin (grokPlugin) to
+// ~/.grok/plugins/lite-sandbox, carrying the MCP server and the PreToolUse
+// hook, and enables it in config.toml's [plugins]. With --plugin=false it
+// writes those into Grok's own config instead: the MCP server in
+// config.toml, and the hook in ~/.grok/hooks/lite-sandbox.json (hooks there
+// are always trusted, unlike project hooks). Neither mode removes what the
+// other wrote (docs/installation.md says what to delete when switching).
+// Either way:
 //
+//   - config.toml gets a permission rule auto-allowing the MCP server's tools
+//     (a hook "allow" does not skip Grok's approval prompt) and, in the
+//     default mode, one denying the built-in shell. A plugin can't carry
+//     permission rules.
+//   - ~/.grok/rules/lite-sandbox.md gets the usage directive. A plugin can't
+//     carry rules, and Grok doesn't add a SessionStart hook's context.
+//
+// The hook redirects the built-in shell (or AST-checks it, in
+// --bash-ast-hook-mode) and confines the file tools to the sandbox's paths.
 // All paths honor GROK_HOME.
 func runInstallGrok(binPath string) error {
 	grokDir, err := grokHome()
@@ -142,17 +227,60 @@ func runInstallGrok(binPath string) error {
 	configPath := filepath.Join(grokDir, "config.toml")
 	hookPath := filepath.Join(grokDir, "hooks", "lite-sandbox.json")
 	rulesPath := filepath.Join(grokDir, "rules", "lite-sandbox.md")
+	pluginsDir := filepath.Join(grokDir, "plugins")
 	plan, err := grokInstallPlan(binPath)
 	if err != nil {
 		return err
 	}
-
-	// 1. MCP server.
-	if plan.configMCP {
-		if err := configureGrokMCPServer(configPath, binPath); err != nil {
-			return fmt.Errorf("failed to configure Grok MCP server: %w", err)
+	plugin, err := grokPlugin(binPath, plan)
+	if err != nil {
+		return err
+	}
+	// Check the plugin directory first, so one that isn't ours stops the
+	// plugin install before any file is edited.
+	if installPlugin {
+		if _, err := checkPluginDir(pluginsDir, plugin); err != nil {
+			return err
 		}
-		fmt.Printf("✓ Added MCP server to %s\n", configPath)
+	}
+
+	if installPlugin {
+		// 1. The plugin: MCP server and hook, enabled in [plugins].
+		enabled, err := setGrokPluginEnabled(configPath)
+		if err != nil {
+			return fmt.Errorf("failed to enable the Grok plugin: %w", err)
+		}
+		if !enabled {
+			return fmt.Errorf("cannot enable the lite-sandbox plugin in %s: its [plugins] table can't be rewritten "+
+				"(e.g. it is an inline table, or the file doesn't parse); add %s to its enabled list and rerun, "+
+				"or install with --plugin=false", configPath, tomlString(grokPluginName))
+		}
+		pluginDir, err := writePluginDir(pluginsDir, plugin)
+		if err != nil {
+			return fmt.Errorf("failed to write the Grok plugin: %w", err)
+		}
+		what := "MCP server and PreToolUse hook"
+		if !plan.configMCP {
+			what = "PreToolUse hook"
+		}
+		fmt.Printf("✓ Wrote plugin %s to %s (%s) and enabled it in [plugins] in %s\n", plugin.name, pluginDir, what, configPath)
+	} else {
+		// 1. MCP server.
+		if plan.configMCP {
+			if err := configureGrokMCPServer(configPath, binPath); err != nil {
+				return fmt.Errorf("failed to configure Grok MCP server: %w", err)
+			}
+			fmt.Printf("✓ Added MCP server to %s\n", configPath)
+		}
+		// 1b. PreToolUse hook.
+		if err := writeGrokHookFile(hookPath, plan.hookCommand); err != nil {
+			return fmt.Errorf("failed to configure Grok hook: %w", err)
+		}
+		if plan.validateBash {
+			fmt.Printf("✓ Registered PreToolUse hook to AST-check the built-in shell (runs unsandboxed) and confine file tools to sandbox paths in %s\n", hookPath)
+		} else {
+			fmt.Printf("✓ Registered PreToolUse hook to redirect the built-in shell and confine file tools to sandbox paths in %s\n", hookPath)
+		}
 	}
 
 	// 2. Permission rules.
@@ -172,17 +300,7 @@ func runInstallGrok(binPath string) error {
 		fmt.Printf("✓ Allowed lite-sandbox MCP tools in %s\n", configPath)
 	}
 
-	// 3. PreToolUse hook.
-	if err := writeGrokHookFile(hookPath, plan.hookCommand); err != nil {
-		return fmt.Errorf("failed to configure Grok hook: %w", err)
-	}
-	if plan.validateBash {
-		fmt.Printf("✓ Registered PreToolUse hook to AST-check the built-in shell (runs unsandboxed) and confine file tools to sandbox paths in %s\n", hookPath)
-	} else {
-		fmt.Printf("✓ Registered PreToolUse hook to redirect the built-in shell and confine file tools to sandbox paths in %s\n", hookPath)
-	}
-
-	// 4. Usage directive. --bash-ast-hook-mode has no MCP tool to point at, so
+	// 3. Usage directive. --bash-ast-hook-mode has no MCP tool to point at, so
 	// a directive left by an earlier install is removed instead.
 	if plan.configMCP {
 		if err := writeFileMkdir(rulesPath, []byte(grokDirective)); err != nil {
@@ -197,7 +315,11 @@ func runInstallGrok(binPath string) error {
 	if installBashASTHookMode {
 		fmt.Println("(--bash-ast-hook-mode: MCP server not configured)")
 	}
-	fmt.Println("Restart Grok for the changes to take effect; /hooks lists the lite-sandbox hook.")
+	if installPlugin {
+		fmt.Println("Restart Grok for the changes to take effect; `grok inspect` lists the plugin, its hook and its MCP server.")
+	} else {
+		fmt.Println("Restart Grok for the changes to take effect; /hooks lists the lite-sandbox hook.")
+	}
 	fmt.Println("Grok also loads Claude Code's hooks, permissions and MCP servers by default; if")
 	fmt.Println("Claude Code is configured with a different lite-sandbox mode, both hooks run and")
 	fmt.Println("the stricter decision wins.")
@@ -282,27 +404,123 @@ func writeIfChanged(path string, original []byte, content string) error {
 // Grok merges every *.json file in that directory, so owning a whole file
 // needs no merging with the user's hooks; reinstalling rewrites it.
 func writeGrokHookFile(hookPath, command string) error {
-	doc := map[string]any{
-		"hooks": map[string]any{
-			"PreToolUse": []any{
-				map[string]any{
-					"matcher": hook.GrokHookMatcher,
-					"hooks": []any{
-						map[string]any{
-							"type":    "command",
-							"command": command,
-							"timeout": grokHookTimeoutSec,
-						},
-					},
-				},
-			},
-		},
-	}
-	out, err := json.MarshalIndent(doc, "", "  ")
+	out, err := marshalPluginJSON(map[string]any{"hooks": grokHookGroups(command)})
 	if err != nil {
 		return err
 	}
-	return writeFileMkdir(hookPath, append(out, '\n'))
+	return writeFileMkdir(hookPath, out)
+}
+
+// setGrokPluginEnabled adds lite-sandbox's plugin to the enabled list of
+// config.toml's [plugins] table, keeping the table's other keys. With no
+// [plugins] table, it appends one. A
+// [plugins] table that isn't a plain [plugins] section (an inline table,
+// dotted keys) can't be rewritten in place: it reports false and leaves the
+// file alone. The table is rendered afresh, so comments inside it are lost;
+// everything outside it is kept as it was.
+func setGrokPluginEnabled(configPath string) (bool, error) {
+	data, err := os.ReadFile(configPath)
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	content := string(data)
+	var doc map[string]any
+	if err := toml.Unmarshal(data, &doc); err != nil {
+		// A config that doesn't parse is Grok's to report; enabling the
+		// plugin by hand is the user's to do once it's fixed.
+		return false, nil
+	}
+	table, present := doc["plugins"].(map[string]any)
+	if _, other := doc["plugins"]; other && !present {
+		return false, nil
+	}
+	var enabled []string
+	if present {
+		list, ok := table["enabled"].([]any)
+		if _, set := table["enabled"]; set && !ok {
+			return false, nil
+		}
+		for _, v := range list {
+			name, ok := v.(string)
+			if !ok {
+				return false, nil
+			}
+			enabled = append(enabled, name)
+		}
+	}
+	if slices.Contains(enabled, grokPluginName) {
+		return true, nil
+	}
+	enabled = append(enabled, grokPluginName)
+
+	if !present {
+		block := "[plugins]\nenabled = [" + tomlString(grokPluginName) + "]\n"
+		updated := appendConfigBlock(content, block)
+		if !tomlValid(updated) {
+			return false, nil
+		}
+		return true, os.WriteFile(configPath, []byte(updated), 0644)
+	}
+
+	lines := strings.Split(content, "\n")
+	start := slices.IndexFunc(lines, func(ln string) bool { return strings.TrimSpace(ln) == "[plugins]" })
+	if start == -1 {
+		return false, nil
+	}
+	// The table runs to the next table header; blank lines and comments
+	// right before that header belong to what follows.
+	end := len(lines)
+	for i := start + 1; i < len(lines); i++ {
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), "[") {
+			end = i
+			break
+		}
+	}
+	for end > start+1 {
+		t := strings.TrimSpace(lines[end-1])
+		if t != "" && !strings.HasPrefix(t, "#") {
+			break
+		}
+		end--
+	}
+	table["enabled"] = enabled
+	body, err := toml.Marshal(table)
+	if err != nil {
+		return false, err
+	}
+	rendered := strings.TrimRight("[plugins]\n"+string(body), "\n")
+	out := slices.Clone(lines[:start])
+	out = append(out, strings.Split(rendered, "\n")...)
+	out = append(out, lines[end:]...)
+	updated := strings.Join(out, "\n")
+
+	// The rewrite must parse and change nothing but the plugin list.
+	var check map[string]any
+	if toml.Unmarshal([]byte(updated), &check) != nil {
+		return false, nil
+	}
+	got, _ := check["plugins"].(map[string]any)
+	var gotEnabled []string
+	if list, ok := got["enabled"].([]any); ok {
+		for _, v := range list {
+			s, _ := v.(string)
+			gotEnabled = append(gotEnabled, s)
+		}
+	}
+	delete(check, "plugins")
+	delete(doc, "plugins")
+	if !slices.Equal(gotEnabled, enabled) || !tomlDocsEqual(check, doc) {
+		return false, nil
+	}
+	return true, os.WriteFile(configPath, []byte(updated), 0644)
+}
+
+// tomlDocsEqual reports whether two decoded TOML documents hold the same
+// values.
+func tomlDocsEqual(a, b map[string]any) bool {
+	ja, errA := json.Marshal(a)
+	jb, errB := json.Marshal(b)
+	return errA == nil && errB == nil && string(ja) == string(jb)
 }
 
 // writeFileMkdir writes data to path, creating its parent directory.

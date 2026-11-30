@@ -930,8 +930,11 @@ func collectDeclaredFunctions(f *syntax.File, workDir string) map[string]bool {
 		case *syntax.FuncDecl:
 			funcs[n.Name.Value] = true
 		case *syntax.CallExpr:
-			if len(n.Args) > 0 && workDir != "" && lookupCommand(n.Args[0].Lit()).sourcesScript {
-				if filePath, inline := scriptOperand(n.Args); filePath != "" && !inline {
+			if len(n.Args) == 0 {
+				break
+			}
+			if name, ok := staticWordValue(n.Args[0]); ok && workDir != "" && lookupCommand(name).sourcesScript {
+				if filePath, inline, _ := scriptOperand(n.Args); filePath != "" && !inline {
 					extractFunctionsFromFile(filePath, workDir, funcs)
 				}
 			}
@@ -1261,11 +1264,22 @@ func (s *Sandbox) ValidateCommandContext(ctx context.Context, command string, wo
 // not exist yet at validation time. ctx carries the audit scope and the
 // user's approval, as for the command line itself.
 func (s *Sandbox) validateScriptContents(ctx context.Context, f *syntax.File, workDir string, readAllowedPaths, writeAllowedPaths []string, depth int) error {
+	return s.validateScriptContentsFuncs(ctx, f, workDir, readAllowedPaths, writeAllowedPaths, depth, nil)
+}
+
+// validateScriptContentsFuncs is validateScriptContents for a script that
+// runs in a shell which has already declared knownFuncs (an eval'd script's
+// caller), so the scripts it evals may call them too.
+func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.File, workDir string, readAllowedPaths, writeAllowedPaths []string, depth int, knownFuncs map[string]bool) error {
 	if depth >= maxBashDepth {
 		return fmt.Errorf("script nesting depth exceeded (max %d)", maxBashDepth)
 	}
 
 	var validationErr error
+	// funcs are the functions f's shell has declared, which an eval'd
+	// script runs in that shell and so may call; collected on the first
+	// eval.
+	var funcs map[string]bool
 	syntax.Walk(f, func(node syntax.Node) bool {
 		if validationErr != nil {
 			return false
@@ -1275,18 +1289,39 @@ func (s *Sandbox) validateScriptContents(ctx context.Context, f *syntax.File, wo
 			return true
 		}
 
-		cmdName := ce.Args[0].Lit()
-		if cmdName == "" {
+		// `builtin eval` and `command eval` run eval as surely as eval does.
+		if inner := staticInvokedBuiltin(ce.Args); len(inner) > 0 && isEvalWord(inner[0]) {
+			script, ok := evalScript(inner)
+			if !ok {
+				return true
+			}
+			if funcs == nil {
+				funcs = collectDeclaredFunctions(f, workDir)
+				for name := range knownFuncs {
+					funcs[name] = true
+				}
+			}
+			validationErr = s.validateScriptText(ctx, "eval", script, workDir, readAllowedPaths, writeAllowedPaths, depth, funcs)
+			return validationErr == nil
+		}
+
+		// Read by its value once quotes are removed: "bash" -c runs bash.
+		cmdName, ok := staticWordValue(ce.Args[0])
+		if !ok || cmdName == "" {
 			return true
 		}
 
 		script, inline := cmdName, false
 		if !isScriptPath(cmdName) {
-			script, inline = scriptOperand(ce.Args)
+			var err error
+			if script, inline, err = scriptOperand(ce.Args); err != nil {
+				validationErr = err
+				return false
+			}
 		}
 		switch {
 		case inline:
-			validationErr = s.validateScriptText(ctx, cmdName, script, workDir, readAllowedPaths, writeAllowedPaths, depth)
+			validationErr = s.validateScriptText(ctx, cmdName+" -c", script, workDir, readAllowedPaths, writeAllowedPaths, depth, nil)
 		case script != "":
 			// A sourced script runs in the caller's shell, which the
 			// runtime never marks trusted (its assignments, PATH included,
@@ -1343,35 +1378,136 @@ func (s *Sandbox) validateScriptFile(ctx context.Context, scriptPath, workDir st
 }
 
 // validateScriptText parses and validates a script given on the command line
-// (bash -c's command string), as validateScriptFile does a file's. executeBash
-// validates it again when it runs; this pass is what the PreToolUse hook's
-// --bash-ast-hook-mode, which hands the command to the real bash, relies on.
-func (s *Sandbox) validateScriptText(ctx context.Context, cmdName, script, workDir string, readAllowedPaths, writeAllowedPaths []string, depth int) error {
+// (bash -c's command string, eval's joined arguments), as validateScriptFile
+// does a file's; label names it in errors. knownFuncs are the functions the
+// shell running it has declared (eval's caller; none for bash -c, a new
+// shell), and the scripts it evals inherit them. executeBash and the
+// CallHandler (validateEvalText) validate it again when it runs; this pass is
+// what the PreToolUse hook's --bash-ast-hook-mode, which hands the command to
+// the real bash, relies on.
+//
+// An eval'd script is validated without the call's approval: the hook asks
+// about the prompted commands it can name on the command line, which do not
+// include those inside eval's text, so a prompted command there is refused as
+// one inside a bash -c string is.
+func (s *Sandbox) validateScriptText(ctx context.Context, label, script, workDir string, readAllowedPaths, writeAllowedPaths []string, depth int, knownFuncs map[string]bool) error {
+	if label == "eval" {
+		ctx = withoutApproval(ctx)
+	}
 	sf, err := ParseBash(script)
 	if err != nil {
-		return fmt.Errorf("%s -c: %w", cmdName, err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
-	if err := s.validateFileCtx(ctx, sf, workDir, readAllowedPaths, writeAllowedPaths); err != nil {
-		return fmt.Errorf("%s -c: %w", cmdName, err)
+	if err := s.validateFileWithFuncsCtx(ctx, sf, workDir, readAllowedPaths, writeAllowedPaths, knownFuncs); err != nil {
+		return fmt.Errorf("%s: %w", label, err)
 	}
-	return s.validateScriptContents(ctx, sf, workDir, readAllowedPaths, writeAllowedPaths, depth+1)
+	return s.validateScriptContentsFuncs(ctx, sf, workDir, readAllowedPaths, writeAllowedPaths, depth+1, knownFuncs)
 }
 
 // scriptOperand returns the shell script a command line runs as one of its
 // arguments (see commandSpec.script): a file's path, or with inline the
-// script itself. It returns "" when the command runs none or the word is
-// only known after expansion.
-func scriptOperand(args []*syntax.Word) (script string, inline bool) {
-	find := lookupCommand(args[0].Lit()).script
+// script itself. The command is named by its value once quotes are removed
+// ("bash" is bash). It returns "" when the command runs none or the word is
+// only known after expansion ("$X"), and an error when the command line is
+// one the static check refuses (commandSpec.script), such as a script word
+// with an unquoted glob or brace: the shell expands it ({a,b} into two words,
+// * into file names, or leaves it as typed when nothing matches) before the
+// command sees it, so its text is not what runs.
+func scriptOperand(args []*syntax.Word) (script string, inline bool, err error) {
+	name, ok := staticWordValue(args[0])
+	if !ok {
+		return "", false, nil
+	}
+	find := lookupCommand(name).script
 	if find == nil {
-		return "", false
+		return "", false, nil
 	}
-	i, inline := find(args)
-	if i < 0 {
-		return "", false
+	i, inline, err := find(args)
+	if err != nil || i < 0 {
+		return "", false, err
 	}
-	script, _ = wordLiteral(args[i])
-	return script, inline
+	if script, ok = staticWordValue(args[i]); !ok {
+		return "", false, nil
+	}
+	return script, inline, nil
+}
+
+// staticWordValue returns w's value once quotes are removed, and false when
+// it is not literal text or has an unquoted glob or brace, whose value the
+// shell only settles when the command runs.
+func staticWordValue(w *syntax.Word) (string, bool) {
+	v, bad := literalWord(w)
+	return v.val, bad == nil && !v.glob
+}
+
+// evalScript is scriptOperand for eval: its arguments joined by spaces, as
+// eval joins them, when every one is literal. A word with an unquoted glob or
+// brace is not: the shell expands it ({a,b} into two words, * into file
+// names) before eval sees it, so its text is not what eval runs.
+func evalScript(args []*syntax.Word) (string, bool) {
+	parts := make([]string, 0, len(args)-1)
+	for _, w := range args[1:] {
+		v, bad := literalWord(w)
+		if bad != nil || v.glob {
+			return "", false
+		}
+		parts = append(parts, v.val)
+	}
+	script := strings.Join(parts, " ")
+	return script, script != ""
+}
+
+// isEvalWord reports whether w, once quotes are removed, names a command
+// that runs its arguments as a script (eval, "eval", 'eval').
+func isEvalWord(w *syntax.Word) bool {
+	v, bad := literalWord(w)
+	return bad == nil && !v.glob && lookupCommand(v.val).evalsArgs
+}
+
+// staticInvokedBuiltin is invokedBuiltin on the words of a command line, as
+// bash reads them: the words from the builtin that `builtin NAME` or
+// `command [-p] [--] NAME` runs, or args itself. Each word is read by its
+// value once quotes are removed ("eval" is eval). It returns nil when a word
+// it needs is not literal, or command is given -v or -V, which only print.
+// Any other option is taken as still running NAME: bash's -p does, and an
+// option it does not know is an error there, so erring toward checking the
+// script costs nothing.
+func staticInvokedBuiltin(args []*syntax.Word) []*syntax.Word {
+	name := func(w *syntax.Word) (string, bool) {
+		v, bad := literalWord(w)
+		return v.val, bad == nil && !v.glob
+	}
+	for len(args) > 0 {
+		n, ok := name(args[0])
+		if !ok {
+			return nil
+		}
+		switch n {
+		case "builtin":
+			args = args[1:]
+		case "command":
+			args = args[1:]
+		options:
+			for len(args) > 0 {
+				opt, ok := name(args[0])
+				switch {
+				case !ok:
+					return nil
+				case opt == "--":
+					args = args[1:]
+					break options
+				case len(opt) < 2 || (opt[0] != '-' && opt[0] != '+'):
+					break options
+				case strings.ContainsAny(opt[1:], "vV"):
+					return nil
+				}
+				args = args[1:]
+			}
+		default:
+			return args
+		}
+	}
+	return nil
 }
 
 // getBareExtraCommands returns a snapshot of the bare (unrestricted) extra commands.
@@ -1825,7 +1961,7 @@ func (s *Sandbox) runInterpToWriter(ctx context.Context, f *syntax.File, workDir
 		return fmt.Errorf("failed to create interpreter: %w", err)
 	}
 
-	return runner.Run(ctx, f)
+	return runner.Run(withDeclaredFuncs(ctx, collectDeclaredFunctions(f, workDir)), f)
 }
 
 // executeWithInterp executes the parsed command using interp.

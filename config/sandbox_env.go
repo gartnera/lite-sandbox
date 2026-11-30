@@ -37,7 +37,7 @@ var credentialEnvNames = []string{"SSHPASS"}
 var agentEnvVars = []string{"CLAUDE_CODE_MESSAGING_SOCKET"}
 
 // agentEnvPrefixes are the prefixes of the agents' own variables.
-var agentEnvPrefixes = []string{"ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_", "XAI_", "GROK_", "OPENCODE_", "CRUSH_"}
+var agentEnvPrefixes = []string{"ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_", "XAI_", "GROK_", "OPENCODE_", "CRUSH_", "GEMINI_", "AGY_"}
 
 // CredentialEnvVar reports whether the variable name looks like it holds a
 // credential: a word of it (split at "_", case-insensitive) is TOKEN, SECRET,

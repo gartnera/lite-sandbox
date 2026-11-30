@@ -739,7 +739,6 @@ func TestValidate_BlockedCommands(t *testing.T) {
 		{"svn", "svn checkout https://example.com/repo", `command "svn" is not allowed`},
 
 		// Shell escape commands (bypass whitelist)
-		{"eval", "eval echo hello", `command "eval" is not allowed`},
 		{"exec", "exec echo hello", `command "exec" is not allowed`},
 		{"bare source", "source", `bare "source"`},
 		{"bare dot source", ".", `bare "."`},

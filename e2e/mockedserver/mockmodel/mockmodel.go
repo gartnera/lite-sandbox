@@ -2,13 +2,14 @@
 // agent harness, for end-to-end tests that drive real agent binaries (Crush,
 // Codex, Claude Code, ...) without an API key.
 //
-// One server speaks the three wire protocols those harnesses use, the same way
-// Ollama does:
+// One server speaks the four wire protocols those harnesses use:
 //
 //   - POST /v1/chat/completions — OpenAI chat completions (Crush's openai-compat
 //     providers and most OpenAI-compatible clients)
 //   - POST /v1/responses        — OpenAI Responses API (Codex)
 //   - POST /v1/messages         — Anthropic Messages API (Claude Code)
+//   - POST .../models/<model>:generateContent and :streamGenerateContent —
+//     the Gemini API (Antigravity CLI), under any base path
 //
 // The protocol is an implementation detail of the harness under test, so the
 // test-facing API hides it: every request is normalized into a Turn — the tool
@@ -43,6 +44,24 @@ type ToolCall struct {
 	// takes freeform input (a Responses custom tool), a string Arguments is
 	// sent as that input verbatim.
 	Arguments any
+	// Alternatives are other spellings of the same call, for a harness whose
+	// tool naming isn't pinned down: the mock issues the first of the call
+	// itself and its Alternatives whose Name the harness offered on that turn
+	// (the call itself when none was offered).
+	Alternatives []ToolCall
+}
+
+// resolve picks the spelling of c the harness offered (see Alternatives).
+func (c *ToolCall) resolve(offered map[string]bool) *ToolCall {
+	if offered[c.Name] {
+		return c
+	}
+	for i := range c.Alternatives {
+		if offered[c.Alternatives[i].Name] {
+			return &c.Alternatives[i]
+		}
+	}
+	return c
 }
 
 // Script describes the mock model's behavior for one conversation.
@@ -78,8 +97,8 @@ func DefaultFinalText(results []string) string {
 
 // Turn is one recorded model request, normalized across wire protocols.
 type Turn struct {
-	// Protocol names the endpoint the harness used: "chat", "responses", or
-	// "messages".
+	// Protocol names the endpoint the harness used: "chat", "responses",
+	// "messages", or "gemini".
 	Protocol string
 	// Tools is the set of function names the harness offered. Empty for side
 	// requests.
@@ -93,6 +112,9 @@ type Turn struct {
 	// from CLAUDE.md / AGENTS.md / CRUSH.md) without knowing where the harness
 	// put it.
 	Text string
+	// ToolSchemas holds each offered tool's parameter schema as the harness
+	// declared it (raw JSON), where the protocol adapter records it (Gemini).
+	ToolSchemas map[string]string
 	// Final reports that the mock answered this turn with FinalText, i.e. every
 	// scripted call had a result in the transcript.
 	Final bool
@@ -133,8 +155,9 @@ type Server struct {
 	script Script
 	srv    *httptest.Server
 
-	mu    sync.Mutex
-	turns []Turn
+	mu        sync.Mutex
+	turns     []Turn
+	unhandled []string
 }
 
 // Start launches a mock server for script. Call Close when done.
@@ -187,6 +210,7 @@ type reply struct {
 // fields plus what respond needs to answer in kind.
 type parsed struct {
 	tools   map[string]bool
+	schemas map[string]string
 	results []string
 	text    string
 	// stream reports whether the client asked for a streamed reply.
@@ -211,10 +235,15 @@ type protocol interface {
 	respond(w http.ResponseWriter, req parsed, r reply, modelID string) error
 }
 
-// protocolFor picks the adapter for a request path, or nil when the path is not
+// protocolFor picks the adapter for a request, or nil when its path is not
 // one of the served endpoints.
-func protocolFor(path string) protocol {
+func protocolFor(r *http.Request) protocol {
+	path := r.URL.Path
 	switch {
+	case strings.HasSuffix(path, ":generateContent"):
+		return geminiProtocol{}
+	case strings.HasSuffix(path, ":streamGenerateContent"):
+		return geminiProtocol{stream: true, sse: r.URL.Query().Get("alt") == "sse"}
 	case strings.HasSuffix(path, "/chat/completions"):
 		return chatProtocol{}
 	case strings.HasSuffix(path, "/responses"):
@@ -225,10 +254,17 @@ func protocolFor(path string) protocol {
 	return nil
 }
 
-// ServeHTTP routes the three POST endpoints; everything else is 404.
+// ServeHTTP routes the POST endpoints (and the Gemini API's auxiliary
+// requests); everything else is 404, and recorded (see Unhandled).
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	p := protocolFor(r.URL.Path)
+	p := protocolFor(r)
 	if r.Method != http.MethodPost || p == nil {
+		if serveGeminiAux(w, r, s.ModelID) {
+			return
+		}
+		s.mu.Lock()
+		s.unhandled = append(s.unhandled, r.Method+" "+r.URL.RequestURI())
+		s.mu.Unlock()
 		http.NotFound(w, r)
 		return
 	}
@@ -242,7 +278,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("mock: bad %s request: %v", p.name(), err), http.StatusBadRequest)
 		return
 	}
-	turn := Turn{Protocol: p.name(), Tools: req.tools, ToolResults: req.results, Text: req.text,
+	turn := Turn{Protocol: p.name(), Tools: req.tools, ToolSchemas: req.schemas, ToolResults: req.results, Text: req.text,
 		Side: onlySideTools(req.tools, s.script.SideTools)}
 	results := req.results
 
@@ -251,7 +287,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !turn.IsAgentTurn():
 		rep.text = s.script.SideText
 	case len(results) < len(s.script.ToolCalls) && s.agentTurnCount() < s.maxAgentTurns():
-		rep.call = &s.script.ToolCalls[len(results)]
+		rep.call = s.script.ToolCalls[len(results)].resolve(req.tools)
 		rep.callIndex = len(results)
 	case len(results) < len(s.script.ToolCalls):
 		// The harness keeps asking without ever feeding back a result for the
@@ -277,6 +313,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := p.respond(w, req, rep, s.ModelID); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
+}
+
+// Unhandled returns the requests the mock answered 404 ("METHOD /path?query"),
+// to tell a harness that never reached the endpoints why.
+func (s *Server) Unhandled() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.unhandled...)
 }
 
 // agentTurnCount is the number of agent turns recorded so far.

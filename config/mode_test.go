@@ -178,7 +178,7 @@ func TestDefaultDeniedPaths_AgentEntriesOnlyWhenInstalled(t *testing.T) {
 
 	// No agent installed: none of their paths are listed (so none get created).
 	for _, p := range deniedPathStrings(append(DefaultDeniedReadPaths(), DefaultDeniedWritePaths()...)) {
-		if strings.Contains(p, ".claude") || strings.Contains(p, ".codex") || strings.Contains(p, "opencode") || strings.Contains(p, "crush") || strings.Contains(p, ".grok") || strings.Contains(p, ".pi") {
+		if strings.Contains(p, ".claude") || strings.Contains(p, ".codex") || strings.Contains(p, "opencode") || strings.Contains(p, "crush") || strings.Contains(p, ".grok") || strings.Contains(p, ".pi") || strings.Contains(p, ".gemini") {
 			t.Errorf("agent path %s listed without the agent installed", p)
 		}
 	}
@@ -208,6 +208,45 @@ func TestDefaultDeniedPaths_AgentEntriesOnlyWhenInstalled(t *testing.T) {
 		if !slices.Contains(write, want) {
 			t.Errorf("write-denied missing %s: %v", want, write)
 		}
+	}
+}
+
+func TestDefaultDeniedPaths_Antigravity(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("LITE_SANDBOX_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
+	gemini := filepath.Join(home, ".gemini")
+	if err := os.MkdirAll(filepath.Join(gemini, "antigravity-cli"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	read := deniedPathStrings(DefaultDeniedReadPaths())
+	if want := filepath.Join(gemini, "antigravity-cli", "mcp_oauth_tokens.json"); !slices.Contains(read, want) {
+		t.Errorf("read-denied missing %s: %v", want, read)
+	}
+	write := DefaultDeniedWritePaths()
+	for _, want := range []DeniedPath{
+		{Path: filepath.Join(gemini, "config"), Dir: true},
+		{Path: filepath.Join(gemini, "antigravity-cli", "settings.json")},
+		{Path: filepath.Join(gemini, "GEMINI.md")},
+	} {
+		if !slices.Contains(write, want) {
+			t.Errorf("write-denied missing %+v: %v", want, write)
+		}
+	}
+	// Optional directories are listed only once they exist, so the OS
+	// sandbox doesn't create them.
+	bin := DeniedPath{Path: filepath.Join(gemini, "bin"), Dir: true}
+	if slices.Contains(write, bin) {
+		t.Errorf("missing %s listed", bin.Path)
+	}
+	if err := os.MkdirAll(bin.Path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(DefaultDeniedWritePaths(), bin) {
+		t.Errorf("existing %s not listed", bin.Path)
+	}
+	if !slices.Contains(AgentConfigDirs(), filepath.Join(gemini, "config")) {
+		t.Errorf("AgentConfigDirs lacks ~/.gemini/config: %v", AgentConfigDirs())
 	}
 }
 

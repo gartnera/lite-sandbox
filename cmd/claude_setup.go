@@ -155,19 +155,31 @@ func shellQuotePath(path string) string {
 	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }
 
-// claudeDirective is the usage directive that points Claude Code at the
-// sandbox tool. `install` appends it to CLAUDE.md; `launch` passes it as
-// --append-system-prompt.
-const claudeDirective = `ALWAYS use the mcp__lite-sandbox__bash tool for running shell commands. The built-in Bash tool is denied and will not run. The sandboxed tool is pre-approved and requires no permission prompts.`
+// claudeDirectivesFor are the usage directives that point Claude Code at the
+// sandbox bash tool, named tool: mcp__lite-sandbox__bash when `install` or
+// `launch` configures the MCP server, mcp__plugin_lite-sandbox_sandbox__bash
+// when lite-sandbox's Claude Code plugin does. The first points Claude Code
+// at the tool; the second, which tells it it can make config requests, is a
+// directive of its own so an existing install's CLAUDE.md gains it without
+// the first one being duplicated.
+func claudeDirectivesFor(tool string) []string {
+	return []string{
+		`ALWAYS use the ` + tool + ` tool for running shell commands. The built-in Bash tool is denied and will not run. The sandboxed tool is pre-approved and requires no permission prompts.`,
+		`If lite-sandbox blocks a command you need and its error names a ` + "`lite-sandbox config ...`" + ` fix, run that command with ` + tool + `, as a command of its own: the user is asked to approve the change.`,
+	}
+}
 
-// claudeConfigRequestDirective tells Claude Code it can make config requests.
-// It is a directive of its own, rather than part of claudeDirective, so an
-// existing install's CLAUDE.md gains it without the first one being
-// duplicated.
-const claudeConfigRequestDirective = `If lite-sandbox blocks a command you need and its error names a ` + "`lite-sandbox config ...`" + ` fix, run that command with mcp__lite-sandbox__bash, as a command of its own: the user is asked to approve the change.`
+// claudeREPLDirective tells Claude Code how to reach the sandbox bash tool,
+// named tool, from Code Mode's REPL, where the `$` helper runs the denied
+// built-in Bash. Only the plugin's SessionStart/SubagentStart hook adds it.
+func claudeREPLDirective(tool string) string {
+	return "In REPL, `$` hits the denied built-in Bash: alias `tools[\"" + tool + "\"]` to a global `sh` (a tagged template, `String.raw`-style) and run every command as `` sh`...` ``."
+}
 
-// claudeDirectives are the usage directives, in the order they are added.
-var claudeDirectives = []string{claudeDirective, claudeConfigRequestDirective}
+// claudeDirectives are the usage directives for the MCP server `install` and
+// `launch` configure, in the order they are added. `install` appends them to
+// CLAUDE.md; `launch` passes them as --append-system-prompt.
+var claudeDirectives = claudeDirectivesFor(mcpToolPrefix + "bash")
 
 // mcpServerEntry is the lite-sandbox MCP server entry: `<binPath> serve-mcp`.
 // It is written into Claude Code's user config by `install` and passed to
