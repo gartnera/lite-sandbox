@@ -1192,24 +1192,33 @@ with open('plus.bin', 'wb+') as f:
 	})
 
 	// A write past the end of the file would let one sandbox byte grow a
-	// host file by the whole offset, so it is refused.
+	// host file by the whole offset, so the host refuses it. monty already
+	// refuses a seek past the end itself, so reach the host's check the one
+	// way left: shrink the file behind the file object's back.
 	t.Run("binary write past end", func(t *testing.T) {
 		prog := `python3 -c "
-f = open('sparse.bin', 'wb')
-f.write(b'a')
-f.seek(1000000000)
-f.write(b'z')
+from pathlib import Path
+f = open('shrunk.bin', 'wb')
+f.write(b'a' * 1000)
+Path('shrunk.bin').write_bytes(b'')
+try:
+    f.write(b'z')
+except OSError as e:
+    print('refused:', e)
 "`
 		out, err := runPython(t, s, dir, prog)
-		if err == nil {
-			t.Fatalf("a write past the end of the file succeeded: %q", out)
+		if err != nil {
+			t.Fatalf("program failed: %v (%s)", err, out)
 		}
-		info, statErr := os.Stat(filepath.Join(dir, "sparse.bin"))
+		if !strings.Contains(out, "refused:") {
+			t.Errorf("the write past the end was not refused with an OSError: %q", out)
+		}
+		info, statErr := os.Stat(filepath.Join(dir, "shrunk.bin"))
 		if statErr != nil {
 			t.Fatal(statErr)
 		}
-		if info.Size() != 1 {
-			t.Errorf("sparse.bin grew to %d bytes, want 1", info.Size())
+		if info.Size() != 0 {
+			t.Errorf("shrunk.bin grew to %d bytes, want 0", info.Size())
 		}
 	})
 

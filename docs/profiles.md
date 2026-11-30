@@ -698,8 +698,10 @@ above, so `open()` allows exactly what `pathlib` does. `read()`, `read(n)`,
 work. As in CPython, the mode takes effect at open time: `"w"` truncates, `"a"`
 creates, and `"r"` on a missing file raises a `FileNotFoundError` the script
 can catch. A binary write (`"wb"`, `"wb+"`) lands at the file object's current
-position, which must lie within the file: seeking past the end and writing
-raises an `OSError` rather than growing the file.
+position, which must lie within the file: monty raises `NotImplementedError`
+for a write after seeking past the end, and if the file shrank since the
+script last wrote to it, a write beyond its new end raises `OSError` rather
+than growing it.
 
 Relative paths resolve against the shell's working directory, which is also
 what `os.getcwd()` reports. `os.chdir()` moves the program's own working
