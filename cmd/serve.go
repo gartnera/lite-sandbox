@@ -163,10 +163,11 @@ func (o serveOptions) startBackgroundTask(sandbox *bash_sandboxed.Sandbox) serve
 		if _, bad := bashToolTimeout(args); bad != nil {
 			return refuse(ctx, bad)
 		}
-		// Until the workspace is known the handler answers the call, asking
-		// for the client's roots; the retry that brings them can be a task.
-		if o.workspace.resolve(ctx, request) != nil {
-			return server.TaskStart{}
+		// Until the workspace is known the call is answered with the request
+		// for the client's roots (or the error that keeps it unknown); the
+		// retry that brings them can be a task.
+		if result := o.workspace.resolve(ctx, request); result != nil {
+			return refuse(ctx, result)
 		}
 		cwd, err := os.Getwd()
 		if err != nil {
@@ -685,6 +686,7 @@ type serveWorkspace struct {
 
 	mu       sync.Mutex
 	cleanups []func()
+	closed   bool                        // close ran: later cleanups run at once
 	apply    func(newCfg *config.Config) // set by start
 }
 
@@ -790,11 +792,17 @@ func (w *serveWorkspace) reload() {
 	apply(newCfg)
 }
 
-// onClose registers f to run when the server exits.
+// onClose registers f to run when the server exits, or runs it now if the
+// server is already exiting (a setup still running when stdin closed).
 func (w *serveWorkspace) onClose(f func()) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	if w.closed {
+		w.mu.Unlock()
+		f()
+		return
+	}
 	w.cleanups = append(w.cleanups, f)
+	w.mu.Unlock()
 }
 
 // close stops what start started, in reverse order.
@@ -802,6 +810,7 @@ func (w *serveWorkspace) close() {
 	w.mu.Lock()
 	cleanups := w.cleanups
 	w.cleanups = nil
+	w.closed = true
 	w.mu.Unlock()
 	for i := len(cleanups) - 1; i >= 0; i-- {
 		cleanups[i]()

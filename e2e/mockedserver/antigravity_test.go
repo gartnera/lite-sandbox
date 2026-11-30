@@ -127,7 +127,8 @@ func TestAntigravity(t *testing.T) {
 // workspace, so under the plugin install the server must learn the project
 // from the client's MCP roots (asked for on the first bash call); the
 // --plugin=false install's server is started in the project. Each runs pwd
-// and a relative write, which must land in the project.
+// and a relative write, which must land in the project, with the sandbox's
+// tools loaded eagerly and, with --always-load=false, through call_mcp_tool.
 func TestAntigravityWorkspace(t *testing.T) {
 	requireE2E(t)
 	for _, tc := range []struct {
@@ -136,14 +137,21 @@ func TestAntigravityWorkspace(t *testing.T) {
 		server string
 	}{
 		{"default", nil, agyPluginServer},
+		{"always-load=false", []string{"--always-load=false"}, agyPluginServer},
 		{"plugin=false", []string{"--plugin=false"}, agySettingsServer},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			project := newProject(t)
-			tool := agySandboxTools(tc.server)[0]
+			tools := agySandboxTools(tc.server)
 			var calls []mockmodel.ToolCall
 			for _, command := range []string{"pwd", "echo hi > workspace-probe && pwd"} {
-				calls = append(calls, mockmodel.ToolCall{Name: tool, Arguments: map[string]any{"command": command, "toolSummary": "Workspace check"}})
+				calls = append(calls, mockmodel.ToolCall{
+					Name:      tools[0],
+					Arguments: map[string]any{"command": command, "toolSummary": "Workspace check"},
+					Alternatives: []mockmodel.ToolCall{{Name: tools[1], Arguments: map[string]any{
+						"ServerName": tc.server, "ToolName": "bash", "Arguments": map[string]string{"command": command},
+					}}},
+				})
 			}
 			run := runAntigravity(t, project, calls, tc.flags...)
 			results := lastResults(t, run.Server)
@@ -152,7 +160,7 @@ func TestAntigravityWorkspace(t *testing.T) {
 			}
 			for i, r := range results {
 				if !strings.Contains(r, project+"\n") && !strings.HasSuffix(strings.TrimSpace(r), project) {
-					t.Errorf("result %d of %q does not show the project %s as the working directory: %q", i, calls[i].Arguments, project, r)
+					t.Errorf("result %d of %v does not show the project %s as the working directory: %q", i, calls[i].Arguments, project, r)
 				}
 			}
 			if _, err := os.Stat(filepath.Join(project, "workspace-probe")); err != nil {

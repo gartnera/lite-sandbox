@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -100,17 +101,16 @@ func (w *rootsWorkspace) resolve(ctx context.Context, request mcp.CallToolReques
 	return nil
 }
 
-// clientOffersRoots reports whether the client can be asked for its roots: a
-// client on protocol revision 2026-07-28 or later declares the roots
-// capability with each request. An older client's capabilities were fixed at
-// initialize; mcp-go asks it with a roots/list request, and its refusal is
-// reported as the call's error.
+// clientOffersRoots reports whether the client declared the roots capability:
+// a client on protocol revision 2026-07-28 or later declares its capabilities
+// with each request; an older one declared them at initialize, and mcp-go asks
+// it with a roots/list request.
 func clientOffersRoots(ctx context.Context) bool {
-	info := server.RequestProtocolInfoFromContext(ctx)
-	if info == nil || !info.Modern {
-		return true
+	if info := server.RequestProtocolInfoFromContext(ctx); info != nil && info.Modern {
+		return info.ClientCapabilities != nil && info.ClientCapabilities.Roots != nil
 	}
-	return info.ClientCapabilities != nil && info.ClientCapabilities.Roots != nil
+	session, ok := server.ClientSessionFromContext(ctx).(server.SessionWithClientInfo)
+	return ok && session.GetClientCapabilities().Roots != nil
 }
 
 // workspaceFromRoots picks the workspace from the client's roots: the first
@@ -146,6 +146,11 @@ func rootPath(uri string) (string, error) {
 	}
 	if u.Scheme != "file" || (u.Host != "" && u.Host != "localhost") || u.Path == "" {
 		return "", fmt.Errorf("root %q is not a local file:// URI", uri)
+	}
+	// A path's '#' or '?' must be escaped in a URI: a fragment or query is
+	// refused rather than dropped, which would name another directory.
+	if u.Fragment != "" || u.RawQuery != "" || u.ForceQuery || strings.Contains(uri, "#") {
+		return "", fmt.Errorf("root %q has a query or fragment", uri)
 	}
 	dir := filepath.Clean(filepath.FromSlash(u.Path))
 	if !filepath.IsAbs(dir) {
