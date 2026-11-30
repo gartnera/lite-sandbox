@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -49,6 +50,11 @@ type serveOptions struct {
 	// the IMDS servers), so the next command runs under it. runServe sets it;
 	// without it only the sandbox is updated.
 	reload func()
+	// workspace, when set, is where the bash tool learns its working
+	// directory from the client's MCP roots, because the server was started
+	// in its plugin directory (see startedInPluginRoot). runServe sets it;
+	// with it nil, the server's working directory is the workspace.
+	workspace *rootsWorkspace
 }
 
 var serveFlags serveOptions
@@ -157,6 +163,11 @@ func (o serveOptions) startBackgroundTask(sandbox *bash_sandboxed.Sandbox) serve
 		if _, bad := bashToolTimeout(args); bad != nil {
 			return refuse(ctx, bad)
 		}
+		// Until the workspace is known the handler answers the call, asking
+		// for the client's roots; the retry that brings them can be a task.
+		if o.workspace.resolve(ctx, request) != nil {
+			return server.TaskStart{}
+		}
 		cwd, err := os.Getwd()
 		if err != nil {
 			return refuse(ctx, mcp.NewToolResultError("failed to get working directory: "+err.Error()))
@@ -248,6 +259,10 @@ func newMCPServer(sandbox *bash_sandboxed.Sandbox, opts serveOptions) *server.MC
 		timeoutMs, bad := bashToolTimeout(args)
 		if bad != nil {
 			return bad, nil
+		}
+
+		if result := opts.workspace.resolve(ctx, request); result != nil {
+			return result, nil
 		}
 
 		cwd, err := os.Getwd()
@@ -628,29 +643,68 @@ func runServe(opts serveOptions) error {
 	sandbox := bash_sandboxed.NewSandbox()
 	defer startSSHAgentProxy(sandbox)()
 
-	// Get current working directory for worker pool initialization
 	cwd, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("failed to get working directory: %w", err)
-	}
-
-	// Resolve per-directory overrides once, here at the entrypoint, so the sandbox
-	// and the startup lifecycle (IMDS, docker) are all handed the same effective
-	// config for cwd and none has to re-resolve.
-	cfg, err := config.LoadForDirectory(cwd)
-	if err != nil {
-		slog.Warn("failed to load config, using defaults", "error", err)
-	} else {
-		sandbox.UpdateConfig(cfg, cwd)
-		slog.Info("loaded config", "profiles", profileNames(cfg), "allowed_commands", cfg.ExtraCommandList(), "unsandboxed_commands", cfg.UnsandboxedCommandList(), "denied_commands", cfg.EffectiveDeniedCommands())
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	defer sandbox.Close() // Clean up worker pool on exit
 
+	ws := &serveWorkspace{ctx: ctx, sandbox: sandbox}
+	defer ws.close()
+	opts.reload = ws.reload
+
+	if startedInPluginRoot(cwd) {
+		// Started in its plugin directory (Antigravity): the workspace comes
+		// from the client's roots on the first bash call.
+		slog.Info("started in the plugin directory; the workspace will come from the client's MCP roots", "dir", cwd)
+		opts.workspace = &rootsWorkspace{setup: func(dir string) error {
+			if err := enterWorkspace(dir); err != nil {
+				return err
+			}
+			return ws.start(dir)
+		}}
+	} else if err := ws.start(cwd); err != nil {
+		return err
+	}
+
+	s := newMCPServer(sandbox, opts)
+	return server.ServeStdio(s)
+}
+
+// serveWorkspace is what the MCP server sets up for its workspace — the
+// directory commands run in, whose per-directory config overrides apply: the
+// sandbox's config, the IMDS server, the docker and incus proxies, and the
+// config watcher. runServe starts it for its working directory, or, when the
+// workspace comes from the client's roots, on the first bash call.
+type serveWorkspace struct {
+	ctx     context.Context
+	sandbox *bash_sandboxed.Sandbox
+
+	mu       sync.Mutex
+	cleanups []func()
+	apply    func(newCfg *config.Config) // set by start
+}
+
+// start sets the server up for the workspace dir. It runs at most once.
+func (w *serveWorkspace) start(dir string) error {
+	sandbox := w.sandbox
+
+	// Resolve per-directory overrides once, here at the entrypoint, so the sandbox
+	// and the startup lifecycle (IMDS, docker) are all handed the same effective
+	// config for dir and none has to re-resolve.
+	cfg, err := config.LoadForDirectory(dir)
+	if err != nil {
+		slog.Warn("failed to load config, using defaults", "error", err)
+	} else {
+		sandbox.UpdateConfig(cfg, dir)
+		slog.Info("loaded config", "dir", dir, "profiles", profileNames(cfg), "allowed_commands", cfg.ExtraCommandList(), "unsandboxed_commands", cfg.UnsandboxedCommandList(), "denied_commands", cfg.EffectiveDeniedCommands())
+	}
+
 	// Start IMDS server if AWS uses IMDS (force_profile is set). cfg is already
-	// resolved for cwd, so per-directory AWS overrides take effect. The lifecycle
+	// resolved for dir, so per-directory AWS overrides take effect. The lifecycle
 	// also reacts to config reloads below, starting or stopping the server as AWS
 	// settings change.
 	var awsCfg *config.AWSConfig
@@ -661,43 +715,43 @@ func runServe(opts serveOptions) error {
 	if err := imdsLC.apply(awsCfg); err != nil {
 		return err
 	}
-	defer imdsLC.stop()
+	w.onClose(imdsLC.stop)
 
 	// Start docker proxy if docker is enabled and usable (the docker command is
 	// only permitted under the OS sandbox, unless allow_unsandboxed is set). cfg is
-	// already resolved for cwd, so a per-directory docker/os_sandbox override is
+	// already resolved for dir, so a per-directory docker/os_sandbox override is
 	// honored here too.
 	if cfg != nil && cfg.Docker.DockerEnabled() && (cfg.OSSandboxEnabled() || cfg.Docker.AllowsUnsandboxed()) {
-		readPaths, writePaths := sandboxPaths(sandbox, cwd)
-		_, cleanup, err := startDockerProxy(cfg, sandbox, readPaths, writePaths, cwd, func(endpoint string) {
+		readPaths, writePaths := sandboxPaths(sandbox, dir)
+		_, cleanup, err := startDockerProxy(cfg, sandbox, readPaths, writePaths, dir, func(endpoint string) {
 			slog.Info("docker proxy endpoint", "host", endpoint)
 		})
 		if err != nil {
 			return err
 		}
-		defer cleanup()
+		w.onClose(cleanup)
 	}
 
 	// Start the incus/lxd proxy likewise.
 	if cfg != nil && cfg.Incus.IncusEnabled() && (cfg.OSSandboxEnabled() || cfg.Incus.AllowsUnsandboxed()) {
-		readPaths, writePaths := sandboxPaths(sandbox, cwd)
-		_, cleanup, err := startIncusProxy(cfg, sandbox, readPaths, writePaths, cwd, func(socket string) {
+		readPaths, writePaths := sandboxPaths(sandbox, dir)
+		_, cleanup, err := startIncusProxy(cfg, sandbox, readPaths, writePaths, dir, func(socket string) {
 			slog.Info("incus proxy socket", "socket", socket)
 		})
 		if err != nil {
 			return err
 		}
-		defer cleanup()
+		w.onClose(cleanup)
 	}
 
 	// applyConfig brings the running server in line with a reloaded config,
 	// for the file watcher and for a config request alike.
 	applyConfig := func(newCfg *config.Config) {
-		// The raw config file: resolve it for cwd and merge it into its one
+		// The raw config file: resolve it for dir and merge it into its one
 		// paths and commands lists once, so the sandbox and IMDS below both see
 		// the effective config.
-		newCfg = newCfg.ForDirectory(cwd).Effective()
-		sandbox.UpdateConfig(newCfg, cwd)
+		newCfg = newCfg.ForDirectory(dir).Effective()
+		sandbox.UpdateConfig(newCfg, dir)
 		slog.Info("reloaded config", "profiles", profileNames(newCfg), "allowed_commands", newCfg.ExtraCommandList(), "unsandboxed_commands", newCfg.UnsandboxedCommandList(), "denied_commands", newCfg.EffectiveDeniedCommands())
 
 		// Start, stop, or restart the IMDS server to match the new AWS settings.
@@ -705,24 +759,53 @@ func runServe(opts serveOptions) error {
 			slog.Error("failed to apply AWS config change", "error", err)
 		}
 	}
-	opts.reload = func() {
-		newCfg, err := config.Load()
-		if err != nil {
-			slog.Error("failed to reload config after a config request", "error", err)
-			return
-		}
-		applyConfig(newCfg)
-	}
+	w.mu.Lock()
+	w.apply = applyConfig
+	w.mu.Unlock()
 
 	go func() {
-		err := config.Watch(ctx, applyConfig)
-		if err != nil && ctx.Err() == nil {
+		err := config.Watch(w.ctx, applyConfig)
+		if err != nil && w.ctx.Err() == nil {
 			slog.Error("config watcher failed", "error", err)
 		}
 	}()
+	return nil
+}
 
-	s := newMCPServer(sandbox, opts)
-	return server.ServeStdio(s)
+// reload applies the config file to the running server after a config request
+// changed it, exactly as the file watcher does. Config requests run only in a
+// workspace that is set up.
+func (w *serveWorkspace) reload() {
+	w.mu.Lock()
+	apply := w.apply
+	w.mu.Unlock()
+	if apply == nil {
+		return
+	}
+	newCfg, err := config.Load()
+	if err != nil {
+		slog.Error("failed to reload config after a config request", "error", err)
+		return
+	}
+	apply(newCfg)
+}
+
+// onClose registers f to run when the server exits.
+func (w *serveWorkspace) onClose(f func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.cleanups = append(w.cleanups, f)
+}
+
+// close stops what start started, in reverse order.
+func (w *serveWorkspace) close() {
+	w.mu.Lock()
+	cleanups := w.cleanups
+	w.cleanups = nil
+	w.mu.Unlock()
+	for i := len(cleanups) - 1; i >= 0; i-- {
+		cleanups[i]()
+	}
 }
 
 // profileNames lists the enabled profiles, for the config log lines.
