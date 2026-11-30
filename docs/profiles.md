@@ -674,8 +674,9 @@ suspends and hands lite-sandbox a typed OS call, which is checked against the
 
 - Reads (`read_text`, `read_bytes`, `stat`, `iterdir`, `exists`, …) are checked
   against the readable paths.
-- Writes (`write_text`, `append_text`, `write_bytes`, `mkdir`, `unlink`,
-  `rmdir`, `rename`, …) are checked against the writable paths.
+- Writes (`write_text`, `append_text`, `write_bytes`, binary file writes,
+  `mkdir`, `unlink`, `rmdir`, `rename`, …) are checked against the writable
+  paths.
 - `.git` is off limits, as it is for `cat` and `sed`.
 - A denied call ends the run. Python can't catch it, so a script can't loop
   probing the boundary.
@@ -696,7 +697,11 @@ above, so `open()` allows exactly what `pathlib` does. `read()`, `read(n)`,
 `with open(...) as f`, binary mode, and `.name` / `.mode` / `.closed` all
 work. As in CPython, the mode takes effect at open time: `"w"` truncates, `"a"`
 creates, and `"r"` on a missing file raises a `FileNotFoundError` the script
-can catch.
+can catch. A binary write (`"wb"`, `"wb+"`) lands at the file object's current
+position, which must lie within the file: monty raises `NotImplementedError`
+for a write after seeking past the end, and if the file shrank since the
+script last wrote to it, a write beyond its new end raises `OSError` rather
+than growing it.
 
 Relative paths resolve against the shell's working directory, which is also
 what `os.getcwd()` reports. `os.chdir()` moves the program's own working
@@ -730,15 +735,15 @@ and the rest can't be imported, and there's no `pip` or `venv`. The standard
 library is partial: `os` (with `os.path`), `pathlib`, `json`, `re`, `math`,
 `random`, `datetime`, `decimal`, `time`, `sys`, `typing`, `annotationlib`,
 `asyncio`, `dataclasses`, `collections`, `copy`, `functools`, `itertools`,
-`fnmatch`, `base64`, `binascii`, `bisect`, `csv`, `hashlib`, `tomllib`, and
-`unicodedata` are available.
+`fnmatch`, `base64`, `binascii`, `bisect`, `csv`, `hashlib`, `statistics`,
+`tomllib`, and `unicodedata` are available.
 
 Also unavailable:
 
 | Not supported | Use instead |
 | --- | --- |
 | `Path.glob`/`rglob`, `os.walk`, `os.scandir` | `Path.iterdir()`, recursing yourself |
-| `open()` update modes (`r+`, `w+`, `a+`) | Read, then write separately |
+| `open()` update modes (`r+`, `w+`, `a+`; `wb+` works) | Read, then write separately |
 | `python -m module` (except `py_compile`) | `-c` or a script file |
 | `sys.exit`, `sys.stdout.write` | `print()`, and the shell for exit codes |
 | Class inheritance, `super()`, `@property`, `@classmethod`, `@staticmethod` | Plain functions and classes |
