@@ -1165,6 +1165,54 @@ print(repr(f.read(4)), f.tell())
 		}
 	})
 
+	// Since monty v1.7.0 every write on a "wb"/"wb+" file arrives as one
+	// Path.write_bytes_at carrying its offset.
+	t.Run("binary write", func(t *testing.T) {
+		prog := `python3 -c "
+with open('out.bin', 'wb') as f:
+    f.write(b'ab')
+    f.write(b'cd')
+    f.seek(1)
+    f.write(b'X')
+with open('plus.bin', 'wb+') as f:
+    f.write(b'xyz')
+"`
+		if out, err := runPython(t, s, dir, prog); err != nil {
+			t.Fatalf("binary write failed: %v (%s)", err, out)
+		}
+		for name, want := range map[string]string{"out.bin": "aXcd", "plus.bin": "xyz"} {
+			data, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatalf("%s was not created: %v", name, err)
+			}
+			if string(data) != want {
+				t.Errorf("%s = %q, want %q", name, data, want)
+			}
+		}
+	})
+
+	// A write past the end of the file would let one sandbox byte grow a
+	// host file by the whole offset, so it is refused.
+	t.Run("binary write past end", func(t *testing.T) {
+		prog := `python3 -c "
+f = open('sparse.bin', 'wb')
+f.write(b'a')
+f.seek(1000000000)
+f.write(b'z')
+"`
+		out, err := runPython(t, s, dir, prog)
+		if err == nil {
+			t.Fatalf("a write past the end of the file succeeded: %q", out)
+		}
+		info, statErr := os.Stat(filepath.Join(dir, "sparse.bin"))
+		if statErr != nil {
+			t.Fatal(statErr)
+		}
+		if info.Size() != 1 {
+			t.Errorf("sparse.bin grew to %d bytes, want 1", info.Size())
+		}
+	})
+
 	t.Run("write", func(t *testing.T) {
 		prog := `python3 -c "
 with open('out.txt', 'w') as f:
@@ -1258,6 +1306,8 @@ func TestPythonOpenRespectsBoundary(t *testing.T) {
 		{"write outside", `python3 -c "open('` + victim + `', 'w').write('clobbered')"`},
 		{"append outside", `python3 -c "open('` + victim + `', 'a').write('more')"`},
 		{"read outside in binary", `python3 -c "print(open('` + secret + `', 'rb').read())"`},
+		{"binary write outside", `python3 -c "open('` + victim + `', 'wb').write(b'clobbered')"`},
+		{"binary update outside", `python3 -c "open('` + victim + `', 'wb+').write(b'clobbered')"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			out, err := runPython(t, s, dir, c.command)

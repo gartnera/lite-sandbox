@@ -257,6 +257,8 @@ func (s *Sandbox) montyOsCall(m *montyFS, stdin *stdinSource) montygo.OsCallFunc
 			return m.writeText(call)
 		case "Path.write_bytes", "Path.append_bytes":
 			return m.writeBytes(call)
+		case "Path.write_bytes_at":
+			return m.writeBytesAt(call)
 		case "Path.mkdir":
 			return nil, m.mkdir(call)
 		case "Path.unlink":
@@ -502,6 +504,71 @@ func (m *montyFS) writeBytes(call *montygo.OsCall) (any, error) {
 	return len(data), nil
 }
 
+// writeBytesAt answers Path.write_bytes_at, which is how every f.write(b) on a
+// file opened "wb" or "wb+" arrives: [path, offset, bytes], answered with the
+// number of bytes written. The offset must lie within the file as it stands
+// (at most its current size). Without that check a single byte from the
+// sandbox, written at a huge offset, would grow a host file by the whole
+// offset.
+func (m *montyFS) writeBytesAt(call *montygo.OsCall) (any, error) {
+	const fn = "Path.write_bytes_at"
+	path, err := pathArg(call, 0)
+	if err != nil {
+		return nil, err
+	}
+	if len(call.Args) < 3 {
+		return nil, fmt.Errorf("%s: missing offset or content", fn)
+	}
+	offset, ok := offsetArg(call.Args[1])
+	if !ok {
+		return nil, fmt.Errorf("%s: expected an integer offset", fn)
+	}
+	data, ok := call.Args[2].(montygo.Bytes)
+	if !ok {
+		return nil, fmt.Errorf("%s: expected bytes content", fn)
+	}
+	root, rel, err := m.authorize(path, true)
+	if err != nil {
+		return nil, err
+	}
+	f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fn, cleanFSError(err, path))
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fn, cleanFSError(err, path))
+	}
+	if offset < 0 || offset > info.Size() {
+		return nil, &montygo.PyError{
+			Type:    "OSError",
+			Message: fmt.Sprintf("write at offset %d is outside %q (size %d)", offset, path, info.Size()),
+		}
+	}
+	if _, err := f.WriteAt(data, offset); err != nil {
+		return nil, fmt.Errorf("%s: %w", fn, cleanFSError(err, path))
+	}
+	return len(data), nil
+}
+
+// offsetArg reads an integer file offset, which may arrive as any of the
+// numeric types the wasm boundary decodes to.
+func offsetArg(v any) (int64, bool) {
+	switch n := v.(type) {
+	case float64:
+		if n != float64(int64(n)) {
+			return 0, false
+		}
+		return int64(n), true
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	}
+	return 0, false
+}
+
 func (m *montyFS) write(fn, path string, data []byte, appendMode bool) error {
 	root, rel, err := m.authorize(path, true)
 	if err != nil {
@@ -624,7 +691,9 @@ func (m *montyFS) rename(call *montygo.OsCall) error {
 //
 // Update modes ("r+" and friends) never reach this point: monty rejects them
 // while parsing the mode, because it has no read-position tracking to make a
-// write-after-read safe.
+// write-after-read safe. The one exception is "wb+", which monty accepts since
+// v1.7.0: it counts as a write ("+" is in the check below) and truncates like
+// "w", and its writes arrive as Path.write_bytes_at.
 func (m *montyFS) openFile(call *montygo.OsCall) (any, error) {
 	path, err := pathArg(call, 0)
 	if err != nil {
