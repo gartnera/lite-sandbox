@@ -126,16 +126,28 @@ func runInstallCodex(binPath string) error {
 		fmt.Println("(--bash-ast-hook-mode: MCP server not configured)")
 	}
 	fmt.Println("\nCodex skips hooks it has not been told to trust: open Codex, run /hooks, and trust")
-	fmt.Println("the lite-sandbox hook (re-trust it after reinstalling with a different mode or binary")
-	fmt.Println("path, since trust is recorded against the hook's exact definition). Non-interactive")
-	fmt.Println("runs can pass --dangerously-bypass-hook-trust instead. Hooks also require")
-	fmt.Println("[features] hooks to be enabled (the default). Restart Codex to apply changes.")
+	fmt.Println("the lite-sandbox hook (re-trust it whenever a reinstall changes it, such as a different")
+	fmt.Println("mode, binary path, or lite-sandbox version, since trust is recorded against the hook's")
+	fmt.Println("exact definition). Non-interactive runs can pass --dangerously-bypass-hook-trust")
+	fmt.Println("instead. Hooks also require [features] hooks to be enabled (the default). Restart")
+	fmt.Println("Codex to apply changes.")
 	if !governFS {
 		fmt.Println("\nTip: add --with-tool-hook to also confine reads/writes (including apply_patch)")
 		fmt.Println("to the sandbox's paths — the same config that governs Claude Code.")
 	}
 	return nil
 }
+
+// codexHookOnFailure is the onFailure policy of the PreToolUse hook that
+// `install codex` and `launch codex` register. The hook is what keeps
+// Codex's built-in shell and file tools confined (Codex has no permission
+// deny), so with the default "continue" a hook that couldn't start (a moved
+// or deleted lite-sandbox binary), timed out, or exited with an unexpected
+// code let the call run unchecked. Codex 0.173.0 added "block", which refuses
+// the call instead; older versions ignore the key. A failed run includes
+// output Codex doesn't support, such as a bare permissionDecision "allow",
+// which is why the hook defers instead of allowing for Codex.
+const codexHookOnFailure = "block"
 
 // codexHookCommand is the PreToolUse hook command that `install codex` and
 // `launch codex` register. Codex runs a command hook through a shell, so the
@@ -270,6 +282,7 @@ func reconcileCodexHook(configTomlPath, binPath, command, matcher string) error 
 		"[[hooks.PreToolUse.hooks]]\n" +
 		`type = "command"` + "\n" +
 		"command = " + tomlString(command) + "\n" +
+		"onFailure = " + tomlString(codexHookOnFailure) + "\n" +
 		codexHookBlockEnd + "\n"
 
 	return os.WriteFile(configTomlPath, []byte(appendConfigBlock(content, block)), 0644)

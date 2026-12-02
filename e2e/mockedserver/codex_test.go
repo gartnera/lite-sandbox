@@ -22,7 +22,8 @@ const codexSandboxTool = "mcp__lite_sandbox__bash"
 //     usual sandbox scenario runs through the MCP tool, and the AGENTS.md
 //     directive must have reached the model;
 //   - --bash-ast-hook-mode: no MCP server; the hook validates shell commands in
-//     place, rejecting curl and letting echo run.
+//     place, rejecting curl and letting echo run;
+//   - a hook that can't start: the shell call is refused, not run.
 func TestCodex(t *testing.T) {
 	requireE2E(t)
 	shell := func(command string) mockmodel.ToolCall {
@@ -41,16 +42,64 @@ func TestCodex(t *testing.T) {
 		assertConversation(t, model.output, model.Server, calls, codexSandboxTool, false)
 		assertResult(t, lastResults(t, model.Server), 0, hookRejectedCommand)
 	})
+	t.Run("hook fails closed", func(t *testing.T) {
+		// The hook is all that keeps the built-in shell from running (Codex has
+		// no permission deny), so it is registered with onFailure = "block".
+		// Point it at a binary that doesn't exist: the shell call must be
+		// refused rather than run.
+		calls := []mockmodel.ToolCall{shell(hookFailedOpenCommand)}
+		model := runCodexEdited(t, calls, breakCodexHook)
+		results := lastResults(t, model.Server)
+		if len(results) != 1 {
+			t.Fatalf("tool results = %q, want one for the shell call", results)
+		}
+		if strings.Contains(results[0], hookFailedOpenOutput) {
+			t.Errorf("built-in shell ran although its hook could not start: %q", results[0])
+		}
+		// Refused for the right reason: the hook's failure, not something else.
+		assertResult(t, results, 0, "configured to block continuation on failure")
+	})
+}
+
+// breakCodexHook points the installed hook's command in config.toml at a
+// binary that doesn't exist, leaving the rest of the hook (its onFailure in
+// particular) as installed.
+func breakCodexHook(t *testing.T, path string) {
+	t.Helper()
+	content := readFile(t, path)
+	var lines []string
+	broken := 0
+	for _, line := range strings.Split(content, "\n") {
+		if strings.HasPrefix(line, "command = ") && strings.Contains(line, " hook") {
+			line = `command = "/nonexistent/lite-sandbox hook"`
+			broken++
+		}
+		lines = append(lines, line)
+	}
+	if broken != 1 {
+		t.Fatalf("found %d hook commands in %s, want 1:\n%s", broken, path, content)
+	}
+	writeFile(t, path, strings.Join(lines, "\n"))
 }
 
 // runCodex installs lite-sandbox for Codex with installFlags into an isolated
 // CODEX_HOME and runs `codex exec` once against a mock scripted with calls.
 func runCodex(t *testing.T, calls []mockmodel.ToolCall, installFlags ...string) agentRun {
 	t.Helper()
+	return runCodexEdited(t, calls, nil, installFlags...)
+}
+
+// runCodexEdited is runCodex with edit, when not nil, applied to config.toml
+// after the install and before Codex runs.
+func runCodexEdited(t *testing.T, calls []mockmodel.ToolCall, edit func(t *testing.T, path string), installFlags ...string) agentRun {
+	t.Helper()
 	model := startModel(t, calls)
-	_, project, environ := codexEnv(t, model, model.ModelID)
+	codexHome, project, environ := codexEnv(t, model, model.ModelID)
 
 	installSandbox(t, "codex", environ, installFlags...)
+	if edit != nil {
+		edit(t, filepath.Join(codexHome, "config.toml"))
+	}
 
 	// Codex skips hooks it has not been told to trust (normally done in the TUI
 	// via /hooks, which records the hook's hash); the bypass flag runs the

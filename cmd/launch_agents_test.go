@@ -96,6 +96,9 @@ func TestCodexLaunchSpecDefault(t *testing.T) {
 	if group["matcher"] != hookToolMatcher || handler["type"] != "command" || handler["command"] != testBin+" hook" {
 		t.Errorf("hook = %v", group)
 	}
+	if handler["onFailure"] != "block" {
+		t.Errorf("hook not registered to fail closed: %v", handler)
+	}
 	if !slices.Contains(spec.args, "--dangerously-bypass-hook-trust") {
 		t.Errorf("hook passed without the trust bypass; Codex would skip it: %v", spec.args)
 	}
@@ -146,7 +149,8 @@ func TestCodexLaunchSpecBashASTHookMode(t *testing.T) {
 		t.Errorf("built-in shell disabled, but the hook is meant to validate it: %v", spec.args)
 	}
 	group := asMap(asSlice(ov["hooks.PreToolUse"])[0])
-	if group["matcher"] != bashValidateMatcher || asMap(asSlice(group["hooks"])[0])["command"] != testBin+" hook --validate-bash" {
+	handler := asMap(asSlice(group["hooks"])[0])
+	if group["matcher"] != bashValidateMatcher || handler["command"] != testBin+" hook --validate-bash" || handler["onFailure"] != "block" {
 		t.Errorf("hook = %v", group)
 	}
 	if !slices.Contains(spec.args, "--dangerously-bypass-hook-trust") {
