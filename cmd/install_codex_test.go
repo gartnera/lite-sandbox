@@ -350,6 +350,9 @@ func TestReconcileCodexHookAppendAndIdempotent(t *testing.T) {
 	if !strings.Contains(content, `command = "/bin/lite-sandbox hook"`) {
 		t.Errorf("command not written:\n%s", content)
 	}
+	if !strings.Contains(content, `onFailure = "block"`) {
+		t.Errorf("hook not registered to fail closed:\n%s", content)
+	}
 	// The MCP table and unrelated keys survived.
 	if !strings.Contains(content, "[mcp_servers.lite-sandbox]") || !strings.Contains(content, `model = "gpt-5"`) {
 		t.Errorf("existing content lost:\n%s", content)

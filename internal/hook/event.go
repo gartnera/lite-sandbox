@@ -113,8 +113,10 @@ func (e *Event) FromCodex() bool { return e.TurnID != "" || e.Model != "" }
 
 // CanAsk reports whether the agent that sent the event puts an "ask"
 // decision to the user. Claude Code does. Codex parses "ask" but does not
-// support it: it reports the hook as failed and runs the tool call, so an
-// "ask" there would let the call through unchecked. Grok Build does not
+// support it: it reports the hook as failed, which before 0.173.0 (or
+// without onFailure = "block") runs the tool call, so an "ask" there could
+// let the call through unchecked, and with it refuses the call without
+// asking anyone. Either way a denial with a reason is better. Grok Build does not
 // support it either. lite-sandbox's pi extension does: it puts the ask to the
 // user in a confirmation dialog, and blocks the call when pi has no UI to
 // show one. So does its opencode plugin, through opencode's own permission

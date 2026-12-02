@@ -27,7 +27,8 @@ const codexLaunchDirective = "ALWAYS use the `bash` tool from the `lite-sandbox`
 //     removing it is stronger and does not depend on the hook running;
 //   - the PreToolUse hook, as a -c hooks.PreToolUse table, when the flags call
 //     for one (--with-tool-hook: confine apply_patch and the file tools;
-//     --bash-ast-hook-mode: AST-check the shell, which then stays enabled).
+//     --bash-ast-hook-mode: AST-check the shell, which then stays enabled),
+//     registered with onFailure = "block" like install's.
 //     Codex only runs hooks the user has trusted in its /hooks screen, and
 //     that trust is recorded in config.toml, so a hook launch passes would
 //     silently never run. --dangerously-bypass-hook-trust is Codex's only
@@ -68,7 +69,8 @@ func codexLaunchSpec(binPath string, agentArgs []string) (launchSpec, error) {
 			matcher = hookToolMatcher
 		}
 		override("hooks.PreToolUse",
-			`[{matcher = `+tomlString(matcher)+`, hooks = [{type = "command", command = `+tomlString(command)+`}]}]`)
+			`[{matcher = `+tomlString(matcher)+`, hooks = [{type = "command", command = `+tomlString(command)+
+				`, onFailure = `+tomlString(codexHookOnFailure)+`}]}]`)
 		// --enable hooks: a user who switched hooks off in config.toml would
 		// otherwise get no confinement while launch reports the hook as on.
 		spec.args = append(spec.args, "--enable", "hooks", "--dangerously-bypass-hook-trust")
