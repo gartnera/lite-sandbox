@@ -58,13 +58,15 @@ func wordLits(words []*syntax.Word) []string {
 // pass over the same sets should resolve once with resolvePathSets and call
 // validatePathsResolved instead (see Sandbox.validateFile).
 func validatePaths(f *syntax.File, workDir string, readAllowedPaths, writeAllowedPaths []string) error {
-	return validatePathsResolved(f, workDir, resolvePathSets(readAllowedPaths, writeAllowedPaths))
+	return validatePathsResolved(f, workDir, resolvePathSets(readAllowedPaths, writeAllowedPaths), false)
 }
 
 // validatePathsResolved is validatePaths over an already-resolved allowed-path
 // pair. The sets are resolved once and reused across every node, rather than
-// re-resolving symlinks for every argument of every command.
-func validatePathsResolved(f *syntax.File, workDir string, sets resolvedPathSets) error {
+// re-resolving symlinks for every argument of every command. strict, for a
+// check no runtime check follows (WithStaticOnly), refuses an argument whose
+// tilde the static check cannot resolve (see staticPathArgs).
+func validatePathsResolved(f *syntax.File, workDir string, sets resolvedPathSets, strict bool) error {
 	var validationErr error
 	syntax.Walk(f, func(node syntax.Node) bool {
 		if validationErr != nil {
@@ -75,7 +77,11 @@ func validatePathsResolved(f *syntax.File, workDir string, sets resolvedPathSets
 			return true
 		}
 		cmdName := callExpr.Args[0].Lit()
-		if err := validateCommandPaths(cmdName, staticPathArgs(callExpr.Args), workDir, sets); err != nil {
+		args, err := staticPathArgs(callExpr.Args, strict)
+		if err == nil {
+			err = validateCommandPaths(cmdName, args, workDir, sets)
+		}
+		if err != nil {
 			validationErr = err
 			return false
 		}
@@ -84,18 +90,31 @@ func validatePathsResolved(f *syntax.File, workDir string, sets resolvedPathSets
 	return validationErr
 }
 
-// staticPathArgs is wordLits, except that a word whose value is ";", "+",
-// or "{}" (\;, ';', '{}') is given that value: find (and a find behind a
-// wrapper) ends the command its -exec runs at ";", or "+" after "{}", so
-// the static pass reads the command where find does.
-func staticPathArgs(words []*syntax.Word) []string {
-	lits := wordLits(words)
+// staticPathArgs returns the arguments the static path pass checks: each
+// word's value as the shell passes it (staticPathValue), quotes removed and
+// a leading ~ expanded, so `cat "/etc/passwd"`, `cat ~/x` and `dd if=~/x` are
+// checked as the paths they name, and "" for a word only known after
+// expansion, which the runtime check sees expanded. That includes a ";",
+// "+", or "{}" written \;, ';', or '{}', so find (and a find behind a
+// wrapper) ends the command its -exec runs where find does. A tilde the
+// static check cannot resolve (~-, ~user) is left to the runtime check too,
+// except when strict, where nothing would check it: it is refused.
+func staticPathArgs(words []*syntax.Word, strict bool) ([]string, error) {
+	vals := make([]string, len(words))
 	for i, w := range words {
-		if v, ok := wordLiteral(w); ok && (v == ";" || v == "+" || v == "{}") {
-			lits[i] = v
+		v, known := staticPathValue(w, i > 0)
+		if !known && strict {
+			return nil, unknownTildeError(w)
 		}
+		vals[i] = v
 	}
-	return lits
+	return vals, nil
+}
+
+// unknownTildeError refuses w, whose ~ the shell expands to a directory the
+// static check does not know (see staticPathValue).
+func unknownTildeError(w *syntax.Word) error {
+	return fmt.Errorf("path %q: the shell expands its ~ to a path the static check does not know; write the path out", wordText(w))
 }
 
 // validateCommandPaths checks every path a single command touches: its
@@ -258,12 +277,14 @@ func checkBoundary(orig, path, workDir string, isWrite bool, allowed []resolvedA
 // pass over the same sets should resolve once with resolvePathSets and call
 // validateRedirectPathsResolved instead (see Sandbox.validateFile).
 func validateRedirectPaths(f *syntax.File, workDir string, readAllowedPaths, writeAllowedPaths []string) error {
-	return validateRedirectPathsResolved(f, workDir, resolvePathSets(readAllowedPaths, writeAllowedPaths))
+	return validateRedirectPathsResolved(f, workDir, resolvePathSets(readAllowedPaths, writeAllowedPaths), false)
 }
 
 // validateRedirectPathsResolved is validateRedirectPaths over an
-// already-resolved allowed-path pair.
-func validateRedirectPathsResolved(f *syntax.File, workDir string, sets resolvedPathSets) error {
+// already-resolved allowed-path pair. A target is read as staticPathValue
+// reads it (`< "/etc/passwd"`, `> ~/x`); strict is as for
+// validatePathsResolved.
+func validateRedirectPathsResolved(f *syntax.File, workDir string, sets resolvedPathSets, strict bool) error {
 	var validationErr error
 	syntax.Walk(f, func(node syntax.Node) bool {
 		if validationErr != nil {
@@ -287,7 +308,11 @@ func validateRedirectPathsResolved(f *syntax.File, workDir string, sets resolved
 			default:
 				continue
 			}
-			lit := r.Word.Lit()
+			lit, known := staticPathValue(r.Word, false)
+			if !known && strict {
+				validationErr = unknownTildeError(r.Word)
+				return false
+			}
 			if lit == "" {
 				continue
 			}
