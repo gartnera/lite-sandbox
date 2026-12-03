@@ -2,6 +2,8 @@ package bash_sandboxed
 
 import (
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -192,6 +194,111 @@ func validateFindArgs(s *Sandbox, args []*syntax.Word) error {
 		if err := validateSSHWrappedInput(s, "find "+a.flag, []string{"{}"}, subArgs); err != nil {
 			return err
 		}
+		if a.flag == "-execdir" || a.flag == "-okdir" {
+			if err := findExecdirRelativePaths(a.flag, wordValues(subArgs)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// checkFindPaths checks the paths of the commands find's -exec, -execdir,
+// -ok, and -okdir run as if each were invoked directly (validateCommandPaths),
+// so a writer's destination is held to the write set and agent configuration
+// stays read-only: `find . -exec cp {} .claude/settings.json \;` is refused
+// as `cp a .claude/settings.json` is. The generic pass still checks every
+// word of find against the read set. The file names find puts where {} is
+// are not checked, as under fd -x and xargs.
+//
+// args holds each word's value at runtime, but each word's literal text in
+// the static pass (see wordLits), where a terminator is written \; and a
+// quoted ';' is "", so which words end a command is not known there. Both
+// readings are checked: those words as terminators, and as ordinary words.
+// At runtime the second is find's own reading.
+//
+// -execdir and -okdir run their command from the directory of each result,
+// so a relative path in it is not the one checked here; validateFindArgs
+// refuses those (findExecdirRelativePaths).
+func checkFindPaths(args []string, workDir string, sets resolvedPathSets) error {
+	terms := make([]string, len(args))
+	ambiguous := false
+	for i, v := range args {
+		switch v {
+		case `\;`, "":
+			v, ambiguous = ";", true
+		case `\+`:
+			v, ambiguous = "+", true
+		}
+		terms[i] = v
+	}
+	terms[0] = args[0]
+	readings := [][]string{args}
+	if ambiguous {
+		readings = append(readings, terms)
+	}
+	for _, r := range readings {
+		for _, a := range findActions(r) {
+			if a.end <= a.start || args[a.start] == "" {
+				continue // a blocked flag, an empty command, or a dynamic name
+			}
+			sub := args[a.start:a.end]
+			if err := validateCommandPaths(sub[0], sub, workDir, sets); err != nil {
+				return fmt.Errorf("find %s: %w", a.flag, err)
+			}
+		}
+	}
+	return nil
+}
+
+// findExecdirRelativePaths refuses a relative path in a command find
+// -execdir or -okdir runs, and in the commands the wrappers in it run: its
+// name (./build.sh, which the whitelist and allow entries resolved from the
+// working directory), or a word that looks like a path or that the command writes (writeTargets, so
+// the y of `mv {} y` too). argv holds the words' values, "" for a
+// non-literal word, which is checked again once expanded. Such a path names a file in each result's
+// directory, which no check here sees. A word starting with {} (find puts
+// ./NAME there) names the result itself, which is left unchecked as under
+// -exec, unless a ".." element climbs out of its directory. Absolute paths
+// are checked as under -exec (checkFindPaths). The directory of a result is
+// any directory under a start path, or the start path's parent for the
+// start path itself.
+func findExecdirRelativePaths(flag string, argv []string) error {
+	for guard := 0; guard <= maxBashDepth && len(argv) > 0 && argv[0] != ""; guard++ {
+		name := argv[0]
+		spec := lookupCommand(name)
+		skip := nonPathArgIndices(name, argv)
+		targets := map[string]bool{}
+		for _, t := range writeTargets(name, argv, skip) {
+			targets[t] = true
+		}
+		for i := 0; i < len(argv); i++ {
+			arg := argv[i]
+			if arg == "" || (i > 0 && skip[i]) {
+				continue
+			}
+			p := arg
+			if strings.HasPrefix(arg, "-") && !targets[arg] {
+				if spec.noFlagPaths {
+					continue
+				}
+				p = extractPathFromFlag(arg)
+			}
+			if p == "" || filepath.IsAbs(p) || p == "-" || isStdStreamArg(name, p) {
+				continue
+			}
+			if !looksLikePath(p) && !targets[arg] {
+				continue
+			}
+			if strings.HasPrefix(p, "{}") && !slices.Contains(strings.Split(p, "/"), "..") {
+				continue
+			}
+			return tagRule(rulePathBoundary, p, fmt.Errorf("find %s: relative path %q is resolved from the directory of each file find finds, which the path checks cannot see; use -exec with a path from the working directory", flag, arg))
+		}
+		if spec.unwrap == nil {
+			return nil
+		}
+		argv = spec.unwrap(argv)
 	}
 	return nil
 }

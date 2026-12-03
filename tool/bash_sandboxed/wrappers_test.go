@@ -198,11 +198,16 @@ func TestEnvRefusesRelocatingOptions(t *testing.T) {
 		"printf 'Pevil\\n' | xargs -I{} xcrun env -{} ./host.sh",
 		"find . -maxdepth 0 -exec xcrun env -{} ./host.sh \\;",
 		"printf 'Cevil\\n' | xargs -I% find . -maxdepth 0 -exec env -% ./host.sh \\;",
-		"printf 'Cevil\\n' | xargs -I% find . -maxdepth 0 -execdir timeout 5 env -% ./host.sh \\;",
 	} {
 		if err := s.ValidateCommand(cmd, dir, paths, paths); err == nil || !strings.Contains(err.Error(), "replace string") {
 			t.Errorf("%s: want a replace-string refusal, got %v", cmd, err)
 		}
+	}
+	// Under -execdir the relative ./host.sh is refused first: it would be
+	// run from the directory of each file find finds.
+	execdirCmd := "printf 'Cevil\\n' | xargs -I% find . -maxdepth 0 -execdir timeout 5 env -% ./host.sh \\;"
+	if err := s.ValidateCommand(execdirCmd, dir, paths, paths); err == nil || !strings.Contains(err.Error(), "relative path") {
+		t.Errorf("%s: want a relative path refusal, got %v", execdirCmd, err)
 	}
 	// Elsewhere the input stays an argument or an assignment's value.
 	for _, cmd := range []string{
