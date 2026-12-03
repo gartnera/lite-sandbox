@@ -241,10 +241,14 @@ func fdFlag(o parsedOpt) string {
 // a relative result (every released fd), fd before 8.3 puts none, and
 // --strip-cwd-prefix and --path-separator drop or rewrite it, so no
 // placeholder may be in a word of a command with an argument validator
-// (checkReplacedOptions), as for xargs's replace strings. Nor may a ".."
-// follow a placeholder in a word: {//} is "." for a result in the search
-// path itself, so the path checks, which read the placeholder as a path
-// element, would see {//}/../x one level deeper than it is.
+// (checkReplacedOptions), as for xargs's replace strings.
+//
+// The path checks read each placeholder as one path element below the
+// working directory, so what would let one name a path above it is refused:
+// a ".." after a placeholder ({//} is "." for a result in the search path
+// itself), {.} or {/.} as a whole path element (fdCheckStemElements), a
+// search path with a ".." element (fdClimbingRoot), and --path-separator,
+// which fd joins each result's parts with, so it could make {} any path.
 //
 // -C/--base-directory with -x or -X is refused: fd runs the command from
 // that directory, so a relative command (./build.sh) would be another file
@@ -262,8 +266,16 @@ func validateFdArgs(s *Sandbox, args []*syntax.Word) error {
 			return fmt.Errorf("fd -l runs ls: %w", err)
 		}
 	}
+	if len(p.execs) > 0 || p.has("l", "list-details") {
+		if p.has("path-separator") {
+			return fmt.Errorf("fd --path-separator with -x, -X, or -l is not allowed: fd joins the parts of each result it passes to the command with it, so it could make them any path")
+		}
+	}
 	if len(p.execs) == 0 {
 		return nil
+	}
+	if root, ok := fdClimbingRoot(p); ok {
+		return fmt.Errorf("fd search path %q with %s is not allowed: a result under a path with a .. element can climb above the paths checked in the command's words; cd there first", root, fdFlag(p.execs[0].opt))
 	}
 	if p.has("C") {
 		return fmt.Errorf("fd -C/--base-directory with %s is not allowed: fd runs the command from that directory, so it could be another file than the one checked; cd there first", fdFlag(p.execs[0].opt))
@@ -296,6 +308,9 @@ func validateFdArgs(s *Sandbox, args []*syntax.Word) error {
 		if err := fdCheckParentAfterPlaceholder(flag, argv); err != nil {
 			return err
 		}
+		if err := fdCheckStemElements(flag, argv); err != nil {
+			return err
+		}
 		if err := validateSubCommand(s, sub); err != nil {
 			return fmt.Errorf("%s: %w", flag, err)
 		}
@@ -318,6 +333,53 @@ func isLiteralWord(w *syntax.Word) bool {
 // has reports whether one of fd's own options names was given.
 func (p fdParsed) has(names ...string) bool {
 	return parsedArgs{opts: p.opts}.has(names...)
+}
+
+// fdClimbingRoot returns a search path (an operand after the pattern, or a
+// --search-path) with a ".." element. fd's results start with their search
+// path, so under one {//}/{//} or ../{} would climb further than the path
+// checks, which read each placeholder as one element below the working
+// directory, see.
+func fdClimbingRoot(p fdParsed) (string, bool) {
+	var roots []string
+	for _, i := range p.operands[min(1, len(p.operands)):] {
+		roots = append(roots, p.args[i])
+	}
+	for _, o := range p.opts {
+		if o.name == "search-path" {
+			roots = append(roots, fdOptValues(p.args, o)...)
+		}
+	}
+	for _, r := range roots {
+		if slices.Contains(strings.Split(r, "/"), "..") {
+			return r, true
+		}
+	}
+	return "", false
+}
+
+// fdCheckStemElements refuses {.} or {/.} as a whole path element (the
+// whole word, or between "/"s): fd builds them from the file stem, which for
+// a file named "...txt" is "..", so {/.}/{/.}/x climbs out of the working
+// directory where the path checks see a path below it. With text next to
+// it in the element ({.}.png, x{/.}) the stem is only part of a name.
+func fdCheckStemElements(flag string, argv []string) error {
+	for _, w := range argv {
+		for _, ph := range []string{"{.}", "{/.}"} {
+			for off := 0; ; {
+				i := strings.Index(w[off:], ph)
+				if i < 0 {
+					break
+				}
+				start, end := off+i, off+i+len(ph)
+				if (start == 0 || w[start-1] == '/') && (end == len(w) || w[end] == '/') {
+					return fmt.Errorf("%s: word %q has %s as a whole path element, which is \"..\" for a file named \"...txt\", so it can name a path above the one the path checks see", flag, w, ph)
+				}
+				off = end
+			}
+		}
+	}
+	return nil
 }
 
 // fdCheckParentAfterPlaceholder refuses a ".." path element after a

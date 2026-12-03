@@ -137,15 +137,15 @@ func TestValidate_Fd(t *testing.T) {
 		{command: `fd -x rm`, errMsg: `holds a replace string`},
 		{command: `fd -x rm {}`, errMsg: `holds a replace string`},
 		{command: `fd . src -X rm`, errMsg: `holds a replace string`},
-		{command: `fd -e txt -x tar -xf a.tar {.}`, errMsg: `holds a replace string`},
-		{command: `fd -e txt -X tar -xf a.tar {.}`, errMsg: `holds a replace string`},
+		{command: `fd -e txt -x tar -xf a.tar {.}.x`, errMsg: `holds a replace string`},
+		{command: `fd -e txt -X tar -xf a.tar {.}.x`, errMsg: `holds a replace string`},
 		{command: `fd -x sed -n p {//}`, errMsg: `holds a replace string`},
 		{command: `fd -x cp {} {.}.bak`}, // cp has no argument validator
 		{command: `fd -x cat {/}`},
-		{command: `fd -x cp {} out/{/.}`},
-		{command: `fd -x timeout 5 cat {/.}`},
+		{command: `fd -x cp {} out/{/.}.bak`},
+		{command: `fd -x timeout 5 cat {/.}.txt`},
 		{command: `fd to-command -X tar -xf a.tar {/}`, errMsg: `holds a replace string`},
-		{command: `fd -x rm out/{/.}`, errMsg: `holds a replace string`},
+		{command: `fd -x rm out/{/.}.bak`, errMsg: `holds a replace string`},
 		{command: `fd -x timeout 5 rm {/}`, errMsg: `holds a replace string`},
 		{command: `fd '^-xperl$' -x fd 'evil\.pl$' {/}`, errMsg: `holds a replace string`},
 		{command: `fd --strip-cwd-prefix to-command -X tar -xf a.tar`, errMsg: `holds a replace string`},
@@ -160,6 +160,23 @@ func TestValidate_Fd(t *testing.T) {
 		{command: `fd a.txt -x cat {//}/../secret`, errMsg: `has a .. after a placeholder`},
 		{command: `fd a.txt -x cp {} {//}/../pwned`, errMsg: `has a .. after a placeholder`},
 		{command: `fd -x cat {}..bak`},
+		// {.} and {/.} are ".." for a file named "...txt", so as a whole
+		// path element they climb where the path checks see a name.
+		{command: `fd -H -d1 -F ...txt -x cat {/.}/{/.}/{/.}/etc/passwd`, errMsg: `has {/.} as a whole path element`},
+		{command: `fd -x cat {.}/{.}/x`, errMsg: `has {.} as a whole path element`},
+		{command: `fd -x chmod 777 {/.}`, errMsg: `has {/.} as a whole path element`},
+		{command: `fd -X cat out/{.}`, errMsg: `has {.} as a whole path element`},
+		{command: `fd -x cat {.}.png x{/.} {/.}y/z`},
+		// --path-separator joins each result's parts with any text.
+		{command: `fd key --path-separator=/../../etc/ -x cat`, errMsg: `fd --path-separator with -x, -X, or -l is not allowed`},
+		{command: `fd key --path-separator x -X head`, errMsg: `fd --path-separator with -x, -X, or -l is not allowed`},
+		{command: `fd --path-separator=- -l`, errMsg: `fd --path-separator with -x, -X, or -l is not allowed`},
+		{command: `fd --path-separator=-`},
+		// Under a search path with .. a result can climb ({//}/{//}).
+		{command: `fd x .. -x cat {//}/{//}/secret`, errMsg: `fd search path ".." with -x is not allowed`},
+		{command: `fd x --search-path=sub/../.. -X cat`, errMsg: `fd search path "sub/../.." with -X is not allowed`},
+		{command: `fd x .. -l`},
+		{command: `fd x sub /abs -x cat`},
 		{command: `fd --strip-cwd-prefix -x cat`},
 		// -C moves the command too: ./build.sh would be another file.
 		{command: `fd -C sub pat`},
@@ -364,11 +381,21 @@ func TestFdExecution(t *testing.T) {
 	if out, err := executeInDir(t, dir, name+" '^-xperl$' -x "+name+" 'a\\.txt$' {/}"); err == nil || !strings.Contains(err.Error(), "holds a replace string") {
 		t.Fatalf("%s -x %s {/}: %q, %v", name, name, out, err)
 	}
-	// {.} drops the "./" in front of -xperl.txt, so it is -xperl.
+	// {/.} of a file named ...txt is "..", so {/.}/{/.}/x would climb out.
+	if err := os.WriteFile(filepath.Join(dir, "...txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := executeInDir(t, dir, name+" -H -d1 -F ...txt -x cat {/.}/{/.}/etc/passwd"); err == nil || !strings.Contains(err.Error(), "whole path element") {
+		t.Fatalf("%s -x cat {/.}/{/.}/etc/passwd: %q, %v", name, out, err)
+	}
+	if out, err := executeInDir(t, dir, name+" -d1 '^a.txt$' --path-separator=/../../../../etc/ -x cat"); err == nil || !strings.Contains(err.Error(), "--path-separator") {
+		t.Fatalf("%s --path-separator -x cat: %q, %v", name, out, err)
+	}
+	// {.} drops the "./" in front of -xperl.txt, so {.}.y is -xperl.y.
 	if err := os.WriteFile(filepath.Join(dir, "-xperl.txt"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := executeInDir(t, dir, name+" '^-xperl\\.txt$' -x "+name+" 'a\\.txt$' {.}"); err == nil || !strings.Contains(err.Error(), "holds a replace string") {
+	if out, err := executeInDir(t, dir, name+" '^-xperl\\.txt$' -x "+name+" 'a\\.txt$' {.}.y"); err == nil || !strings.Contains(err.Error(), "holds a replace string") {
 		t.Fatalf("%s -x %s {.}: %q, %v", name, name, out, err)
 	}
 }
