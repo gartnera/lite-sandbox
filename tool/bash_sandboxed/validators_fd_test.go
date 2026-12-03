@@ -319,7 +319,7 @@ func TestValidatePaths_Fd(t *testing.T) {
 		{command: `fd -x cp {} ` + outside + `/`, blocked: true},
 		{command: `fd -x timeout 5 rm ` + secret, blocked: true},
 		{command: `fd -x cat \; sub`},
-		{command: `fd -x cat \; ` + outside, blocked: true},
+		{command: `fd -x cat \; pat ` + outside, blocked: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.command, func(t *testing.T) {

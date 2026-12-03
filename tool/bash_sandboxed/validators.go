@@ -132,11 +132,13 @@ var findExecFlags = map[string]bool{
 	"-okdir":   true,
 }
 
-// isFindExecTerminator reports whether a word's value (see wordValues) ends
-// a find -exec command: find takes ";" or "+", which the shell hands it from
-// \; or ';'.
-func isFindExecTerminator(v string) bool {
-	return v == ";" || v == "+"
+// isFindExecTerminator reports whether the word at vals[j] ends a find
+// -exec command that starts at vals[start]: ";" (which the shell hands find
+// from \; or ';'), or "+" right after a "{}" in the command. find (GNU and
+// BSD) reads any other "+" as an argument and runs the command on to the
+// next ";", so `-exec env -u + bash -c id \;` runs bash, not `env -u`.
+func isFindExecTerminator(vals []string, start, j int) bool {
+	return vals[j] == ";" || (vals[j] == "+" && j > start && vals[j-1] == "{}")
 }
 
 // findAction is one action of a find expression that the validators look
@@ -157,7 +159,7 @@ func findActions(vals []string) []findAction {
 		lit := vals[i]
 		if findExecFlags[lit] {
 			j := i + 1
-			for j < len(vals) && !isFindExecTerminator(vals[j]) {
+			for j < len(vals) && !isFindExecTerminator(vals, i+1, j) {
 				j++
 			}
 			out = append(out, findAction{flag: lit, start: i + 1, end: j})
@@ -211,44 +213,64 @@ func validateFindArgs(s *Sandbox, args []*syntax.Word) error {
 // word of find against the read set. The file names find puts where {} is
 // are not checked, as under fd -x and xargs.
 //
-// args holds each word's value at runtime, but each word's literal text in
-// the static pass (see wordLits), where a terminator is written \; and a
-// quoted ';' is "", so which words end a command is not known there. Both
-// readings are checked: those words as terminators, and as ordinary words.
-// At runtime the second is find's own reading.
-//
 // -execdir and -okdir run their command from the directory of each result,
 // so a relative path in it is not the one checked here; validateFindArgs
-// refuses those (findExecdirRelativePaths).
+// refuses those (findExecdirRelativePaths). For a start path itself, that
+// directory is the start path's parent (/ for find /work), which the
+// generic pass does not see, so with -execdir or -okdir the parent of every
+// start path is read-checked: `find /work -maxdepth 0 -execdir cat .secret
+// \;` reads /.secret.
 func checkFindPaths(args []string, workDir string, sets resolvedPathSets) error {
-	terms := make([]string, len(args))
-	ambiguous := false
-	for i, v := range args {
-		switch v {
-		case `\;`, "":
-			v, ambiguous = ";", true
-		case `\+`:
-			v, ambiguous = "+", true
+	execdir := false
+	for _, a := range findActions(args) {
+		if a.end <= a.start || args[a.start] == "" {
+			continue // a blocked flag, an empty command, or a dynamic name
 		}
-		terms[i] = v
+		execdir = execdir || a.flag == "-execdir" || a.flag == "-okdir"
+		sub := args[a.start:a.end]
+		if err := validateCommandPaths(sub[0], sub, workDir, sets); err != nil {
+			return fmt.Errorf("find %s: %w", a.flag, err)
+		}
 	}
-	terms[0] = args[0]
-	readings := [][]string{args}
-	if ambiguous {
-		readings = append(readings, terms)
+	if !execdir {
+		return nil
 	}
-	for _, r := range readings {
-		for _, a := range findActions(r) {
-			if a.end <= a.start || args[a.start] == "" {
-				continue // a blocked flag, an empty command, or a dynamic name
-			}
-			sub := args[a.start:a.end]
-			if err := validateCommandPaths(sub[0], sub, workDir, sets); err != nil {
-				return fmt.Errorf("find %s: %w", a.flag, err)
-			}
+	for _, p := range findStartPaths(args) {
+		dir := filepath.Dir(filepath.Clean(p))
+		if err := checkBoundary(p, dir, workDir, false, sets.read); err != nil {
+			return fmt.Errorf("find -execdir runs its command for start path %q in its parent directory: %w", p, err)
 		}
 	}
 	return nil
+}
+
+// findStartPaths returns find's start paths: the words after its options
+// (-H, -L, -P, -D LIST, -O LEVEL) up to the first that starts the
+// expression ("-", "(", or "!"). Non-literal words ("" in the static pass)
+// are left out; they are checked again once expanded.
+func findStartPaths(args []string) []string {
+	i := 1
+	for ; i < len(args); i++ {
+		a := args[i]
+		if a == "-D" {
+			i++
+			continue
+		}
+		if a != "-H" && a != "-L" && a != "-P" && !strings.HasPrefix(a, "-O") && !strings.HasPrefix(a, "-D") {
+			break
+		}
+	}
+	var out []string
+	for ; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") || a == "(" || a == "!" {
+			break
+		}
+		if a != "" {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // findExecdirRelativePaths refuses a relative path in a command find

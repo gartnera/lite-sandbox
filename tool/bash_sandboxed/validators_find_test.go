@@ -36,6 +36,22 @@ func TestValidatePaths_FindExec(t *testing.T) {
 		{command: `find . -execdir cp {} ` + readOnly + `/ \;`, blocked: true},
 		{command: `find . -exec rm ` + readOnly + `/x \;`, blocked: true},
 		{command: `find . -name a -exec cat {} \; -exec cp {} ` + readOnly + `/ \;`, blocked: true},
+		// "+" ends the command only right after {}; any other "+" is an
+		// argument, and the command runs on to the ";".
+		{command: `find . -maxdepth 0 -exec rm -f + .claude/settings.json \;`, blocked: true},
+		{command: `find . -name a.txt -exec cp + .claude/settings.json \;`, blocked: true},
+		{command: `find . -name a.txt -exec cp + ` + readOnly + `/x \;`, blocked: true},
+		// -execdir runs for a start path in its parent, which must be
+		// readable.
+		{command: `find ` + work + ` -maxdepth 0 -execdir cat {} \;`, blocked: true},
+		{command: `find -L ` + work + ` -maxdepth 0 -okdir ls \;`, blocked: true},
+		{command: `find ` + work + `/sub -execdir cat {} \;`},
+		{command: `find . sub -execdir cat {} \;`},
+		{command: `find ` + work + ` -maxdepth 0 -exec cat {} \;`},
+		// The words after a terminator are find's again.
+		{command: `find . -name '*.bak' -exec rm {} \; -o -path ./.claude -prune`},
+		{command: `find . -name '*.bak' -exec mv {} out/ ';' -o -newer ` + readOnly + `/ref -print`},
+		{command: `find . -name '*.bak' -exec rm {} + -o -newer ` + readOnly + `/ref -print`},
 		// Reading stays possible, and writes inside the write set.
 		{command: `find . -exec cat .claude/settings.json \;`},
 		{command: `find . -exec cat ` + readOnly + `/x \;`},
@@ -74,6 +90,7 @@ func TestValidate_FindExecdirRelativePaths(t *testing.T) {
 		{command: `find . -okdir cp {} sub/x \;`, blocked: true},
 		{command: `find . -execdir timeout 5 cp {} y \;`, blocked: true},
 		{command: `find . -execdir cp {} y ';'`, blocked: true},
+		{command: `find . -maxdepth 0 -execdir rm -f + settings.json \;`, blocked: true},
 		{command: `find . -execdir cat {} \;`},
 		{command: `find . -execdir cp {} {}.bak \;`},
 		{command: `find . -execdir grep -l a/b {} +`},
@@ -96,6 +113,39 @@ func TestValidate_FindExecdirRelativePaths(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})
+	}
+}
+
+// TestValidate_FindPlusNotTerminator: a "+" that does not follow {} is an
+// argument of the -exec command, so the whole command is validated.
+func TestValidate_FindPlusNotTerminator(t *testing.T) {
+	for _, cmd := range []string{
+		`find . -maxdepth 0 -exec env -u + bash -c id \;`,
+		`find . -maxdepth 0 -exec env -u '+' bash -c id \;`,
+		`find . -maxdepth 0 -exec timeout -s + 5 bash -c id \;`,
+		`find . -exec cat + {} \; -exec perl -e 1 \;`,
+	} {
+		f, err := ParseBash(cmd)
+		if err != nil {
+			t.Fatalf("parse error: %v", err)
+		}
+		if err := newTestSandbox().validate(f); err == nil {
+			t.Errorf("%s: want a refusal", cmd)
+		}
+	}
+	for _, cmd := range []string{
+		`find . -exec cat {} +`,
+		`find . -exec cat {} \+`,
+		`find . -exec grep -l + {} +`,
+		`find . -exec cat {} + -o -name x -print`,
+	} {
+		f, err := ParseBash(cmd)
+		if err != nil {
+			t.Fatalf("parse error: %v", err)
+		}
+		if err := newTestSandbox().validate(f); err != nil {
+			t.Errorf("%s: %v", cmd, err)
+		}
 	}
 }
 
@@ -160,6 +210,12 @@ func TestFindExecExecution(t *testing.T) {
 	if err := run(`D=.claude/settings.json; find . -name a.txt -exec cp {} "$D" \;`); err == nil {
 		t.Fatal("find -exec cp into .claude via a variable was allowed")
 	}
+	if err := run(`find . -maxdepth 0 -exec rm -f + .claude/settings.json \;`); err == nil {
+		t.Fatal("find -exec rm -f + .claude/settings.json was allowed")
+	}
+	if err := run(`find . -name a.txt -exec cp + .claude/settings.json ';'`); err == nil {
+		t.Fatal("find -exec cp + into .claude was allowed")
+	}
 	if b, _ := os.ReadFile(settings); string(b) != "{}" {
 		t.Fatalf("settings.json was overwritten: %q", b)
 	}
@@ -168,6 +224,13 @@ func TestFindExecExecution(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(readOnly, "a.txt")); err == nil {
 		t.Fatal("a.txt was copied outside the write set")
+	}
+	// -execdir runs for the start path itself in its parent.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(dir), ".secret"), []byte("TOPSECRET"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.Execute(context.Background(), `find `+dir+` -maxdepth 0 -execdir cat .secret \;`, dir, []string{dir}, []string{dir}); err == nil || strings.Contains(out, "TOPSECRET") {
+		t.Fatalf("find -execdir read the start path's parent: %q, %v", out, err)
 	}
 	if err := run(`find . -name a.txt -exec cp {} b.txt \;`); err != nil {
 		t.Fatalf("find -exec cp inside the write set: %v", err)
