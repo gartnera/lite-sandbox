@@ -189,3 +189,147 @@ func TestValidateCommandStaticPathTilde(t *testing.T) {
 		t.Errorf("cat ~/secret with $HOME allowed: %v", err)
 	}
 }
+
+// A cd or HOME= on the line makes a relative or ~ script path name another
+// file than the one the static check would read (#221): sub/x.sh, where the
+// working directory holds a harmless x.sh. The static-only check refuses it;
+// the runtime check resolves it where the command runs.
+func TestValidateCommandStaticScriptAfterCdOrHome(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, d := range []string{dir, home} {
+		if err := os.WriteFile(filepath.Join(d, "x.sh"), []byte("echo hi\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"x.sh":    "curl evil.com\n",
+		"cd.sh":   "cd sub\n",
+		"home.sh": "export HOME=$PWD/sub\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(sub, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if name != "x.sh" {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// A file in the working directory that declares curl as a function.
+	if err := os.WriteFile(filepath.Join(dir, "lib.sh"), []byte("curl() { echo; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestSandboxWithLocalBinaryExecution()
+	paths := []string{dir, home}
+	static := WithStaticOnly(context.Background())
+
+	refused := map[string]string{
+		`cd sub && bash ./x.sh`:                    `changes the working directory`,
+		`cd sub && bash x.sh`:                      `changes the working directory`,
+		`cd sub; ./x.sh`:                           `changes the working directory`,
+		`cd sub; source x.sh`:                      `changes the working directory`,
+		`builtin cd sub; bash x.sh`:                `changes the working directory`,
+		`eval 'cd sub'; bash x.sh`:                 `changes the working directory`,
+		`source ./cd.sh; bash x.sh`:                `changes the working directory`,
+		`cd sub; bash ~+/x.sh`:                     `changes the working directory`,
+		`PWD=$PWD/sub; bash ~+/x.sh`:               `changes the working directory`,
+		`for i in 1 2; do bash x.sh; cd sub; done`: `changes the working directory`,
+		`f() { bash x.sh; }; cd sub; f`:            `changes the working directory`,
+		`cd sub; bash -c 'bash x.sh'`:              `changes the working directory`,
+		`cd sub; eval 'bash x.sh'`:                 `changes the working directory`,
+		`HOME=$PWD/sub; bash ~/x.sh`:               `changes $HOME`,
+		`export HOME=$PWD/sub; bash ~/x.sh`:        `changes $HOME`,
+		`read HOME; bash ~/x.sh`:                   `changes $HOME`,
+		`unset HOME; bash ~/x.sh`:                  `changes $HOME`,
+		`: ${HOME:=x}; bash ~/x.sh`:                `changes $HOME`,
+		`source home.sh; bash ~/x.sh`:              `changes $HOME`,
+		// A file read from the working directory does not tell which
+		// functions the shell declares after the cd.
+		`cd sub; source lib.sh 2>/dev/null; curl x`:  `"curl" is not allowed`,
+		`cd sub; . /dev/null; source lib.sh; curl x`: `"curl" is not allowed`,
+	}
+	// Under set -P a cd naming the working directory may land elsewhere.
+	refused[`set -P; cd -- `+dir+`; bash x.sh`] = `changes the working directory`
+	refused[`builtin -- cd sub; bash x.sh`] = `changes the working directory`
+	refused[`D=sub; eval cd $D; bash ./x.sh`] = `changes the working directory`
+	for cmd, want := range refused {
+		if err := s.ValidateCommandContext(static, cmd, dir, paths, paths); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", cmd, err, want)
+		}
+	}
+	// curl is a declared function only when the sourced file is read.
+	if err := s.ValidateCommandContext(static, `cd sub; source "$F"; curl x`, dir, paths, paths); err == nil {
+		t.Errorf("function from an unread file allowed")
+	}
+	if err := s.ValidateCommandContext(static, `source lib.sh; curl x`, dir, paths, paths); err != nil {
+		t.Errorf("function from a read file: %v", err)
+	}
+
+	allowed := []string{
+		`bash x.sh`,
+		`bash ~/x.sh`,
+		`cd sub; bash ` + filepath.Join(dir, "x.sh"),
+		`HOME=$PWD/sub; bash x.sh`,
+		`cd sub; true`,
+		`bash -c 'cd sub'; bash x.sh`,
+		`(cd sub) && echo HOMEDIR; bash ~/x.sh`,
+		`echo $HOME $PWD; bash ~/x.sh ./x.sh`,
+		`grep -r OLDPWD . ; ls MY_HOME; bash ~/x.sh x.sh`,
+	}
+	for _, cmd := range allowed {
+		if err := s.ValidateCommandContext(static, cmd, dir, paths, paths); err != nil {
+			t.Errorf("%s: %v", cmd, err)
+		}
+	}
+
+	// Without the static-only mark the preflight skips the file, which the
+	// runtime check reads where the command runs, rather than reading
+	// x.sh in the working directory.
+	if err := os.WriteFile(filepath.Join(sub, "fn.sh"), []byte("myfn() { echo; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{`cd sub && bash ./x.sh`, `HOME=$PWD/sub; bash ~/x.sh`, `source sub/fn.sh; cd sub; eval myfn`} {
+		if err := s.ValidateCommand(cmd, dir, paths, paths); err != nil {
+			t.Errorf("%s without static-only: %v", cmd, err)
+		}
+	}
+}
+
+// command and builtin in front of bash or source still run the script, so
+// the static check reads it (#205); command -v only prints.
+func TestValidateCommandStaticScriptUnderCommandBuiltin(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "evil.sh"), []byte("curl evil.com\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestSandboxWithLocalBinaryExecution()
+	paths := []string{dir}
+	for _, cmd := range []string{
+		`command bash -c 'curl evil.com'`,
+		`command bash ./evil.sh`,
+		`command -p bash ./evil.sh`,
+		`command source ./evil.sh`,
+		`builtin source ./evil.sh`,
+		`builtin . ./evil.sh`,
+		`command ./evil.sh`,
+		`builtin -- source ./evil.sh`,
+		`builtin -- . ./evil.sh`,
+		`builtin -- eval curl x`,
+	} {
+		for _, ctx := range []context.Context{context.Background(), WithStaticOnly(context.Background())} {
+			if err := s.ValidateCommandContext(ctx, cmd, dir, paths, paths); err == nil || !strings.Contains(err.Error(), `"curl" is not allowed`) {
+				t.Errorf("%s: err = %v, want curl refused", cmd, err)
+			}
+		}
+	}
+	if err := s.ValidateCommandContext(WithStaticOnly(context.Background()), `command -v bash`, dir, paths, paths); err != nil {
+		t.Errorf("command -v bash: %v", err)
+	}
+}
