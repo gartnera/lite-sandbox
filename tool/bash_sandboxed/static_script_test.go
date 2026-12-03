@@ -255,6 +255,10 @@ func TestValidateCommandStaticScriptAfterCdOrHome(t *testing.T) {
 		`cd sub; source lib.sh 2>/dev/null; curl x`:  `"curl" is not allowed`,
 		`cd sub; . /dev/null; source lib.sh; curl x`: `"curl" is not allowed`,
 	}
+	// Under set -P a cd naming the working directory may land elsewhere.
+	refused[`set -P; cd -- `+dir+`; bash x.sh`] = `changes the working directory`
+	refused[`builtin -- cd sub; bash x.sh`] = `changes the working directory`
+	refused[`D=sub; eval cd $D; bash ./x.sh`] = `changes the working directory`
 	for cmd, want := range refused {
 		if err := s.ValidateCommandContext(static, cmd, dir, paths, paths); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", cmd, err, want)
@@ -278,7 +282,6 @@ func TestValidateCommandStaticScriptAfterCdOrHome(t *testing.T) {
 		`(cd sub) && echo HOMEDIR; bash ~/x.sh`,
 		`echo $HOME $PWD; bash ~/x.sh ./x.sh`,
 		`grep -r OLDPWD . ; ls MY_HOME; bash ~/x.sh x.sh`,
-		`cd -- ` + dir + `; bash x.sh`,
 	}
 	for _, cmd := range allowed {
 		if err := s.ValidateCommandContext(static, cmd, dir, paths, paths); err != nil {
@@ -316,6 +319,9 @@ func TestValidateCommandStaticScriptUnderCommandBuiltin(t *testing.T) {
 		`builtin source ./evil.sh`,
 		`builtin . ./evil.sh`,
 		`command ./evil.sh`,
+		`builtin -- source ./evil.sh`,
+		`builtin -- . ./evil.sh`,
+		`builtin -- eval curl x`,
 	} {
 		for _, ctx := range []context.Context{context.Background(), WithStaticOnly(context.Background())} {
 			if err := s.ValidateCommandContext(ctx, cmd, dir, paths, paths); err == nil || !strings.Contains(err.Error(), `"curl" is not allowed`) {

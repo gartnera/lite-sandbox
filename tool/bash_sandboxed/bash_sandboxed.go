@@ -1572,6 +1572,12 @@ func staticInvokedBuiltin(args []*syntax.Word) []*syntax.Word {
 		switch n {
 		case "builtin":
 			args = args[1:]
+			// bash's builtin takes one "--" before NAME (builtin -- eval).
+			if len(args) > 0 {
+				if opt, ok := name(args[0]); ok && opt == "--" {
+					args = args[1:]
+				}
+			}
 		case "command":
 			args = args[1:]
 		options:

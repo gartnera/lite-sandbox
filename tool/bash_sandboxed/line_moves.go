@@ -70,10 +70,11 @@ func nameMoves(text string) lineMove {
 // does not matter. It sees a cd, pushd, or popd (also as builtin cd, or in a
 // literal eval script or a sourced file, which run in the same shell), and
 // text naming HOME or PWD as set (HOME=x, export HOME=x, read HOME,
-// ${HOME:=x}, ((PWD=1))). A cd whose one argument is an absolute path that
-// is workDir itself (also after --) changes nothing. A sourced file it cannot read is taken
-// to change both, and one that does not exist yet nothing. A command or variable name known only at runtime ($c sub)
-// is not seen, a limitation the static check documents.
+// ${HOME:=x}, ((PWD=1))), and an eval whose script is known only at
+// runtime is taken to change both. A sourced file it cannot read is taken
+// to change both, and one that does not exist yet nothing. A command or
+// variable named only at runtime ($c sub) is not seen, a limitation the
+// static check documents.
 func (s *Sandbox) lineMovesIn(n syntax.Node, workDir string, depth int) lineMove {
 	const all = movesDir | movesHome
 	if depth >= maxBashDepth {
@@ -120,22 +121,15 @@ func (s *Sandbox) callMoves(ce *syntax.CallExpr, workDir string, depth int) line
 		return 0
 	}
 	switch {
-	case name == "cd":
-		if len(args) == 3 && args[1].Lit() == "--" {
-			args = []*syntax.Word{args[0], args[2]}
-		}
-		if len(args) == 2 && workDir != "" {
-			if dir, ok := staticWordValue(args[1]); ok && filepath.IsAbs(dir) && filepath.Clean(dir) == filepath.Clean(workDir) {
-				return 0
-			}
-		}
-		return movesDir
-	case name == "pushd" || name == "popd":
+	case name == "cd" || name == "pushd" || name == "popd":
+		// Even a cd naming the working directory may not land there: under
+		// set -P, bash resolves its .. physically, through symlinks.
 		return movesDir
 	case lookupCommand(name).evalsArgs:
 		script, ok, _ := evalScript(context.Background(), args)
 		if !ok {
-			return 0
+			// eval cd $D: a script known only at runtime may hold a cd.
+			return movesDir | movesHome
 		}
 		f, err := ParseBash(script)
 		if err != nil {
