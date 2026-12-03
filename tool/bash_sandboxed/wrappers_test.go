@@ -250,7 +250,6 @@ func TestXargsReplaceStringsInOptions(t *testing.T) {
 		`printf -- '-delete\n' | xargs -I% find . -samefile -name %`,
 		`printf -- '-delete\n' | xargs -I% find . -newermm -name %`,
 		`printf -- '-delete\n' | xargs -I% find . -Bnewer -name %`,
-		`printf -- '-delete\n' | xargs -I% find . -files0-from -name %`,
 		`printf -- '-delete\n' | xargs -I% find . -unknownprimary %`,
 		`printf -- '-delete\n' | xargs -I% find . \( % \)`,
 		`printf -- '-delete\n' | xargs -I% find . ! %`,

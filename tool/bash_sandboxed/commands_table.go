@@ -78,7 +78,7 @@ func commandTable() map[string]commandSpec {
 
 		// Readers with a validator.
 		"rg":     {validate: validateRgArgs},
-		"find":   {validate: validateFindArgs},
+		"find":   {validate: validateFindArgs, checkPaths: checkFindPaths},
 		"fd":     fd,
 		"fdfind": fd, // Debian's and Ubuntu's name for fd
 		"diff3":  {validate: validateDiff3Args},

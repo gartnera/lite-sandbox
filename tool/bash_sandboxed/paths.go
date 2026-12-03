@@ -75,13 +75,27 @@ func validatePathsResolved(f *syntax.File, workDir string, sets resolvedPathSets
 			return true
 		}
 		cmdName := callExpr.Args[0].Lit()
-		if err := validateCommandPaths(cmdName, wordLits(callExpr.Args), workDir, sets); err != nil {
+		if err := validateCommandPaths(cmdName, staticPathArgs(callExpr.Args), workDir, sets); err != nil {
 			validationErr = err
 			return false
 		}
 		return true
 	})
 	return validationErr
+}
+
+// staticPathArgs is wordLits, except that a word whose value is ";", "+",
+// or "{}" (\;, ';', '{}') is given that value: find (and a find behind a
+// wrapper) ends the command its -exec runs at ";", or "+" after "{}", so
+// the static pass reads the command where find does.
+func staticPathArgs(words []*syntax.Word) []string {
+	lits := wordLits(words)
+	for i, w := range words {
+		if v, ok := wordLiteral(w); ok && (v == ";" || v == "+" || v == "{}") {
+			lits[i] = v
+		}
+	}
+	return lits
 }
 
 // validateCommandPaths checks every path a single command touches: its
