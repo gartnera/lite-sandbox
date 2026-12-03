@@ -151,15 +151,16 @@ func askWrappedError(name, entry string) error {
 
 type staticOnlyKey struct{}
 
-// withStaticOnly marks ctx as a check no runtime check follows: the
-// PreToolUse hook's (ValidateCommandContext), whose command the agent's own
-// shell runs. What the static check would otherwise leave to the runtime
-// layer, because only the expanded words show it, is refused there instead.
-func withStaticOnly(ctx context.Context) context.Context {
+// WithStaticOnly marks ctx, for ValidateCommandContext, as a check no
+// runtime check follows: --bash-ast-hook-mode's, whose command the agent's
+// own shell runs. What the static check would otherwise leave to the
+// runtime layer, because only the expanded words show it (eval echo *), is
+// refused there instead.
+func WithStaticOnly(ctx context.Context) context.Context {
 	return context.WithValue(ctx, staticOnlyKey{}, true)
 }
 
-// staticOnly reports whether ctx is marked by withStaticOnly.
+// staticOnly reports whether ctx is marked by WithStaticOnly.
 func staticOnly(ctx context.Context) bool {
 	v, _ := ctx.Value(staticOnlyKey{}).(bool)
 	return v

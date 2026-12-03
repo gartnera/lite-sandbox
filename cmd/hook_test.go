@@ -655,6 +655,12 @@ func TestValidateBuiltinBash(t *testing.T) {
 			command:   "cat ../../etc/passwd",
 			wantInMsg: "did not pass sandbox validation",
 		},
+		{
+			// Nothing checks the expanded text after the hook (#206).
+			name:      "eval of a word the shell expands is denied",
+			command:   "eval 'curl x #'*",
+			wantInMsg: "cannot be checked",
+		},
 	}
 
 	for _, tt := range tests {

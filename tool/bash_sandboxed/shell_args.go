@@ -224,14 +224,15 @@ func refuseExpandedShellWords(words []*syntax.Word, last int) error {
 // refuseExpandedWord refuses w, an argument of the command named by cmd, if
 // the shell expands it (an unquoted glob or brace) before cmd sees it. Any
 // unquoted { counts here, find's {} too: bash still expands a{},b} (into a}
-// and ab). It also refuses $'...' and $"..." quoting, whose value shells
+// and ab), and an extended glob (@(...)), which it expands with extglob
+// on. It also refuses $'...' and $"..." quoting, whose value shells
 // disagree on (bash decodes $'\x63url' to curl; dash 0.5.12 reads a $ and a
 // quoted string), so the static check can't say what the shell reads.
 func refuseExpandedWord(cmd, w *syntax.Word) error {
 	name, _ := wordLiteral(cmd)
 	v, bad := literalWord(w)
 	switch {
-	case bad == nil && (v.glob || hasUnquotedBrace(w)):
+	case bad == nil && (v.glob || hasUnquotedBrace(w)), isExtGlob(bad):
 		return fmt.Errorf("%s: %q is expanded by the shell before %s reads it, so it cannot be checked; quote it", name, wordText(w), name)
 	case isDollarQuoted(bad):
 		return fmt.Errorf("%s: %q uses $'...' or $\"...\" quoting, which shells read differently, so it cannot be checked; use plain quotes", name, wordText(w))
