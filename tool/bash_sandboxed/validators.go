@@ -121,6 +121,8 @@ var blockedFindFlags = map[string]string{
 	"-fprint":  "writes to a file",
 	"-fprint0": "writes to a file",
 	"-fprintf": "writes to a file",
+	// The start paths it reads from the file are never path-checked.
+	"-files0-from": "reads its start paths from a file, which the path checks cannot see",
 }
 
 // findExecFlags is the set of find flags that execute a subcommand.
@@ -132,13 +134,17 @@ var findExecFlags = map[string]bool{
 	"-okdir":   true,
 }
 
-// isFindExecTerminator reports whether the word at vals[j] ends a find
-// -exec command that starts at vals[start]: ";" (which the shell hands find
-// from \; or ';'), or "+" right after a "{}" in the command. find (GNU and
-// BSD) reads any other "+" as an argument and runs the command on to the
-// next ";", so `-exec env -u + bash -c id \;` runs bash, not `env -u`.
-func isFindExecTerminator(vals []string, start, j int) bool {
-	return vals[j] == ";" || (vals[j] == "+" && j > start && vals[j-1] == "{}")
+// isFindExecTerminator reports whether the word at vals[j] ends the command
+// of a find -exec (flag) that starts at vals[start]: ";" (which the shell
+// hands find from \; or ';'), or, for -exec and -execdir, "+" right after a
+// "{}" in the command. find (GNU and BSD) reads any other "+", and every "+"
+// under -ok and -okdir, as an argument and runs the command on to the next
+// ";", so `-exec env -u + bash -c id \;` runs bash, not `env -u`.
+func isFindExecTerminator(flag string, vals []string, start, j int) bool {
+	if vals[j] == ";" {
+		return true
+	}
+	return vals[j] == "+" && (flag == "-exec" || flag == "-execdir") && j > start && vals[j-1] == "{}"
 }
 
 // findAction is one action of a find expression that the validators look
@@ -159,7 +165,7 @@ func findActions(vals []string) []findAction {
 		lit := vals[i]
 		if findExecFlags[lit] {
 			j := i + 1
-			for j < len(vals) && !isFindExecTerminator(vals, i+1, j) {
+			for j < len(vals) && !isFindExecTerminator(lit, vals, i+1, j) {
 				j++
 			}
 			out = append(out, findAction{flag: lit, start: i + 1, end: j})
@@ -196,14 +202,73 @@ func validateFindArgs(s *Sandbox, args []*syntax.Word) error {
 		if err := validateSSHWrappedInput(s, "find "+a.flag, []string{"{}"}, subArgs); err != nil {
 			return err
 		}
-		if a.flag == "-execdir" || a.flag == "-okdir" {
-			if err := findExecdirRelativePaths(a.flag, wordValues(subArgs)); err != nil {
-				return err
-			}
+		if err := findCheckPlaceholderWords("find "+a.flag, wordValues(subArgs)); err != nil {
+			return err
+		}
+		if err := findCheckCommandNames("find "+a.flag, wordValues(subArgs)); err != nil {
+			return err
 		}
 	}
 	return nil
 }
+
+// findCheckPlaceholderWords refuses a {} that makes a word name a path
+// above the one the path checks see, which read {} as a name below the
+// working directory. find puts the start path there for the start path
+// itself ("." for find .) and START/.../NAME for a result, in any word, so
+// .{} is ".." or "../NAME", and {}/../x is "../x" for the start path ".".
+// A {} right after a "." and a ".." element after a {} are refused, as for
+// fd's placeholders (fdCheckParentAfterPlaceholder).
+func findCheckPlaceholderWords(flag string, argv []string) error {
+	for _, w := range argv {
+		at := strings.Index(w, "{}")
+		if at < 0 {
+			continue
+		}
+		for off := 0; ; {
+			i := strings.Index(w[off:], "{}")
+			if i < 0 {
+				break
+			}
+			if off+i > 0 && w[off+i-1] == '.' {
+				return fmt.Errorf("%s: word %q has a {} after a \".\", which find makes \"..\" for the start path \".\", so it can name a path above the one the path checks see", flag, w)
+			}
+			off += i + 2
+		}
+		if slices.Contains(strings.Split(w[at:], "/"), "..") {
+			return fmt.Errorf("%s: word %q has a .. after a {}, which may be \".\", so it can name a path above the one the path checks see", flag, w)
+		}
+	}
+	return nil
+}
+
+// findCheckCommandNames refuses a {} in the name of the command find runs,
+// or of one a wrapper in it runs (env {}): find puts a file it finds there,
+// so the program would be built from a file name no check sees, and in
+// denylist mode the deny list would match "{}" instead (find /usr/bin -name
+// perl -exec {} ...). In allowlist mode such a name is not whitelisted
+// anyway.
+func findCheckCommandNames(flag string, lits []string) error {
+	for guard := 0; guard <= maxBashDepth && len(lits) > 0; guard++ {
+		if strings.Contains(lits[0], "{}") {
+			return fmt.Errorf("%s: command name %q is built from the files find finds, so the program it runs cannot be checked", flag, lits[0])
+		}
+		unwrap := lookupCommand(lits[0]).unwrap
+		if unwrap == nil {
+			return nil
+		}
+		lits = unwrap(lits)
+	}
+	return nil
+}
+
+// findExecdirDir stands for the directory -execdir and -okdir run their
+// command from, which is each result's: a path checked from it is outside
+// every allowed path, so any relative path the command names, reads, or
+// writes (cp {} y, dd of=y, sort -oy, tar x) is refused, as is a relative
+// command name (./build.sh, which the whitelist and allow entries resolved
+// from the working directory).
+const findExecdirDir = "/find -execdir runs from the directory of each file found"
 
 // checkFindPaths checks the paths of the commands find's -exec, -execdir,
 // -ok, and -okdir run as if each were invoked directly (validateCommandPaths),
@@ -214,115 +279,131 @@ func validateFindArgs(s *Sandbox, args []*syntax.Word) error {
 // are not checked, as under fd -x and xargs.
 //
 // -execdir and -okdir run their command from the directory of each result,
-// so a relative path in it is not the one checked here; validateFindArgs
-// refuses those (findExecdirRelativePaths). For a start path itself, that
-// directory is the start path's parent (/ for find /work), which the
-// generic pass does not see, so with -execdir or -okdir the parent of every
-// start path is read-checked: `find /work -maxdepth 0 -execdir cat .secret
-// \;` reads /.secret.
+// so it is checked from findExecdirDir, with the words that start with {}
+// (find's ./NAME, the result itself) left unchecked as under -exec. Since a
+// bare name it reads (cat secret) is not path-checked, the directories it
+// runs in must be readable: with -execdir or -okdir, -H, -L, and -follow
+// (which make them other directories than the ones found by name) are
+// refused, and every start path and the directory the command runs in for
+// the start path itself (its parent, / for find /work) are read-checked:
+// `find /work -maxdepth 0 -execdir cat .secret \;` reads /.secret.
 func checkFindPaths(args []string, workDir string, sets resolvedPathSets) error {
-	execdir := false
+	execdir := ""
 	for _, a := range findActions(args) {
 		if a.end <= a.start || args[a.start] == "" {
 			continue // a blocked flag, an empty command, or a dynamic name
 		}
-		execdir = execdir || a.flag == "-execdir" || a.flag == "-okdir"
 		sub := args[a.start:a.end]
-		if err := validateCommandPaths(sub[0], sub, workDir, sets); err != nil {
-			return fmt.Errorf("find %s: %w", a.flag, err)
+		if a.flag != "-execdir" && a.flag != "-okdir" {
+			if err := validateCommandPaths(sub[0], sub, workDir, sets); err != nil {
+				return fmt.Errorf("find %s: %w", a.flag, err)
+			}
+			continue
+		}
+		execdir = a.flag
+		masked := slices.Clone(sub)
+		for i := 1; i < len(masked); i++ {
+			if strings.HasPrefix(masked[i], "{}") {
+				masked[i] = "" // the result, unchecked as under -exec
+			}
+		}
+		argv := masked
+		for guard := 0; guard <= maxBashDepth && len(argv) > 0 && argv[0] != ""; guard++ {
+			if strings.Contains(argv[0], "/") && !filepath.IsAbs(argv[0]) {
+				return fmt.Errorf("find %s: relative command %q is run from the directory of each file found, not the one checked; use -exec", a.flag, argv[0])
+			}
+			unwrap := lookupCommand(argv[0]).unwrap
+			if unwrap == nil {
+				break
+			}
+			argv = unwrap(argv)
+		}
+		if err := validateCommandPaths(masked[0], masked, findExecdirDir, sets); err != nil {
+			return fmt.Errorf("find %s runs its command from the directory of each file found, where a relative path cannot be checked (use -exec): %w", a.flag, err)
 		}
 	}
-	if !execdir {
+	if execdir == "" {
 		return nil
 	}
-	for _, p := range findStartPaths(args) {
-		dir := filepath.Dir(filepath.Clean(p))
-		if err := checkBoundary(p, dir, workDir, false, sets.read); err != nil {
-			return fmt.Errorf("find -execdir runs its command for start path %q in its parent directory: %w", p, err)
+	opts, starts := findStartPaths(args)
+	for _, o := range opts {
+		if strings.ContainsAny(o, "HL") {
+			return fmt.Errorf("find %s with %s is not allowed: the directories it runs the command from may be outside the paths checked", execdir, o)
+		}
+	}
+	if slices.Contains(args, "-follow") {
+		return fmt.Errorf("find %s with -follow is not allowed: the directories it runs the command from may be outside the paths checked", execdir)
+	}
+	for _, p := range starts {
+		for _, dir := range []string{p, findParentDir(p)} {
+			if err := checkBoundary(p, dir, workDir, false, sets.read); err != nil {
+				return fmt.Errorf("find %s runs its command for start path %q in %q: %w", execdir, p, dir, err)
+			}
 		}
 	}
 	return nil
 }
 
-// findStartPaths returns find's start paths: the words after its options
-// (-H, -L, -P, -D LIST, -O LEVEL) up to the first that starts the
-// expression ("-", "(", or "!"). Non-literal words ("" in the static pass)
-// are left out; they are checked again once expanded.
-func findStartPaths(args []string) []string {
+// findParentDir is the directory find -execdir runs its command from for a
+// start path itself: the start path up to its last "/" (trailing slashes
+// dropped), read as find does, without cleaning: lnk/.. is run in lnk.
+func findParentDir(p string) string {
+	t := strings.TrimRight(p, "/")
+	if t == "" {
+		return "/"
+	}
+	i := strings.LastIndex(t, "/")
+	switch {
+	case i < 0:
+		return "."
+	case i == 0:
+		return "/"
+	}
+	return t[:i]
+}
+
+// findStartPaths returns find's leading options and its start paths. The
+// options are GNU's -H, -L, -P, -D LIST, and -O LEVEL and BSD's -E, -X, -d,
+// -s, -x (clustered or not) and -f PATH, whose PATH is a start path, up to a
+// "--". The start paths run up to the first word that starts the expression
+// (one starting with "-", other than "-" itself, or "(", "!", ")", ",").
+// Non-literal words ("" in the static pass) are left out; they are checked
+// again once expanded.
+func findStartPaths(args []string) (opts, starts []string) {
 	i := 1
 	for ; i < len(args); i++ {
 		a := args[i]
-		if a == "-D" {
+		if a == "--" {
+			i++
+			break
+		}
+		if a == "-D" || a == "-f" {
+			opts = append(opts, a)
+			if a == "-f" && i+1 < len(args) && args[i+1] != "" {
+				starts = append(starts, args[i+1])
+			}
 			i++
 			continue
 		}
-		if a != "-H" && a != "-L" && a != "-P" && !strings.HasPrefix(a, "-O") && !strings.HasPrefix(a, "-D") {
+		if strings.HasPrefix(a, "-O") && len(a) > 2 {
+			opts = append(opts, a)
+			continue
+		}
+		if len(a) < 2 || a[0] != '-' || strings.Trim(a[1:], "HLPEXdsx") != "" {
 			break
 		}
+		opts = append(opts, a)
 	}
-	var out []string
 	for ; i < len(args); i++ {
 		a := args[i]
-		if strings.HasPrefix(a, "-") || a == "(" || a == "!" {
+		if (len(a) > 1 && a[0] == '-') || a == "(" || a == "!" || a == ")" || a == "," {
 			break
 		}
 		if a != "" {
-			out = append(out, a)
+			starts = append(starts, a)
 		}
 	}
-	return out
-}
-
-// findExecdirRelativePaths refuses a relative path in a command find
-// -execdir or -okdir runs, and in the commands the wrappers in it run: its
-// name (./build.sh, which the whitelist and allow entries resolved from the
-// working directory), or a word that looks like a path or that the command writes (writeTargets, so
-// the y of `mv {} y` too). argv holds the words' values, "" for a
-// non-literal word, which is checked again once expanded. Such a path names a file in each result's
-// directory, which no check here sees. A word starting with {} (find puts
-// ./NAME there) names the result itself, which is left unchecked as under
-// -exec, unless a ".." element climbs out of its directory. Absolute paths
-// are checked as under -exec (checkFindPaths). The directory of a result is
-// any directory under a start path, or the start path's parent for the
-// start path itself.
-func findExecdirRelativePaths(flag string, argv []string) error {
-	for guard := 0; guard <= maxBashDepth && len(argv) > 0 && argv[0] != ""; guard++ {
-		name := argv[0]
-		spec := lookupCommand(name)
-		skip := nonPathArgIndices(name, argv)
-		targets := map[string]bool{}
-		for _, t := range writeTargets(name, argv, skip) {
-			targets[t] = true
-		}
-		for i := 0; i < len(argv); i++ {
-			arg := argv[i]
-			if arg == "" || (i > 0 && skip[i]) {
-				continue
-			}
-			p := arg
-			if strings.HasPrefix(arg, "-") && !targets[arg] {
-				if spec.noFlagPaths {
-					continue
-				}
-				p = extractPathFromFlag(arg)
-			}
-			if p == "" || filepath.IsAbs(p) || p == "-" || isStdStreamArg(name, p) {
-				continue
-			}
-			if !looksLikePath(p) && !targets[arg] {
-				continue
-			}
-			if strings.HasPrefix(p, "{}") && !slices.Contains(strings.Split(p, "/"), "..") {
-				continue
-			}
-			return tagRule(rulePathBoundary, p, fmt.Errorf("find %s: relative path %q is resolved from the directory of each file find finds, which the path checks cannot see; use -exec with a path from the working directory", flag, arg))
-		}
-		if spec.unwrap == nil {
-			return nil
-		}
-		argv = spec.unwrap(argv)
-	}
-	return nil
+	return opts, starts
 }
 
 // validateSubCommand validates a command name and its arguments against the

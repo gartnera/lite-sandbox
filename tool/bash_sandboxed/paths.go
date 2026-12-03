@@ -84,14 +84,14 @@ func validatePathsResolved(f *syntax.File, workDir string, sets resolvedPathSets
 	return validationErr
 }
 
-// staticPathArgs is wordLits, except that a word whose value is ";" or "+"
-// (\;, ';', "+") is given that value: find (and a find behind a wrapper)
-// ends the command its -exec runs there, so the static pass reads the
-// command where find does.
+// staticPathArgs is wordLits, except that a word whose value is ";", "+",
+// or "{}" (\;, ';', '{}') is given that value: find (and a find behind a
+// wrapper) ends the command its -exec runs at ";", or "+" after "{}", so
+// the static pass reads the command where find does.
 func staticPathArgs(words []*syntax.Word) []string {
 	lits := wordLits(words)
 	for i, w := range words {
-		if v, ok := wordLiteral(w); ok && (v == ";" || v == "+") {
+		if v, ok := wordLiteral(w); ok && (v == ";" || v == "+" || v == "{}") {
 			lits[i] = v
 		}
 	}
