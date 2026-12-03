@@ -228,7 +228,7 @@ func validateSubCommand(s *Sandbox, args []*syntax.Word) error {
 	// wrapped command unvalidated. A user's bare allow of python is the
 	// exception (pythonOptedOutToHost).
 	if lookupCommand(cmdName).notWrappable && !pythonOptedOutToHost(s, cmdName) {
-		return tagRule(ruleStructural, cmdName, fmt.Errorf("command %q is not allowed as a wrapped subcommand (find -exec, xargs, env, timeout, nice, nohup, setsid, stdbuf, xcrun)", cmdName))
+		return tagRule(ruleStructural, cmdName, fmt.Errorf("command %q is not allowed as a wrapped subcommand (find -exec, fd -x, xargs, env, timeout, nice, nohup, setsid, stdbuf, xcrun)", cmdName))
 	}
 	extra := s.getExtraCommands()
 	// The whitelist is an allowlist-only rule. A wrapped

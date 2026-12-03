@@ -24,6 +24,7 @@ func commandTable() map[string]commandSpec {
 	}
 	source := commandSpec{validate: validateSourceArgs, script: sourcedFile, sourcesScript: true}
 	grep := commandSpec{args: grepLayout}
+	fd := commandSpec{validate: validateFdArgs, nonPathArgs: fdNonPathArgs, checkPaths: checkFdPaths}
 	less := commandSpec{validate: validateLessArgs}
 	wrapper := commandSpec{validate: validateWrapperArgs, unwrap: unwrapWrapper}
 	// python and python3 run in the embedded monty interpreter (python.go).
@@ -78,6 +79,8 @@ func commandTable() map[string]commandSpec {
 		// Readers with a validator.
 		"rg":     {validate: validateRgArgs},
 		"find":   {validate: validateFindArgs},
+		"fd":     fd,
+		"fdfind": fd, // Debian's and Ubuntu's name for fd
 		"diff3":  {validate: validateDiff3Args},
 		"sdiff":  {validate: validateSdiffArgs},
 		"less":   less,

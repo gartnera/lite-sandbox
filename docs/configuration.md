@@ -172,7 +172,7 @@ wrapper itself (a deadline, an environment) instead of letting it start a
 native shell. Under `xargs` or `xcrun`, and under any wrapper when it is
 allowed with `no_sandbox`, the script runs as a native program, routed as its
 own entry says (the worker, or the host for `no_sandbox`), as any wrapped
-command is; under `find -exec` it runs in the worker. A wrapped path with a
+command is; under `find -exec` or `fd -x` it runs in the worker. A wrapped path with a
 `..` element must name the same file as the path it cleans to. A script whose shebang names another interpreter
 (`#!/usr/bin/env python3`), and a compiled binary, run as the native program
 instead, since the sandbox has nothing of theirs to interpret. The interpreter
@@ -257,7 +257,7 @@ refused when the hook can't see it in the command line:
   `bash -c` string or `eval` script the hook doesn't read;
 - a command run by a script file (`./build.sh`, `bash build.sh`): the approval
   covers the command line, not the commands of a file you weren't shown;
-- a command run by a wrapper (`find -exec`, `xargs`, `env`, `timeout`,
+- a command run by a wrapper (`find -exec`, `fd -x`, `xargs`, `env`, `timeout`,
   `nice`, `nohup`, `setsid`, `stdbuf`, `xcrun`), which is refused even in an approved call: run it on its own.
 
 Claude Code, pi and opencode v2 put the `ask` to you. Through the sandbox's
@@ -281,7 +281,7 @@ Claude Code denies the call.
 
 `allow: false` entries form a deny list. It is
 checked before every command gate (static, runtime, and wrapped: `env`,
-`xargs`, `timeout`, `nice`, `nohup`, `setsid`, `stdbuf`, `find -exec`). In `denylist` and `allowlist` mode a match
+`xargs`, `timeout`, `nice`, `nohup`, `setsid`, `stdbuf`, `find -exec`, `fd -x`). In `denylist` and `allowlist` mode a match
 is refused regardless of any allow, `no_sandbox` entries included: with
 `git push` denied and `git` allowed, only pushes are refused. The one place
 it doesn't apply is inside a script a bare allow names (see

@@ -818,7 +818,7 @@ Like any allowed command, this **skips sandbox command validation** for those
 invocations: the script runs as real CPython with subprocesses, network, and no
 path boundary. The OS sandbox, if enabled, still confines it; add
 `no_sandbox: true` to bypass that too. A bare entry also allows python as a
-wrapped subcommand of `xargs`/`env`/`timeout`/`find -exec`, since it can
+wrapped subcommand of `xargs`/`env`/`timeout`/`find -exec`/`fd -x`, since it can
 already run unwrapped.
 
 **2. Run CPython under uv, which stays sandboxed.** `uv run` runs real CPython
