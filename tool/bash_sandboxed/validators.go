@@ -212,31 +212,36 @@ func validateFindArgs(s *Sandbox, args []*syntax.Word) error {
 	return nil
 }
 
-// findCheckPlaceholderWords refuses a {} that makes a word name a path
-// above the one the path checks see, which read {} as a name below the
-// working directory. find puts the start path there for the start path
-// itself ("." for find .) and START/.../NAME for a result, in any word, so
-// .{} is ".." or "../NAME", and {}/../x is "../x" for the start path ".".
-// A {} right after a "." and a ".." element after a {} are refused, as for
-// fd's placeholders (fdCheckParentAfterPlaceholder).
+// findCheckPlaceholderWords refuses a {} that can make a word name a path
+// the path checks do not see, which read {} as a name below the working
+// directory. find puts the start path itself there ("." for find ., "./."
+// under -execdir) or START/.../NAME for a result, anywhere in a word, so:
+//
+//   - a word that has a ".." element once {} is "." or "./." is refused:
+//     .{}, {}., {}{} (".."), and {}/../x ("../x") climb above the start
+//     path;
+//   - a {} after an absolute path in its word (/{}, --file=/etc/{}, of=/x{})
+//     is refused: find makes /./etc/passwd of /{}, while the check reads a
+//     path that does not exist, which reads are allowed.
 func findCheckPlaceholderWords(flag string, argv []string) error {
 	for _, w := range argv {
 		at := strings.Index(w, "{}")
 		if at < 0 {
 			continue
 		}
-		for off := 0; ; {
-			i := strings.Index(w[off:], "{}")
-			if i < 0 {
-				break
+		for _, start := range []string{".", "./."} {
+			if slices.Contains(strings.Split(strings.ReplaceAll(w, "{}", start), "/"), "..") {
+				return fmt.Errorf("%s: word %q has a .. once find puts the start path \".\" at {}, so it can name a path above the one the path checks see", flag, w)
 			}
-			if off+i > 0 && w[off+i-1] == '.' {
-				return fmt.Errorf("%s: word %q has a {} after a \".\", which find makes \"..\" for the start path \".\", so it can name a path above the one the path checks see", flag, w)
-			}
-			off += i + 2
 		}
-		if slices.Contains(strings.Split(w[at:], "/"), "..") {
-			return fmt.Errorf("%s: word %q has a .. after a {}, which may be \".\", so it can name a path above the one the path checks see", flag, w)
+		prefix := w[:at]
+		if _, v, ok := strings.Cut(prefix, "="); ok {
+			prefix = v
+		} else if strings.HasPrefix(prefix, "-") {
+			prefix = extractPathFromFlag(prefix)
+		}
+		if strings.HasPrefix(prefix, "/") {
+			return fmt.Errorf("%s: word %q has a {} after an absolute path, which find makes an absolute path the path checks do not see", flag, w)
 		}
 	}
 	return nil
@@ -288,6 +293,9 @@ const findExecdirDir = "/find -execdir runs from the directory of each file foun
 // the start path itself (its parent, / for find /work) are read-checked:
 // `find /work -maxdepth 0 -execdir cat .secret \;` reads /.secret.
 func checkFindPaths(args []string, workDir string, sets resolvedPathSets) error {
+	if err := findCheckDashStartPaths(args); err != nil {
+		return err
+	}
 	execdir := ""
 	for _, a := range findActions(args) {
 		if a.end <= a.start || args[a.start] == "" {
@@ -312,11 +320,19 @@ func checkFindPaths(args []string, workDir string, sets resolvedPathSets) error 
 			if strings.Contains(argv[0], "/") && !filepath.IsAbs(argv[0]) {
 				return fmt.Errorf("find %s: relative command %q is run from the directory of each file found, not the one checked; use -exec", a.flag, argv[0])
 			}
-			unwrap := lookupCommand(argv[0]).unwrap
-			if unwrap == nil {
+			spec := lookupCommand(argv[0])
+			if spec.targetsConfinedElsewhere {
+				return fmt.Errorf("find %s: %s is not allowed here: its writes are checked from the directory it runs in, which is each file's, not one the checks see; use -exec", a.flag, argv[0])
+			}
+			if spec.unwrap == nil {
 				break
 			}
-			argv = unwrap(argv)
+			argv = spec.unwrap(argv)
+		}
+		for _, w := range masked[1:] {
+			if slices.Contains(strings.FieldsFunc(w, func(r rune) bool { return r == '/' || r == '=' }), "..") {
+				return fmt.Errorf("find %s: word %q has a .. element, which climbs from the directory of each file found, not one the checks see; use -exec", a.flag, w)
+			}
 		}
 		if err := validateCommandPaths(masked[0], masked, findExecdirDir, sets); err != nil {
 			return fmt.Errorf("find %s runs its command from the directory of each file found, where a relative path cannot be checked (use -exec): %w", a.flag, err)
@@ -338,6 +354,27 @@ func checkFindPaths(args []string, workDir string, sets resolvedPathSets) error 
 		for _, dir := range []string{p, findParentDir(p)} {
 			if err := checkBoundary(p, dir, workDir, false, sets.read); err != nil {
 				return fmt.Errorf("find %s runs its command for start path %q in %q: %w", execdir, p, dir, err)
+			}
+		}
+	}
+	return nil
+}
+
+// findCheckDashStartPaths refuses a start path starting with "-" ("-",
+// which GNU find reads as a file, or BSD's -f -x) when a command find runs
+// holds {}: find puts the start path there, so {}-to-command=sh would be
+// tar's --to-command=sh, an option its argument validator never saw.
+func findCheckDashStartPaths(args []string) error {
+	_, starts := findStartPaths(args)
+	for _, p := range starts {
+		if !strings.HasPrefix(p, "-") {
+			continue
+		}
+		for _, a := range findActions(args) {
+			for _, w := range args[a.start:a.end] {
+				if strings.Contains(w, "{}") {
+					return fmt.Errorf("find start path %q with %s {} is not allowed: find puts it at {}, where it can become an option of the command; use ./%s", p, a.flag, p)
+				}
 			}
 		}
 	}

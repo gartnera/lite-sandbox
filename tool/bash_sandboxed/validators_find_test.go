@@ -94,11 +94,23 @@ func TestValidate_FindExec(t *testing.T) {
 		{command: `find . -maxdepth 0 -exec env -u + bash -c id \;`, errMsg: "bash"},
 		{command: `find . -maxdepth 0 -exec timeout -s + 5 bash -c id \;`, errMsg: "bash"},
 		// A {} that find can make climb: .{} is ".." for the start path ".".
-		{command: `find . -maxdepth 0 -exec cat .{}/secret \;`, errMsg: `after a "."`},
-		{command: `find . -maxdepth 0 -exec cp a .{}/x \;`, errMsg: `after a "."`},
-		{command: `find . -maxdepth 1 -execdir cat .{} \;`, errMsg: `after a "."`},
-		{command: `find . -exec cp {} x.{} \;`, errMsg: `after a "."`},
-		{command: `find . -exec cat {}/../x \;`, errMsg: "after a {}"},
+		{command: `find . -maxdepth 0 -exec cat .{}/secret \;`, errMsg: "has a .. once"},
+		{command: `find . -maxdepth 0 -exec cp a .{}/x \;`, errMsg: "has a .. once"},
+		{command: `find . -maxdepth 1 -execdir cat .{} \;`, errMsg: "has a .. once"},
+		{command: `find . -exec cp {} x.{} \;`},
+		{command: `find . -maxdepth 0 -exec cat {}./.secret \;`, errMsg: "has a .. once"},
+		{command: `find . -maxdepth 0 -exec cp a {}{}/pwn \;`, errMsg: "has a .. once"},
+		{command: `find . -maxdepth 0 -execdir cat {}{}/.secret \;`, errMsg: "has a .. once"},
+		{command: `find . -maxdepth 0 -execdir cp a {}./pwn \;`, errMsg: "has a .. once"},
+		// A {} after an absolute path names a path the checks do not see.
+		{command: `find . -path ./etc/passwd -exec head -1 /{} \;`, errMsg: "after an absolute path"},
+		{command: `find . -name etc -execdir head -1 /{}/passwd \;`, errMsg: "after an absolute path"},
+		{command: `find . -exec grep -f/etc{} x \;`, errMsg: "after an absolute path"},
+		{command: `find . -exec dd if=/etc{} \;`, errMsg: "after an absolute path"},
+		// A start path starting with "-" is put at {}, as an option.
+		{command: `find - -maxdepth 0 -exec tar xf a.tar {}-to-command=sh \;`, errMsg: "start path"},
+		{command: `find ./- -maxdepth 0 -exec cat {} \;`},
+		{command: `find . -exec cat {}/../x \;`, errMsg: "has a .. once"},
 		{command: `find . -exec cp {} {}.bak \;`},
 		// -files0-from's start paths are never checked.
 		{command: `find -files0-from list -exec cat {} \;`, errMsg: "-files0-from"},
@@ -138,7 +150,7 @@ func TestValidate_FindExecdir(t *testing.T) {
 		{command: `find . -execdir cp --target-directory=skills {} \;`, errMsg: each},
 		{command: `find . -execdir cp -tskills {} \;`, errMsg: each},
 		{command: `find . -execdir split {} \;`, errMsg: each},
-		{command: `find . -execdir cp {} {}/../../x \;`, errMsg: "after a {}"},
+		{command: `find . -execdir cp {} {}/../../x \;`, errMsg: "has a .. once"},
 		{command: `find . -execdir cp {} RO/x \;`, errMsg: "outside allowed"},
 		// For the start path itself the command runs in its parent.
 		{command: `find WORK -maxdepth 0 -execdir cat {} \;`, errMsg: "outside allowed"},
@@ -147,7 +159,16 @@ func TestValidate_FindExecdir(t *testing.T) {
 		{command: `find -O3 -D stat WORK -execdir cat {} \;`, errMsg: "outside allowed"},
 		{command: `find -f WORK -execdir cat {} \;`, errMsg: "outside allowed"},
 		{command: `find -s -x WORK -execdir cat {} \;`, errMsg: "outside allowed"},
-		{command: `find - WORK -execdir cat {} \;`, errMsg: "outside allowed"},
+		{command: `find - WORK -execdir cat {} \;`, errMsg: "start path"},
+		{command: `find - WORK -execdir cat x \;`, errMsg: "outside allowed"},
+		// .. climbs from each result's directory, which the check cannot
+		// follow, and git and mktemp check their writes from the directory
+		// they run in.
+		{command: `find . -execdir mkdir -p sub/../x \;`, errMsg: "has a .. element"},
+		{command: `find . -execdir dd if=a of=.. \;`, errMsg: "has a .. element"},
+		{command: `find . -path ./.claude/settings.json -execdir git rm -q settings.json \;`, errMsg: "git is not allowed"},
+		{command: `find . -execdir timeout 5 git restore settings.json \;`, errMsg: "git is not allowed"},
+		{command: `find . -execdir mktemp XXXXXXXX \;`, errMsg: "mktemp is not allowed"},
 		{command: `find . WORK/sub/.. -execdir cat {} \;`},
 		// Following symlinks runs the command in directories the checks
 		// did not see.
@@ -235,6 +256,8 @@ func TestFindExecExecution(t *testing.T) {
 		`find . -name settings.json -execdir dd if=` + filepath.Join(dir, "a.txt") + ` of=settings.json \;`,
 		`find . -name a.txt -exec cp {} ` + readOnly + `/ \;`,
 		`find . -maxdepth 0 -exec cp a.txt .{}/pwn \;`,
+		`find . -maxdepth 0 -exec cp a.txt {}{}/pwn \;`,
+		`find . -maxdepth 0 -execdir cp a.txt {}./pwn \;`,
 	} {
 		if out, err := run(cmd); err == nil {
 			t.Errorf("%s: allowed: %q", cmd, out)
@@ -253,6 +276,8 @@ func TestFindExecExecution(t *testing.T) {
 		`find ` + dir + ` -maxdepth 0 -execdir cat .secret \;`,
 		`find -- ` + dir + ` -maxdepth 0 -execdir cat .secret \;`,
 		`find . -maxdepth 0 -exec cat .{}/.secret \;`,
+		`find . -maxdepth 0 -exec cat {}./.secret \;`,
+		`find . -maxdepth 0 -execdir cat {}{}/.secret \;`,
 	} {
 		if out, err := run(cmd); err == nil || strings.Contains(out, "TOPSECRET") {
 			t.Errorf("%s: read the parent: %q, %v", cmd, out, err)
