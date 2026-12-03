@@ -924,6 +924,15 @@ var blockedEnvVarNames = func() []string {
 // 2. source/. commands with literal file paths (read and extract FuncDecl names)
 // This allows validate() to permit calls to user-defined functions.
 func collectDeclaredFunctions(f *syntax.File, workDir string) map[string]bool {
+	return collectDeclaredFunctionsMoved(f, workDir, 0)
+}
+
+// collectDeclaredFunctionsMoved is collectDeclaredFunctions for a line that
+// may make the changes moves (see lineMovesIn): a sourced file whose path
+// they make unknown is not read, so the functions it declares are not
+// allowed, rather than allowing those of a file the shell may not source.
+func collectDeclaredFunctionsMoved(f *syntax.File, workDir string, moves lineMove) map[string]bool {
+	movedCtx := withLineMoves(context.Background(), moves)
 	funcs := make(map[string]bool)
 	syntax.Walk(f, func(node syntax.Node) bool {
 		switch n := node.(type) {
@@ -934,7 +943,7 @@ func collectDeclaredFunctions(f *syntax.File, workDir string) map[string]bool {
 				break
 			}
 			if name, ok := staticWordValue(n.Args[0]); ok && workDir != "" && lookupCommand(name).sourcesScript {
-				if filePath, inline, _ := scriptOperand(n.Args); filePath != "" && !inline {
+				if filePath, w, inline, _ := scriptOperandWord(n.Args); filePath != "" && !inline && movedScriptPath(movedCtx, w, filePath) == nil {
 					extractFunctionsFromFile(filePath, workDir, funcs)
 				}
 			}
@@ -1012,7 +1021,13 @@ func (s *Sandbox) validateFileCtx(ctx context.Context, f *syntax.File, workDir s
 // defined before f, by an earlier command of a Session — also counting as
 // declared.
 func (s *Sandbox) validateFileWithFuncsCtx(ctx context.Context, f *syntax.File, workDir string, readAllowedPaths, writeAllowedPaths []string, knownFuncs map[string]bool) error {
-	funcs := collectDeclaredFunctions(f, workDir)
+	// The static-only check has no runtime layer to catch a command a
+	// sourced file it misread declared as a function (#221).
+	var moves lineMove
+	if staticOnly(ctx) {
+		moves = lineMovesFrom(ctx) | s.lineMovesIn(f, workDir, 0)
+	}
+	funcs := collectDeclaredFunctionsMoved(f, workDir, moves)
 	for name := range knownFuncs {
 		funcs[name] = true
 	}
@@ -1280,6 +1295,17 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 	// script runs in that shell and so may call; collected on the first
 	// eval.
 	var funcs map[string]bool
+	// The scripts f runs, eval'd, as bash -c strings, or as files, start
+	// after whatever cd or HOME= f has (#221); lineMovesIn is computed on
+	// the first one.
+	movesKnown := false
+	lineCtx := func() context.Context {
+		if !movesKnown {
+			ctx = withLineMoves(ctx, s.lineMovesIn(f, workDir, depth))
+			movesKnown = true
+		}
+		return ctx
+	}
 	syntax.Walk(f, func(node syntax.Node) bool {
 		if validationErr != nil {
 			return false
@@ -1299,8 +1325,9 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 			if !ok {
 				return true
 			}
+			ctx := lineCtx()
 			if funcs == nil {
-				funcs = collectDeclaredFunctions(f, workDir)
+				funcs = collectDeclaredFunctionsMoved(f, workDir, lineMovesFrom(ctx))
 				for name := range knownFuncs {
 					funcs[name] = true
 				}
@@ -1315,21 +1342,34 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 			return true
 		}
 
-		script, inline := cmdName, false
+		script, word, inline := cmdName, ce.Args[0], false
 		var err error
 		if isScriptPath(cmdName) {
 			script, err = scriptFilePath(ce.Args[0], cmdName)
 		} else {
-			script, inline, err = scriptOperand(ce.Args)
+			script, word, inline, err = scriptOperandWord(ce.Args)
 		}
 		if err != nil {
 			validationErr = err
 			return false
 		}
+		if script == "" {
+			return true
+		}
+		ctx := lineCtx()
 		switch {
 		case inline:
 			validationErr = s.validateScriptText(ctx, cmdName+" -c", script, workDir, readAllowedPaths, writeAllowedPaths, depth, nil)
-		case script != "":
+		default:
+			// A path the line's cd or HOME= may point elsewhere names a
+			// file only the runtime check, which resolves it where the
+			// command runs, can read; the static-only check refuses it.
+			if err := movedScriptPath(ctx, word, script); err != nil {
+				if staticOnly(ctx) {
+					validationErr = err
+				}
+				break
+			}
 			// A sourced script runs in the caller's shell, which the
 			// runtime never marks trusted (its assignments, PATH included,
 			// carry on to the rest of the line), so only a script run as its
@@ -1421,31 +1461,38 @@ func (s *Sandbox) validateScriptText(ctx context.Context, label, script, workDir
 // * into file names, or leaves it as typed when nothing matches) before the
 // command sees it, so its text is not what runs.
 func scriptOperand(args []*syntax.Word) (script string, inline bool, err error) {
+	script, _, inline, err = scriptOperandWord(args)
+	return script, inline, err
+}
+
+// scriptOperandWord is scriptOperand that also returns the word the script
+// comes from.
+func scriptOperandWord(args []*syntax.Word) (script string, w *syntax.Word, inline bool, err error) {
 	name, ok := staticWordValue(args[0])
 	if !ok {
-		return "", false, nil
+		return "", nil, false, nil
 	}
 	find := lookupCommand(name).script
 	if find == nil {
-		return "", false, nil
+		return "", nil, false, nil
 	}
 	i, inline, err := find(args)
 	if err != nil || i < 0 {
-		return "", false, err
+		return "", nil, false, err
 	}
 	if script, ok = staticWordValue(args[i]); !ok {
-		return "", false, nil
+		return "", nil, false, nil
 	}
 	if inline && hasTildeExpansion(args[i]) {
 		// bash -c ~+/x runs $PWD's text, which may hold a ;.
-		return "", false, fmt.Errorf("%s: the -c string %q starts with a ~ the shell expands, so it cannot be checked; quote it", name, wordText(args[i]))
+		return "", nil, false, fmt.Errorf("%s: the -c string %q starts with a ~ the shell expands, so it cannot be checked; quote it", name, wordText(args[i]))
 	}
 	if !inline {
 		if script, err = scriptFilePath(args[i], script); err != nil {
-			return "", false, err
+			return "", nil, false, err
 		}
 	}
-	return script, inline, nil
+	return script, args[i], inline, nil
 }
 
 // staticWordValue returns w's value once quotes are removed, and false when
