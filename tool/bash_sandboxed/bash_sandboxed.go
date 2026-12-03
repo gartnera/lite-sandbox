@@ -1025,10 +1025,10 @@ func (s *Sandbox) validateFileWithFuncsCtx(ctx context.Context, f *syntax.File, 
 		}
 	}
 	sets := resolvePathSets(readAllowedPaths, writeAllowedPaths)
-	if err := s.report(ctx, layerStatic, rulePathBoundary, validatePathsResolved(f, workDir, sets)); err != nil {
+	if err := s.report(ctx, layerStatic, rulePathBoundary, validatePathsResolved(f, workDir, sets, staticOnly(ctx))); err != nil {
 		return err
 	}
-	return s.report(ctx, layerStatic, rulePathBoundary, validateRedirectPathsResolved(f, workDir, sets))
+	return s.report(ctx, layerStatic, rulePathBoundary, validateRedirectPathsResolved(f, workDir, sets, staticOnly(ctx)))
 }
 
 // validateNoRedundantCd rejects a `cd <absolute-path>` whose target resolves to

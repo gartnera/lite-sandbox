@@ -213,18 +213,70 @@ func scriptFilePath(w *syntax.Word, val string) (string, error) {
 	if !ok && !assign {
 		return val, nil
 	}
-	refuse := fmt.Errorf("script %q: the shell expands its ~ to a path the static check does not know; write the path out", wordText(w))
-	switch {
-	case assign:
-		return "", refuse
-	case prefix == "~":
-		home, err := os.UserHomeDir()
-		if err != nil || home == "" {
-			return "", refuse
-		}
-		return home + val[len(prefix):], nil
-	case prefix == "~+":
-		return "." + val[len(prefix):], nil
+	if dir, known := tildeDir(prefix); ok && known {
+		return dir + val[len(prefix):], nil
 	}
-	return "", refuse
+	return "", fmt.Errorf("script %q: the shell expands its ~ to a path the static check does not know; write the path out", wordText(w))
+}
+
+// tildeDir returns the directory the static check reads a tilde prefix as:
+// $HOME for ~, and "." (the working directory, for the caller to resolve)
+// for ~+. Any other prefix (~-, ~user, ~N), or ~ with no $HOME, is unknown.
+func tildeDir(prefix string) (string, bool) {
+	switch prefix {
+	case "~":
+		home, err := os.UserHomeDir()
+		return home, err == nil && home != ""
+	case "~+":
+		return ".", true
+	}
+	return "", false
+}
+
+// staticPathValue returns w's value as the static path checks read it: its
+// value once quotes are removed (literalWord), so `cat "/etc/passwd"` is
+// checked like `cat /etc/passwd`, with the tilde prefix bash expands at its
+// start read as tildeDir does, so `cat ~/x` is checked as $HOME/x. For an
+// argument (arg), it also expands the tildes bash expands after the = or a
+// : of an assignment-like word (`dd if=~/x`); bash does not do that in a
+// redirection's target. A word that is not literal text returns "", known,
+// for the runtime check to see expanded. known is false for a tilde whose
+// directory the static check does not know (~-, ~user, or one in an
+// assignment-like word with quoting or escapes): its value is only known
+// when the shell runs it.
+func staticPathValue(w *syntax.Word, arg bool) (val string, known bool) {
+	v, bad := literalWord(w)
+	if bad != nil {
+		return "", true
+	}
+	prefix, ok, assign := tildePrefix(w)
+	switch {
+	case ok:
+		dir, known := tildeDir(prefix)
+		if !known {
+			return "", false
+		}
+		return dir + v.val[len(prefix):], true
+	case assign && arg:
+		// Only a single unquoted, unescaped part is read here: a quote or
+		// backslash in the word decides which of its tildes bash expands.
+		if len(w.Parts) != 1 || strings.Contains(w.Lit(), `\`) {
+			return "", false
+		}
+		end := assignmentLike.FindStringIndex(v.val)[1]
+		segs := strings.Split(v.val[end:], ":")
+		for i, seg := range segs {
+			if !strings.HasPrefix(seg, "~") {
+				continue
+			}
+			prefix, _, _ := strings.Cut(seg, "/")
+			dir, known := tildeDir(prefix)
+			if !known {
+				return "", false
+			}
+			segs[i] = dir + seg[len(prefix):]
+		}
+		return v.val[:end] + strings.Join(segs, ":"), true
+	}
+	return v.val, true
 }
