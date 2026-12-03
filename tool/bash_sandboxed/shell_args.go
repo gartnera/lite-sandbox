@@ -224,11 +224,17 @@ func refuseExpandedShellWords(words []*syntax.Word, last int) error {
 // refuseExpandedWord refuses w, an argument of the command named by cmd, if
 // the shell expands it (an unquoted glob or brace) before cmd sees it. Any
 // unquoted { counts here, find's {} too: bash still expands a{},b} (into a}
-// and ab).
+// and ab). It also refuses $'...' and $"..." quoting, whose value shells
+// disagree on (bash decodes $'\x63url' to curl; dash 0.5.12 reads a $ and a
+// quoted string), so the static check can't say what the shell reads.
 func refuseExpandedWord(cmd, w *syntax.Word) error {
-	if v, bad := literalWord(w); bad == nil && (v.glob || hasUnquotedBrace(w)) {
-		name, _ := wordLiteral(cmd)
+	name, _ := wordLiteral(cmd)
+	v, bad := literalWord(w)
+	switch {
+	case bad == nil && (v.glob || hasUnquotedBrace(w)):
 		return fmt.Errorf("%s: %q is expanded by the shell before %s reads it, so it cannot be checked; quote it", name, wordText(w), name)
+	case isDollarQuoted(bad):
+		return fmt.Errorf("%s: %q uses $'...' or $\"...\" quoting, which shells read differently, so it cannot be checked; use plain quotes", name, wordText(w))
 	}
 	return nil
 }
@@ -253,9 +259,25 @@ func shellScript(args []*syntax.Word) (int, bool, error) {
 }
 
 // sourcedFile is the commandSpec.script of source and .: the file they read.
+// Both skip a leading "--" (bash's no_options, dash's nextopt), so
+// `source -- FILE` reads FILE. Any other option is refused: bash 5.2 rejects
+// one, and bash 5.3's -p PATH changes where FILE is looked up.
 func sourcedFile(args []*syntax.Word) (int, bool, error) {
-	if len(args) < 2 {
+	i := 1
+	if i < len(args) {
+		if err := refuseExpandedWord(args[0], args[i]); err != nil {
+			return -1, false, err
+		}
+		if v, ok := wordLiteral(args[i]); ok && v == "--" {
+			i++
+		}
+	}
+	if i >= len(args) {
 		return -1, false, nil
 	}
-	return 1, false, refuseExpandedWord(args[0], args[1])
+	if v, ok := wordLiteral(args[i]); ok && i == 1 && len(v) > 1 && v[0] == '-' {
+		name, _ := wordLiteral(args[0])
+		return -1, false, fmt.Errorf("%s: option %q is not allowed", name, v)
+	}
+	return i, false, refuseExpandedWord(args[0], args[i])
 }

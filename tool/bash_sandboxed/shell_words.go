@@ -1,6 +1,9 @@
 package bash_sandboxed
 
 import (
+	"fmt"
+	"os"
+	"regexp"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -131,4 +134,68 @@ func unescapeDoubleQuoted(s string) string {
 		sb.WriteByte(s[i])
 	}
 	return sb.String()
+}
+
+// isDollarQuoted reports whether part, one literalWord returned as not
+// literal text, is $'...' (ANSI-C) or $"..." (locale) quoting.
+func isDollarQuoted(part syntax.WordPart) bool {
+	switch p := part.(type) {
+	case *syntax.SglQuoted:
+		return p.Dollar
+	case *syntax.DblQuoted:
+		return p.Dollar
+	}
+	return false
+}
+
+// assignmentLike matches the start of a word bash reads as an assignment,
+// in which it also expands a ~ after the = or a : when the word is an
+// argument (outside POSIX mode): `bash a=~/x` runs the file a=$HOME/x.
+var assignmentLike = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+
+// scriptFilePath returns the file a script file's word w names, given its
+// value val (see literalWord): val with the tilde prefix the shell expands
+// replaced. ~ and ~/... are $HOME's; ~+ and ~+/... are $PWD's, returned
+// relative (./...) for the caller to resolve against the working directory.
+// It refuses a tilde whose value the static check doesn't know (~-, ~user,
+// ~N, one in an assignment-like word), which would otherwise be read as a
+// relative path, not found, and let the script run unchecked. A word the
+// runtime has already expanded (no position, see literalWords) is val.
+func scriptFilePath(w *syntax.Word, val string) (string, error) {
+	if !w.Pos().IsValid() || len(w.Parts) == 0 {
+		return val, nil
+	}
+	first, _ := w.Parts[0].(*syntax.Lit)
+	if first == nil {
+		return val, nil
+	}
+	refuse := fmt.Errorf("script %q: the shell expands its ~ to a path the static check does not know; write the path out", wordText(w))
+	if strings.HasPrefix(first.Value, "~") {
+		// The tilde prefix runs to the first unquoted /; bash expands it
+		// only when none of it is quoted.
+		prefix, _, slash := strings.Cut(first.Value, "/")
+		if (slash || len(w.Parts) == 1) && !strings.Contains(prefix, `\`) {
+			rest := val[len(prefix):]
+			switch prefix {
+			case "~":
+				home, err := os.UserHomeDir()
+				if err != nil || home == "" {
+					return "", refuse
+				}
+				return home + rest, nil
+			case "~+":
+				return "." + rest, nil
+			default:
+				return "", refuse
+			}
+		}
+	}
+	if assignmentLike.MatchString(first.Value) {
+		for _, part := range w.Parts {
+			if lit, ok := part.(*syntax.Lit); ok && strings.Contains(lit.Value, "~") {
+				return "", refuse
+			}
+		}
+	}
+	return val, nil
 }

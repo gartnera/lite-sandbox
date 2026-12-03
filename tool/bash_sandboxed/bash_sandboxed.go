@@ -1242,6 +1242,7 @@ func (s *Sandbox) ValidateCommandContext(ctx context.Context, command string, wo
 	// ValidateCommand backs the PreToolUse hook, so its findings are
 	// attributed to the hook in the audit log.
 	ctx = withAuditScope(ctx, command, workDir, "hook")
+	ctx = withStaticOnly(ctx)
 	f, err := ParseBash(command)
 	if err != nil {
 		return err
@@ -1291,7 +1292,11 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 
 		// `builtin eval` and `command eval` run eval as surely as eval does.
 		if inner := staticInvokedBuiltin(ce.Args); len(inner) > 0 && isEvalWord(inner[0]) {
-			script, ok := evalScript(inner)
+			script, ok, err := evalScript(ctx, inner)
+			if err != nil {
+				validationErr = err
+				return false
+			}
 			if !ok {
 				return true
 			}
@@ -1312,12 +1317,15 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 		}
 
 		script, inline := cmdName, false
-		if !isScriptPath(cmdName) {
-			var err error
-			if script, inline, err = scriptOperand(ce.Args); err != nil {
-				validationErr = err
-				return false
-			}
+		var err error
+		if isScriptPath(cmdName) {
+			script, err = scriptFilePath(ce.Args[0], cmdName)
+		} else {
+			script, inline, err = scriptOperand(ce.Args)
+		}
+		if err != nil {
+			validationErr = err
+			return false
 		}
 		switch {
 		case inline:
@@ -1429,6 +1437,11 @@ func scriptOperand(args []*syntax.Word) (script string, inline bool, err error) 
 	if script, ok = staticWordValue(args[i]); !ok {
 		return "", false, nil
 	}
+	if !inline {
+		if script, err = scriptFilePath(args[i], script); err != nil {
+			return "", false, err
+		}
+	}
 	return script, inline, nil
 }
 
@@ -1443,18 +1456,29 @@ func staticWordValue(w *syntax.Word) (string, bool) {
 // evalScript is scriptOperand for eval: its arguments joined by spaces, as
 // eval joins them, when every one is literal. A word with an unquoted glob or
 // brace is not: the shell expands it ({a,b} into two words, * into file
-// names) before eval sees it, so its text is not what eval runs.
-func evalScript(args []*syntax.Word) (string, bool) {
+// names, or leaves it as typed when nothing matches) before eval sees it, so
+// its text is not what eval runs; nor is one with $'...' or $"..." quoting,
+// or an expansion. Such an eval is left to the runtime check, which
+// validates the expanded text, except under a static-only check
+// (withStaticOnly), where nothing would: there an eval with a glob, brace or
+// $-quoted word is refused (`eval echo *` included, which can be written
+// without eval). A word whose value is only known at runtime ("$cmd") is
+// left alone either way, a documented limitation of the static check.
+func evalScript(ctx context.Context, args []*syntax.Word) (string, bool, error) {
 	parts := make([]string, 0, len(args)-1)
+	ok := true
 	for _, w := range args[1:] {
 		v, bad := literalWord(w)
+		if staticOnly(ctx) && (bad == nil && (v.glob || hasUnquotedBrace(w)) || isDollarQuoted(bad)) {
+			return "", false, fmt.Errorf("eval: %q is expanded or decoded by the shell before eval joins it, so the script cannot be checked; quote it or write the command without eval", wordText(w))
+		}
 		if bad != nil || v.glob {
-			return "", false
+			ok = false
 		}
 		parts = append(parts, v.val)
 	}
 	script := strings.Join(parts, " ")
-	return script, script != ""
+	return script, ok && script != "", nil
 }
 
 // isEvalWord reports whether w, once quotes are removed, names a command
