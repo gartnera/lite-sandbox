@@ -793,7 +793,8 @@ func validateBuiltinBash(event *hook.Event) *hook.Decision {
 	readPaths, writePaths := sandboxPaths(sb, cwd)
 
 	var prompted []string
-	ctx := context.Background()
+	// The agent's own shell runs the command, so this check is all there is.
+	ctx := bash_sandboxed.WithStaticOnly(context.Background())
 	if event.CanAsk() {
 		if prompted = sb.AskCommands(in.ShellCommand()); len(prompted) > 0 {
 			ctx = bash_sandboxed.WithApproval(ctx)
