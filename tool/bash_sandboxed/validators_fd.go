@@ -3,6 +3,7 @@ package bash_sandboxed
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -150,13 +151,18 @@ func fdAttachedCommand(args []string, o parsedOpt) string {
 	return v[len(v)-1]
 }
 
-// fdHasPlaceholder reports whether fd finds a placeholder in arg, by fd's
-// own template parse (src/fmt): "{{" and "}}" are escaped braces, and a
-// placeholder followed by "}" has that brace escaped instead. The patterns
-// are matched at their earliest end, as fd's Aho-Corasick search does
-// (no two of them can end at the same place).
-func fdHasPlaceholder(arg string) bool {
+// fdTemplate reads arg as fd reads each word of the command it runs, a
+// template (src/fmt): "{{" and "}}" are escaped braces, and a placeholder
+// followed by "}" has that brace escaped instead. The patterns are matched
+// at their earliest end, as fd's Aho-Corasick search does (no two of them
+// can end at the same place). It returns the word fd runs, with its
+// placeholders left in place, and whether it holds one. A word with no
+// placeholder is still unescaped (fd runs '{{x}}' as {x}), so the checks
+// read the word fd runs, not the one written.
+func fdTemplate(arg string) (string, bool) {
 	patterns := []string{"{{", "}}", "{}", "{/}", "{//}", "{.}", "{/.}"}
+	var out strings.Builder
+	has := false
 	rem := arg
 	for {
 		end, id := -1, -1
@@ -170,26 +176,45 @@ func fdHasPlaceholder(arg string) bool {
 		}
 		switch {
 		case end < 0:
-			return false
-		case id <= 1: // an escaped brace
+			out.WriteString(rem)
+			return out.String(), has
+		case id <= 1: // an escaped brace: keep one
+			out.WriteString(rem[:end-1])
 			rem = rem[end:]
 		case !strings.HasPrefix(rem[end:], "}"):
-			return true
-		default:
+			out.WriteString(rem[:end])
+			has = true
+			rem = rem[end:]
+		default: // the placeholder's "}" is escaped: it is text
+			out.WriteString(rem[:end])
 			rem = rem[end+1:]
 		}
 	}
 }
 
-// fdCommandNeedsPlaceholder reports whether fd appends "{}" to a command
-// with these words: when none holds a placeholder.
-func fdCommandNeedsPlaceholder(words []string) bool {
-	for _, w := range words {
-		if fdHasPlaceholder(w) {
-			return false
-		}
+// fdHasPlaceholder reports whether fd finds a placeholder in arg.
+func fdHasPlaceholder(arg string) bool {
+	_, has := fdTemplate(arg)
+	return has
+}
+
+// fdCommandArgv returns the command fd runs for words (unknown, non-literal
+// words as ""): each word unescaped (fdTemplate), and "{}" appended when
+// none holds a placeholder. A word that is unescaped into the text of a
+// placeholder ({{}} into {}) is read as one, which only makes the checks
+// stricter.
+func fdCommandArgv(words []string) []string {
+	out := make([]string, len(words), len(words)+1)
+	has := false
+	for i, w := range words {
+		var h bool
+		out[i], h = fdTemplate(w)
+		has = has || h
 	}
-	return true
+	if !has {
+		out = append(out, "{}")
+	}
+	return out
 }
 
 // fdFlag names an exec option for messages, as given.
@@ -204,60 +229,77 @@ func fdFlag(o parsedOpt) string {
 // commands, with fd's placeholders as their replace strings: against the
 // whitelist and their own validators, with no placeholder in a wrapper's
 // words before its command or in the name of any command it runs, and with
-// ssh, scp, and rsync held as under find -exec. A command without a
-// placeholder is checked with the "{}" fd appends to it, so `fd -x env` is
+// ssh, scp, and rsync held as under find -exec. Each command is checked as
+// fd runs it (fdCommandArgv): its words unescaped, and with the "{}" fd
+// appends to a command that has no placeholder, so `fd -x env` is
 // `env {}`, which runs each result.
 //
 // fd puts its results in the words after validation, so a result that
 // starts with "-" becomes an option the command's argument validator never
-// saw (a file named --to-command=id under `tar -xf a.tar {/}`). A result
-// starts with the search path it was found under, or "./" (fd prefixes
-// relative results when it runs a command), so {}, {.}, and {//} only start
-// with "-" when that prefix is dropped (--strip-cwd-prefix), rewritten
-// (--path-separator), or is itself a "-" (a search path such as -dir): then,
-// and for the basenames {/} and {/.} always, a placeholder may not be in a
-// word of a command with an argument validator (checkReplacedOptions), as
-// for xargs's replace strings.
+// saw (a file named --to-command=id under `fd -X tar -xf a.tar {.}`). The
+// basenames {/} and {/.} are bare names, {.} drops the "./" fd puts before
+// a relative result (every released fd), fd before 8.3 puts none, and
+// --strip-cwd-prefix and --path-separator drop or rewrite it, so no
+// placeholder may be in a word of a command with an argument validator
+// (checkReplacedOptions), as for xargs's replace strings. Nor may a ".."
+// follow a placeholder in a word: {//} is "." for a result in the search
+// path itself, so the path checks, which read the placeholder as a path
+// element, would see {//}/../x one level deeper than it is.
 //
 // -C/--base-directory with -x or -X is refused: fd runs the command from
 // that directory, so a relative command (./build.sh) would be another file
 // than the one the whitelist and allow entries resolved, as for env -C.
+// -l/--list-details runs ls (gls on macOS where installed) with the
+// results, so it is checked as `ls -l {}` would be under -X.
 func validateFdArgs(s *Sandbox, args []*syntax.Word) error {
 	vals := wordValues(args)
 	p := parseFd(vals)
+	if p.has("l", "list-details") {
+		if entry, denied := s.deniedCommand("gls", nil); denied {
+			return fmt.Errorf("fd -l: %w", commandDeniedError("gls", entry))
+		}
+		if err := validateSubCommand(s, []*syntax.Word{litWord("ls"), litWord("-l"), litWord("{}")}); err != nil {
+			return fmt.Errorf("fd -l runs ls: %w", err)
+		}
+	}
 	if len(p.execs) == 0 {
 		return nil
 	}
 	if p.has("C") {
 		return fmt.Errorf("fd -C/--base-directory with %s is not allowed: fd runs the command from that directory, so it could be another file than the one checked; cd there first", fdFlag(p.execs[0].opt))
 	}
-	optReplace := []string{"{/}", "{/.}"}
-	if !fdResultsKeepPrefix(p) {
-		optReplace = fdPlaceholders
-	}
 	for _, e := range p.execs {
 		flag := "fd " + fdFlag(e.opt)
-		var sub []*syntax.Word
+		var words []*syntax.Word
 		if e.start < 0 {
 			if cmd := fdAttachedCommand(vals, e.opt); cmd != "" {
-				sub = []*syntax.Word{litWord(cmd)}
+				words = []*syntax.Word{litWord(cmd)}
 			}
 		} else {
-			sub = args[e.start:e.end]
+			words = args[e.start:e.end]
 		}
-		if len(sub) == 0 {
+		if len(words) == 0 {
 			return fmt.Errorf("%s has no command to execute", flag)
 		}
-		if fdCommandNeedsPlaceholder(wordValues(sub)) {
-			sub = append(sub[:len(sub):len(sub)], litWord("{}"))
+		argv := fdCommandArgv(wordValues(words))
+		sub := make([]*syntax.Word, len(argv))
+		for i, v := range argv {
+			if i < len(words) && !isLiteralWord(words[i]) {
+				sub[i] = words[i] // re-checked once expanded
+			} else {
+				sub[i] = litWord(v)
+			}
 		}
-		if err := fdCheckCommandNames(flag, wordValues(sub)); err != nil {
+		if err := fdCheckCommandNames(flag, argv); err != nil {
+			return err
+		}
+		if err := fdCheckParentAfterPlaceholder(flag, argv); err != nil {
 			return err
 		}
 		if err := validateSubCommand(s, sub); err != nil {
 			return fmt.Errorf("%s: %w", flag, err)
 		}
-		if err := walkReplaceStrings(s, flag, fdPlaceholders, optReplace, sub, 0); err != nil {
+		if err := walkReplaceStrings(s, flag, fdPlaceholders, fdPlaceholders, sub, 0); err != nil {
 			return err
 		}
 		if err := validateSSHWrappedInput(s, flag, fdPlaceholders, sub); err != nil {
@@ -267,34 +309,32 @@ func validateFdArgs(s *Sandbox, args []*syntax.Word) error {
 	return nil
 }
 
+// isLiteralWord reports whether w is literal text (see wordLiteral).
+func isLiteralWord(w *syntax.Word) bool {
+	_, ok := wordLiteral(w)
+	return ok
+}
+
 // has reports whether one of fd's own options names was given.
 func (p fdParsed) has(names ...string) bool {
 	return parsedArgs{opts: p.opts}.has(names...)
 }
 
-// fdResultsKeepPrefix reports whether every result fd puts in a command
-// starts with "./", "/", or a search path that does not start with "-":
-// no option drops or rewrites that prefix, and every search path is
-// literal and does not start with "-".
-func fdResultsKeepPrefix(p fdParsed) bool {
-	if p.has("strip-cwd-prefix", "path-separator") {
-		return false
-	}
-	var roots []string
-	for _, i := range p.operands[min(1, len(p.operands)):] {
-		roots = append(roots, p.args[i])
-	}
-	for _, o := range p.opts {
-		if o.name == "search-path" {
-			roots = append(roots, fdOptValues(p.args, o)...)
+// fdCheckParentAfterPlaceholder refuses a ".." path element after a
+// placeholder in a word: the placeholder may be "." ({//} of a result in
+// the search path itself), so the word may climb one level more than the
+// path checks see.
+func fdCheckParentAfterPlaceholder(flag string, argv []string) error {
+	for _, w := range argv {
+		at := replaceIndex(w, fdPlaceholders)
+		if at < 0 {
+			continue
+		}
+		if slices.Contains(strings.Split(w[at:], "/"), "..") {
+			return fmt.Errorf("%s: word %q has a .. after a placeholder, which may be \".\", so it can name a path above the one the path checks see", flag, w)
 		}
 	}
-	for _, r := range roots {
-		if r == "" || strings.HasPrefix(r, "-") {
-			return false
-		}
-	}
-	return true
+	return nil
 }
 
 // fdCheckCommandNames refuses a placeholder in the name of the command fd
@@ -417,18 +457,16 @@ func checkFdPaths(args []string, workDir string, sets resolvedPathSets) error {
 		}
 	}
 	for _, e := range p.execs {
-		var sub []string
+		var words []string
 		if e.start < 0 {
-			sub = []string{fdAttachedCommand(args, e.opt)}
+			words = []string{fdAttachedCommand(args, e.opt)}
 		} else {
-			sub = append([]string(nil), args[e.start:e.end]...)
+			words = args[e.start:e.end]
 		}
-		if len(sub) == 0 || sub[0] == "" {
+		if len(words) == 0 || words[0] == "" {
 			continue // refused by validateFdArgs, or not literal yet
 		}
-		if fdCommandNeedsPlaceholder(sub) {
-			sub = append(sub, "{}")
-		}
+		sub := fdCommandArgv(words)
 		for _, dir := range dirs {
 			if err := validateCommandPaths(sub[0], sub, dir, sets); err != nil {
 				return err

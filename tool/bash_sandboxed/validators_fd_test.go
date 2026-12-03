@@ -100,6 +100,7 @@ func TestValidate_Fd(t *testing.T) {
 		{command: `fd --and -x pat`},
 		{command: `fd -- -x`},
 		{command: `fd -l`},
+		{command: `fd --list-details -t f`},
 		{command: `fd -x perl`, errMsg: `fd -x: command "perl" is not allowed`},
 		{command: `fd --exec perl`, errMsg: `fd --exec: command "perl" is not allowed`},
 		{command: `fd -X curl`, errMsg: `command "curl" is not allowed`},
@@ -128,26 +129,37 @@ func TestValidate_Fd(t *testing.T) {
 		{command: `fd -x {/} -e 1`, errMsg: `command name "{/}" is built from the files fd finds`},
 		{command: `fd -x env FOO=1 nice ./{/}`, errMsg: `command name "./{/}" is built from the files fd finds`},
 		// A result is put in the words after the command's validator saw
-		// them. {}, {.}, and {//} start with "./", "/", or the search path,
-		// but the basenames {/} and {/.} may start with "-" (a file named
-		// --to-command=id), and so may the others once the prefix is
-		// dropped or rewritten, or the search path starts with "-".
-		{command: `fd -x rm`},
-		{command: `fd -x rm {}`},
-		{command: `fd . src -X rm`},
-		{command: `fd -x cp {} {.}.bak`},
+		// them, and may start with "-": {/} and {/.} are bare names, {.}
+		// drops fd's "./" (a file named --to-command=x.txt gives
+		// --to-command=x), old fd adds none, and --strip-cwd-prefix and
+		// --path-separator drop or rewrite it. So no placeholder may be in
+		// a word of a command with an argument validator.
+		{command: `fd -x rm`, errMsg: `holds a replace string`},
+		{command: `fd -x rm {}`, errMsg: `holds a replace string`},
+		{command: `fd . src -X rm`, errMsg: `holds a replace string`},
+		{command: `fd -e txt -x tar -xf a.tar {.}`, errMsg: `holds a replace string`},
+		{command: `fd -e txt -X tar -xf a.tar {.}`, errMsg: `holds a replace string`},
+		{command: `fd -x sed -n p {//}`, errMsg: `holds a replace string`},
+		{command: `fd -x cp {} {.}.bak`}, // cp has no argument validator
 		{command: `fd -x cat {/}`},
-		{command: `fd -x cp {} out/{/.}`}, // cp has no argument validator
+		{command: `fd -x cp {} out/{/.}`},
 		{command: `fd -x timeout 5 cat {/.}`},
 		{command: `fd to-command -X tar -xf a.tar {/}`, errMsg: `holds a replace string`},
 		{command: `fd -x rm out/{/.}`, errMsg: `holds a replace string`},
 		{command: `fd -x timeout 5 rm {/}`, errMsg: `holds a replace string`},
 		{command: `fd '^-xperl$' -x fd 'evil\.pl$' {/}`, errMsg: `holds a replace string`},
 		{command: `fd --strip-cwd-prefix to-command -X tar -xf a.tar`, errMsg: `holds a replace string`},
-		{command: `fd --strip-cwd-prefix=never -x rm {}`, errMsg: `holds a replace string`},
-		{command: `fd -a --path-separator=- -x rm`, errMsg: `holds a replace string`},
-		{command: `fd x -x rm ';' -- -dir`, errMsg: `holds a replace string`},
-		{command: `fd --search-path=-dir -x rm {.}`, errMsg: `holds a replace string`},
+		// fd unescapes {{ and }} in every word, so the command is checked
+		// as fd runs it: xargs's replace string here is {x}, which reaches
+		// sed's script.
+		{command: `fd -e txt -x xargs -a list -I{{x}} sed -n {x}`, errMsg: `holds a replace string`},
+		{command: `fd -x xargs -a list -I{{x}} env {x} -e 1`, errMsg: `command "{x}" is not allowed`},
+		{command: `fd -x printf '{{x}}\n'`},
+		// {//} is "." for a result in the search path itself, so a ".."
+		// after a placeholder climbs a level more than the path checks see.
+		{command: `fd a.txt -x cat {//}/../secret`, errMsg: `has a .. after a placeholder`},
+		{command: `fd a.txt -x cp {} {//}/../pwned`, errMsg: `has a .. after a placeholder`},
+		{command: `fd -x cat {}..bak`},
 		{command: `fd --strip-cwd-prefix -x cat`},
 		// -C moves the command too: ./build.sh would be another file.
 		{command: `fd -C sub pat`},
@@ -179,6 +191,34 @@ func TestValidate_Fd(t *testing.T) {
 				t.Fatalf("error = %v, want one containing %q", err, tt.errMsg)
 			}
 		})
+	}
+}
+
+// TestFdTemplate: fd runs each word unescaped (src/exec's tests).
+func TestFdTemplate(t *testing.T) {
+	for arg, want := range map[string]string{
+		"{{}}": "{}", "{{": "{", "}}": "}", "{.}}": "{.}", "{{x}}": "{x}", "a}}b": "a}b",
+		"{{{},end}": "{{},end}", "{}": "{}", "{/.}.ext": "{/.}.ext", "plain": "plain",
+	} {
+		if got, _ := fdTemplate(arg); got != want {
+			t.Errorf("fdTemplate(%q) = %q, want %q", arg, got, want)
+		}
+	}
+}
+
+// TestValidate_FdListDetails: -l runs ls, which the deny list applies to.
+func TestValidate_FdListDetails(t *testing.T) {
+	workDir := t.TempDir()
+	s := newTestSandbox()
+	s.updateConfig(&config.Config{Commands: []config.CommandEntry{{Command: "ls", Allow: boolPtr(false)}}}, workDir)
+	for _, cmd := range []string{`fd -l`, `fdfind --list-details -t f`, `fd -Hl`} {
+		err := s.ValidateCommand(cmd, workDir, []string{workDir}, []string{workDir})
+		if err == nil || !strings.Contains(err.Error(), `denied by the command deny list entry "ls"`) {
+			t.Errorf("%s: error = %v, want the ls deny entry", cmd, err)
+		}
+	}
+	if err := s.ValidateCommand(`fd -t f`, workDir, []string{workDir}, []string{workDir}); err != nil {
+		t.Errorf("fd -t f: %v", err)
 	}
 }
 
@@ -323,5 +363,12 @@ func TestFdExecution(t *testing.T) {
 	}
 	if out, err := executeInDir(t, dir, name+" '^-xperl$' -x "+name+" 'a\\.txt$' {/}"); err == nil || !strings.Contains(err.Error(), "holds a replace string") {
 		t.Fatalf("%s -x %s {/}: %q, %v", name, name, out, err)
+	}
+	// {.} drops the "./" in front of -xperl.txt, so it is -xperl.
+	if err := os.WriteFile(filepath.Join(dir, "-xperl.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := executeInDir(t, dir, name+" '^-xperl\\.txt$' -x "+name+" 'a\\.txt$' {.}"); err == nil || !strings.Contains(err.Error(), "holds a replace string") {
+		t.Fatalf("%s -x %s {.}: %q, %v", name, name, out, err)
 	}
 }
