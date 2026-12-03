@@ -46,16 +46,16 @@ func lineMovesFrom(ctx context.Context) lineMove {
 
 // homeOrPWDName matches text that may name HOME or PWD as a variable being
 // set: HOME=x, HOME+=x, HOME[0]=x, and a bare name as read, unset, printf
-// -v, for, or declare -n r=HOME take it. It errs toward matching (MYHOME=x),
-// which only costs refusing a relative or ~ script path on the same line.
-var homeOrPWDName = regexp.MustCompile(`(HOME|PWD)(\+?=|\[|$)`)
+// -v, for, or declare -n r=HOME take it. It errs toward matching (echo
+// PWD=x, --grep=HOME), which only costs refusing a relative or ~ script path on the same line.
+var homeOrPWDName = regexp.MustCompile(`(^|[^A-Za-z0-9_]|-v)(HOME|PWD)(\+?=|\[|$)`)
 
 // nameMoves returns the change setting a variable whose name text matches
 // homeOrPWDName makes.
 func nameMoves(text string) lineMove {
 	var m lineMove
 	for _, sub := range homeOrPWDName.FindAllStringSubmatch(text, -1) {
-		if sub[1] == "HOME" {
+		if sub[2] == "HOME" {
 			m |= movesHome
 		} else {
 			m |= movesDir
@@ -71,7 +71,7 @@ func nameMoves(text string) lineMove {
 // literal eval script or a sourced file, which run in the same shell), and
 // text naming HOME or PWD as set (HOME=x, export HOME=x, read HOME,
 // ${HOME:=x}, ((PWD=1))). A cd whose one argument is an absolute path that
-// is workDir itself changes nothing. A sourced file it cannot read is taken
+// is workDir itself (also after --) changes nothing. A sourced file it cannot read is taken
 // to change both, and one that does not exist yet nothing. A command or variable name known only at runtime ($c sub)
 // is not seen, a limitation the static check documents.
 func (s *Sandbox) lineMovesIn(n syntax.Node, workDir string, depth int) lineMove {
@@ -121,6 +121,9 @@ func (s *Sandbox) callMoves(ce *syntax.CallExpr, workDir string, depth int) line
 	}
 	switch {
 	case name == "cd":
+		if len(args) == 3 && args[1].Lit() == "--" {
+			args = []*syntax.Word{args[0], args[2]}
+		}
 		if len(args) == 2 && workDir != "" {
 			if dir, ok := staticWordValue(args[1]); ok && filepath.IsAbs(dir) && filepath.Clean(dir) == filepath.Clean(workDir) {
 				return 0
@@ -140,7 +143,7 @@ func (s *Sandbox) callMoves(ce *syntax.CallExpr, workDir string, depth int) line
 		}
 		return s.lineMovesIn(f, workDir, depth+1)
 	case lookupCommand(name).sourcesScript:
-		path, inline, err := scriptOperand(ce.Args)
+		path, inline, err := scriptOperand(args)
 		if err != nil || inline || path == "" {
 			return 0 // refused, or known only at runtime
 		}

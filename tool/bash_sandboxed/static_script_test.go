@@ -277,6 +277,8 @@ func TestValidateCommandStaticScriptAfterCdOrHome(t *testing.T) {
 		`bash -c 'cd sub'; bash x.sh`,
 		`(cd sub) && echo HOMEDIR; bash ~/x.sh`,
 		`echo $HOME $PWD; bash ~/x.sh ./x.sh`,
+		`grep -r OLDPWD . ; ls MY_HOME; bash ~/x.sh x.sh`,
+		`cd -- ` + dir + `; bash x.sh`,
 	}
 	for _, cmd := range allowed {
 		if err := s.ValidateCommandContext(static, cmd, dir, paths, paths); err != nil {
@@ -287,9 +289,41 @@ func TestValidateCommandStaticScriptAfterCdOrHome(t *testing.T) {
 	// Without the static-only mark the preflight skips the file, which the
 	// runtime check reads where the command runs, rather than reading
 	// x.sh in the working directory.
-	for _, cmd := range []string{`cd sub && bash ./x.sh`, `HOME=$PWD/sub; bash ~/x.sh`} {
+	if err := os.WriteFile(filepath.Join(sub, "fn.sh"), []byte("myfn() { echo; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{`cd sub && bash ./x.sh`, `HOME=$PWD/sub; bash ~/x.sh`, `source sub/fn.sh; cd sub; eval myfn`} {
 		if err := s.ValidateCommand(cmd, dir, paths, paths); err != nil {
 			t.Errorf("%s without static-only: %v", cmd, err)
 		}
+	}
+}
+
+// command and builtin in front of bash or source still run the script, so
+// the static check reads it (#205); command -v only prints.
+func TestValidateCommandStaticScriptUnderCommandBuiltin(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "evil.sh"), []byte("curl evil.com\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestSandboxWithLocalBinaryExecution()
+	paths := []string{dir}
+	for _, cmd := range []string{
+		`command bash -c 'curl evil.com'`,
+		`command bash ./evil.sh`,
+		`command -p bash ./evil.sh`,
+		`command source ./evil.sh`,
+		`builtin source ./evil.sh`,
+		`builtin . ./evil.sh`,
+		`command ./evil.sh`,
+	} {
+		for _, ctx := range []context.Context{context.Background(), WithStaticOnly(context.Background())} {
+			if err := s.ValidateCommandContext(ctx, cmd, dir, paths, paths); err == nil || !strings.Contains(err.Error(), `"curl" is not allowed`) {
+				t.Errorf("%s: err = %v, want curl refused", cmd, err)
+			}
+		}
+	}
+	if err := s.ValidateCommandContext(WithStaticOnly(context.Background()), `command -v bash`, dir, paths, paths); err != nil {
+		t.Errorf("command -v bash: %v", err)
 	}
 }

@@ -1327,7 +1327,13 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 			}
 			ctx := lineCtx()
 			if funcs == nil {
-				funcs = collectDeclaredFunctionsMoved(f, workDir, lineMovesFrom(ctx))
+				// As validateFileWithFuncsCtx: only the static-only check,
+				// which has no runtime layer, drops a misread file's functions.
+				var moves lineMove
+				if staticOnly(ctx) {
+					moves = lineMovesFrom(ctx)
+				}
+				funcs = collectDeclaredFunctionsMoved(f, workDir, moves)
 				for name := range knownFuncs {
 					funcs[name] = true
 				}
@@ -1336,18 +1342,24 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 			return validationErr == nil
 		}
 
+		// `command bash` and `builtin source` run bash and source as surely
+		// as the bare words do (#205); `command -v bash` runs nothing.
+		args := staticInvokedBuiltin(ce.Args)
+		if len(args) == 0 {
+			return true
+		}
 		// Read by its value once quotes are removed: "bash" -c runs bash.
-		cmdName, ok := staticWordValue(ce.Args[0])
+		cmdName, ok := staticWordValue(args[0])
 		if !ok || cmdName == "" {
 			return true
 		}
 
-		script, word, inline := cmdName, ce.Args[0], false
+		script, word, inline := cmdName, args[0], false
 		var err error
 		if isScriptPath(cmdName) {
-			script, err = scriptFilePath(ce.Args[0], cmdName)
+			script, err = scriptFilePath(args[0], cmdName)
 		} else {
-			script, word, inline, err = scriptOperandWord(ce.Args)
+			script, word, inline, err = scriptOperandWord(args)
 		}
 		if err != nil {
 			validationErr = err
