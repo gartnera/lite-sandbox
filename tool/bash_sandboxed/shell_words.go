@@ -238,8 +238,9 @@ func tildeDir(prefix string) (string, bool) {
 // checked like `cat /etc/passwd`, with the tilde prefix bash expands at its
 // start read as tildeDir does, so `cat ~/x` is checked as $HOME/x. For an
 // argument (arg), it also expands the tildes bash expands after the = or a
-// : of an assignment-like word (`dd if=~/x`); bash does not do that in a
-// redirection's target. A word that is not literal text returns "", known,
+// : of an assignment-like word (`dd if=~/x`). A redirection's target is left
+// as written there: bash expands those too, but the result still starts
+// with the name= and so stays a relative path. A word that is not literal text returns "", known,
 // for the runtime check to see expanded. known is false for a tilde whose
 // directory the static check does not know (~-, ~user, or one in an
 // assignment-like word with quoting or escapes): its value is only known
