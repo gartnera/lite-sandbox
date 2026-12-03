@@ -203,12 +203,38 @@ func fdFlag(o parsedOpt) string {
 // validateFdArgs validates the commands fd -x and -X run as wrapped
 // commands, with fd's placeholders as their replace strings: against the
 // whitelist and their own validators, with no placeholder in a wrapper's
-// words before its command, and with ssh, scp, and rsync held as under find
-// -exec. A command without a placeholder is checked with the "{}" fd
-// appends to it.
+// words before its command or in the name of any command it runs, and with
+// ssh, scp, and rsync held as under find -exec. A command without a
+// placeholder is checked with the "{}" fd appends to it, so `fd -x env` is
+// `env {}`, which runs each result.
+//
+// fd puts its results in the words after validation, so a result that
+// starts with "-" becomes an option the command's argument validator never
+// saw (a file named --to-command=id under `tar -xf a.tar {/}`). A result
+// starts with the search path it was found under, or "./" (fd prefixes
+// relative results when it runs a command), so {}, {.}, and {//} only start
+// with "-" when that prefix is dropped (--strip-cwd-prefix), rewritten
+// (--path-separator), or is itself a "-" (a search path such as -dir): then,
+// and for the basenames {/} and {/.} always, a placeholder may not be in a
+// word of a command with an argument validator (checkReplacedOptions), as
+// for xargs's replace strings.
+//
+// -C/--base-directory with -x or -X is refused: fd runs the command from
+// that directory, so a relative command (./build.sh) would be another file
+// than the one the whitelist and allow entries resolved, as for env -C.
 func validateFdArgs(s *Sandbox, args []*syntax.Word) error {
 	vals := wordValues(args)
 	p := parseFd(vals)
+	if len(p.execs) == 0 {
+		return nil
+	}
+	if p.has("C") {
+		return fmt.Errorf("fd -C/--base-directory with %s is not allowed: fd runs the command from that directory, so it could be another file than the one checked; cd there first", fdFlag(p.execs[0].opt))
+	}
+	optReplace := []string{"{/}", "{/.}"}
+	if !fdResultsKeepPrefix(p) {
+		optReplace = fdPlaceholders
+	}
 	for _, e := range p.execs {
 		flag := "fd " + fdFlag(e.opt)
 		var sub []*syntax.Word
@@ -225,15 +251,66 @@ func validateFdArgs(s *Sandbox, args []*syntax.Word) error {
 		if fdCommandNeedsPlaceholder(wordValues(sub)) {
 			sub = append(sub[:len(sub):len(sub)], litWord("{}"))
 		}
+		if err := fdCheckCommandNames(flag, wordValues(sub)); err != nil {
+			return err
+		}
 		if err := validateSubCommand(s, sub); err != nil {
 			return fmt.Errorf("%s: %w", flag, err)
 		}
-		if err := validateWrappedReplaceStrings(s, flag, fdPlaceholders, sub); err != nil {
+		if err := walkReplaceStrings(s, flag, fdPlaceholders, optReplace, sub, 0); err != nil {
 			return err
 		}
 		if err := validateSSHWrappedInput(s, flag, fdPlaceholders, sub); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// has reports whether one of fd's own options names was given.
+func (p fdParsed) has(names ...string) bool {
+	return parsedArgs{opts: p.opts}.has(names...)
+}
+
+// fdResultsKeepPrefix reports whether every result fd puts in a command
+// starts with "./", "/", or a search path that does not start with "-":
+// no option drops or rewrites that prefix, and every search path is
+// literal and does not start with "-".
+func fdResultsKeepPrefix(p fdParsed) bool {
+	if p.has("strip-cwd-prefix", "path-separator") {
+		return false
+	}
+	var roots []string
+	for _, i := range p.operands[min(1, len(p.operands)):] {
+		roots = append(roots, p.args[i])
+	}
+	for _, o := range p.opts {
+		if o.name == "search-path" {
+			roots = append(roots, fdOptValues(p.args, o)...)
+		}
+	}
+	for _, r := range roots {
+		if r == "" || strings.HasPrefix(r, "-") {
+			return false
+		}
+	}
+	return true
+}
+
+// fdCheckCommandNames refuses a placeholder in the name of the command fd
+// runs, or of one a wrapper in it runs (env {/}): the program would be
+// built from a file name fd finds, which no check sees, whatever the
+// command mode (a planted ./perl past a deny list on perl).
+func fdCheckCommandNames(flag string, lits []string) error {
+	for len(lits) > 0 {
+		if replaceIndex(lits[0], fdPlaceholders) >= 0 {
+			return fmt.Errorf("%s: command name %q is built from the files fd finds, so the program it runs cannot be checked", flag, lits[0])
+		}
+		unwrap := lookupCommand(lits[0]).unwrap
+		if unwrap == nil {
+			return nil
+		}
+		lits = unwrap(lits)
 	}
 	return nil
 }
@@ -283,13 +360,15 @@ func fdNonPathArgs(args []string) map[int]bool {
 
 // checkFdPaths checks what fd reads that the generic pass does not see as
 // fd sees it, and the commands -x and -X run. -C makes fd chdir before it
-// reads anything, so the search paths, --ignore-file, --search-path, and the
-// commands' relative paths are resolved from it as well as from the working
-// directory (every -C given, though fd keeps only the last). -C's own value,
-// and --ignore-file's and --search-path's, are checked even when they do not
-// look like paths. Each command is checked as if invoked directly, with the
-// "{}" fd appends, so a command that writes (rm, cp) is held to the write
-// set as it is outside fd.
+// reads anything, so the search paths, --ignore-file, and --search-path are
+// resolved from it as well as from the working directory (every -C given,
+// though fd keeps only the last). -C's own value, and --ignore-file's and
+// --search-path's, are checked even when they do not look like paths. Each
+// command is checked as if invoked directly, with the "{}" fd appends, so
+// the paths in its words are held to the write set when it writes (cp {}
+// DEST); the results fd puts in it are not, as under find -exec. -C with a
+// command is refused by validateFdArgs; its paths are checked from every -C
+// here all the same.
 func checkFdPaths(args []string, workDir string, sets resolvedPathSets) error {
 	p := parseFd(args)
 	dirs := []string{workDir}

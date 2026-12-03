@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/gartnera/lite-sandbox/config"
 )
 
 // TestParseFd checks parseFd against how fd 9 and 10 (clap) read these
@@ -121,9 +123,36 @@ func TestValidate_Fd(t *testing.T) {
 		{command: `fd -x fd -x perl`, errMsg: `command "perl" is not allowed`},
 		// fd appends {} to a command without a placeholder, so a wrapper
 		// with no command of its own would run the result as its command.
-		{command: `fd -x env`, errMsg: `command "{}" is not allowed`},
-		{command: `fd -x timeout 5`, errMsg: `command "{}" is not allowed`},
-		{command: `fd -x env {{}}`, errMsg: `command "{{}}" is not allowed`},
+		{command: `fd -x env`, errMsg: `command name "{}" is built from the files fd finds`},
+		{command: `fd -x timeout 5`, errMsg: `command name "{}" is built from the files fd finds`},
+		{command: `fd -x {/} -e 1`, errMsg: `command name "{/}" is built from the files fd finds`},
+		{command: `fd -x env FOO=1 nice ./{/}`, errMsg: `command name "./{/}" is built from the files fd finds`},
+		// A result is put in the words after the command's validator saw
+		// them. {}, {.}, and {//} start with "./", "/", or the search path,
+		// but the basenames {/} and {/.} may start with "-" (a file named
+		// --to-command=id), and so may the others once the prefix is
+		// dropped or rewritten, or the search path starts with "-".
+		{command: `fd -x rm`},
+		{command: `fd -x rm {}`},
+		{command: `fd . src -X rm`},
+		{command: `fd -x cp {} {.}.bak`},
+		{command: `fd -x cat {/}`},
+		{command: `fd -x cp {} out/{/.}`}, // cp has no argument validator
+		{command: `fd -x timeout 5 cat {/.}`},
+		{command: `fd to-command -X tar -xf a.tar {/}`, errMsg: `holds a replace string`},
+		{command: `fd -x rm out/{/.}`, errMsg: `holds a replace string`},
+		{command: `fd -x timeout 5 rm {/}`, errMsg: `holds a replace string`},
+		{command: `fd '^-xperl$' -x fd 'evil\.pl$' {/}`, errMsg: `holds a replace string`},
+		{command: `fd --strip-cwd-prefix to-command -X tar -xf a.tar`, errMsg: `holds a replace string`},
+		{command: `fd --strip-cwd-prefix=never -x rm {}`, errMsg: `holds a replace string`},
+		{command: `fd -a --path-separator=- -x rm`, errMsg: `holds a replace string`},
+		{command: `fd x -x rm ';' -- -dir`, errMsg: `holds a replace string`},
+		{command: `fd --search-path=-dir -x rm {.}`, errMsg: `holds a replace string`},
+		{command: `fd --strip-cwd-prefix -x cat`},
+		// -C moves the command too: ./build.sh would be another file.
+		{command: `fd -C sub pat`},
+		{command: `fd -C sub -x ./build.sh`, errMsg: `fd -C/--base-directory with -x is not allowed`},
+		{command: `fd --base-directory=sub -X cat`, errMsg: `fd -C/--base-directory with -X is not allowed`},
 		// A placeholder in a wrapper's words could become its option.
 		{command: `fd -x env -{} cat`, errMsg: `holds a replace string before the command env runs`},
 		{command: `fd -x timeout {/} cat {}`, errMsg: `holds a replace string before the command timeout runs`},
@@ -150,6 +179,33 @@ func TestValidate_Fd(t *testing.T) {
 				t.Fatalf("error = %v, want one containing %q", err, tt.errMsg)
 			}
 		})
+	}
+}
+
+// TestValidate_FdDenylist: outside allowlist mode a command that is not
+// whitelisted runs, so a command name built from fd's results would get past
+// the deny list.
+func TestValidate_FdDenylist(t *testing.T) {
+	workDir := t.TempDir()
+	s, _ := newModeSandbox(t, config.ModeDenylist, workDir)
+	s.updateConfig(&config.Config{Mode: string(config.ModeDenylist), Commands: []config.CommandEntry{{Command: "perl", Allow: boolPtr(false)}}}, workDir)
+	for cmd, want := range map[string]string{
+		`fd '^perl$' -x {/} -e 1`:     `command name "{/}" is built`,
+		`fd '^perl$' -x env {/} -e 1`: `command name "{/}" is built`,
+		`fd -x perl -e 1`:             `perl`,
+		`fd -e txt -x wc -l`:          ``,
+		`fd '^-xperl$' -x fd x {/}`:   `holds a replace string`,
+	} {
+		err := s.ValidateCommand(cmd, workDir, []string{workDir}, []string{workDir})
+		if want == "" {
+			if err != nil {
+				t.Errorf("%s: %v", cmd, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error = %v, want one containing %q", cmd, err, want)
+		}
 	}
 }
 
@@ -259,5 +315,13 @@ func TestFdExecution(t *testing.T) {
 	}
 	if _, err := executeInDir(t, dir, "X=-xperl; "+name+" -e txt $X"); err == nil || !strings.Contains(err.Error(), `"perl" is not allowed`) {
 		t.Fatalf("%s $X with X=-xperl: %v", name, err)
+	}
+	// A file named -xperl, put by {/} into a nested fd's options, would
+	// make it run perl.
+	if err := os.WriteFile(filepath.Join(dir, "-xperl"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := executeInDir(t, dir, name+" '^-xperl$' -x "+name+" 'a\\.txt$' {/}"); err == nil || !strings.Contains(err.Error(), "holds a replace string") {
+		t.Fatalf("%s -x %s {/}: %q, %v", name, name, out, err)
 	}
 }
