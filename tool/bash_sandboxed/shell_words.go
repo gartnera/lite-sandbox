@@ -156,10 +156,11 @@ func isDollarQuoted(part syntax.WordPart) bool {
 	return false
 }
 
-// assignmentLike matches the start of a word bash reads as an assignment,
-// in which it also expands a ~ after the = or a : when the word is an
-// argument (outside POSIX mode): `bash a=~/x` runs the file a=$HOME/x.
-var assignmentLike = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+// assignmentLike matches the start of a word bash reads as an assignment
+// (a=, a+=, a[i]=), in which it also expands a ~ after the = or a : when the
+// word is an argument (outside POSIX mode): `bash a=~/x` runs the file
+// a=$HOME/x, and `bash a+=~+/x` the file a+=$PWD/x.
+var assignmentLike = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=`)
 
 // tildePrefix returns the tilde prefix bash expands at the start of w (~,
 // ~+, ~user, ...), up to its first unquoted /, and whether there is one:

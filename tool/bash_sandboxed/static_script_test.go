@@ -57,6 +57,10 @@ func TestValidateCommandStaticScriptForms(t *testing.T) {
 		`bash ~-/evil.sh`:         `write the path out`,
 		`source ~root/evil.sh`:    `write the path out`,
 		`bash a=~/evil.sh`:        `write the path out`,
+		`bash a+=~+/evil.sh`:      `write the path out`,
+		`source a+=~/evil.sh`:     `write the path out`,
+		`bash -c a+=~+`:           `cannot be checked`,
+		`eval echo a+=~+`:         `cannot be checked`,
 	}
 	static := WithStaticOnly(context.Background())
 	for cmd, want := range refused {
