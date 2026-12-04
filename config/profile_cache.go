@@ -66,10 +66,25 @@ func envFingerprint(keys []string) map[string]string {
 	return fp
 }
 
+// runtimeStaleGrace bounds how long past its expiry an entry may still be
+// served while another process is re-detecting it (see cachedDetect).
+const runtimeStaleGrace = time.Hour
+
 // cachedDetect returns the detection result for name from the persistent cache
 // when it is fresh and was produced under the same environment, otherwise runs
 // detect and refreshes the cache. Empty results are returned but not cached, so
 // a transient detection failure does not stick for the full TTL.
+//
+// An agent often fires many tool calls at once (reading 100+ files), each a
+// separate hook process, so an expired entry would otherwise be re-detected by
+// every one of them at the same moment: hundreds of milliseconds of `go env`
+// and `pnpm` per process, all competing for the CPU. Re-detection is therefore
+// serialized by a lock beside the cache file. The process that takes it
+// re-detects; the others reuse the just-expired entry (same environment,
+// within runtimeStaleGrace) instead of waiting, or, with no such entry, wait
+// for the lock and read what the holder wrote. Holding the lock across the
+// re-read, detect and write also keeps concurrent refreshes of different
+// entries from overwriting each other's results.
 func cachedDetect(name string, envKeys []string, detect func() []string) []string {
 	cachePath := runtimeCachePath()
 	if cachePath == "" {
@@ -77,8 +92,28 @@ func cachedDetect(name string, envKeys []string, detect func() []string) []strin
 	}
 	fp := envFingerprint(envKeys)
 	cache := loadRuntimeCache(cachePath)
-	if e, ok := cache.Entries[name]; ok && time.Now().Before(e.ExpiresAt) && maps.Equal(e.Env, fp) {
+	e, hit := cache.Entries[name]
+	hit = hit && maps.Equal(e.Env, fp)
+	now := time.Now()
+	if hit && now.Before(e.ExpiresAt) {
 		return e.Paths
+	}
+	stale := hit && now.Before(e.ExpiresAt.Add(runtimeStaleGrace))
+
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err == nil {
+		unlock, busy, ok := lockRuntimeCache(cachePath, !stale)
+		if busy && stale {
+			// Another process is re-detecting; its result lands shortly.
+			return e.Paths
+		}
+		if ok {
+			defer unlock()
+			// The holder we may have waited on has likely refreshed it.
+			cache = loadRuntimeCache(cachePath)
+			if e, hit := cache.Entries[name]; hit && maps.Equal(e.Env, fp) && time.Now().Before(e.ExpiresAt) {
+				return e.Paths
+			}
+		}
 	}
 	paths := detect()
 	if len(paths) == 0 {
