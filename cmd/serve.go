@@ -676,7 +676,7 @@ func runServe(opts serveOptions) error {
 }
 
 // serveWorkspace is what the MCP server sets up for its workspace — the
-// directory commands run in, whose per-directory config overrides apply: the
+// directory commands run in, whose scope applies: the
 // sandbox's config, the IMDS server, the docker and incus proxies, and the
 // config watcher. runServe starts it for its working directory, or, when the
 // workspace comes from the client's roots, on the first bash call.
@@ -694,7 +694,7 @@ type serveWorkspace struct {
 func (w *serveWorkspace) start(dir string) error {
 	sandbox := w.sandbox
 
-	// Resolve per-directory overrides once, here at the entrypoint, so the sandbox
+	// Resolve the matching scope once, here at the entrypoint, so the sandbox
 	// and the startup lifecycle (IMDS, docker) are all handed the same effective
 	// config for dir and none has to re-resolve.
 	cfg, err := config.LoadForDirectory(dir)
@@ -706,7 +706,7 @@ func (w *serveWorkspace) start(dir string) error {
 	}
 
 	// Start IMDS server if AWS uses IMDS (force_profile is set). cfg is already
-	// resolved for dir, so per-directory AWS overrides take effect. The lifecycle
+	// resolved for dir, so per-directory AWS scopes take effect. The lifecycle
 	// also reacts to config reloads below, starting or stopping the server as AWS
 	// settings change.
 	var awsCfg *config.AWSConfig
@@ -721,7 +721,7 @@ func (w *serveWorkspace) start(dir string) error {
 
 	// Start docker proxy if docker is enabled and usable (the docker command is
 	// only permitted under the OS sandbox, unless allow_unsandboxed is set). cfg is
-	// already resolved for dir, so a per-directory docker/os_sandbox override is
+	// already resolved for dir, so a per-directory docker/os_sandbox scope is
 	// honored here too.
 	if cfg != nil && cfg.Docker.DockerEnabled() && (cfg.OSSandboxEnabled() || cfg.Docker.AllowsUnsandboxed()) {
 		readPaths, writePaths := sandboxPaths(sandbox, dir)

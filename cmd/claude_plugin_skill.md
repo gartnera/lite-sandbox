@@ -44,7 +44,7 @@ original command.
 - Prefer the narrowest change: a project-scoped change (the default) over
   `--global`, a specific path over a parent directory, read over `--write`.
 - `--dir` is refused in a config request, and so are commands that work on the
-  config file as a whole (`config edit`, `config path`, `config overrides ...`).
+  config file as a whole (`config edit`, `config path`, `config scopes ...`).
   Ask the user to run those themselves.
 - If the user declines, don't ask again for the same change; explain what is
   blocked and offer alternatives.
@@ -54,7 +54,7 @@ original command.
 Commands that only read run without a prompt, for example:
 
 - `lite-sandbox config show` (what this project resolves to; `--global` for the
-  base config)
+  global config)
 - `lite-sandbox config paths list`, `lite-sandbox config mode show`
 - `lite-sandbox config --help`, `lite-sandbox config paths allow --help`
 
