@@ -122,12 +122,23 @@ var (
 // lookupCommand returns name's spec (see commandTable), or the plain
 // reader's.
 func lookupCommand(name string) *commandSpec {
-	commandSpecsOnce.Do(func() { commandSpecs = buildCommandSpecs(commandTable()) })
+	commandSpecsOnce.Do(func() {
+		table := commandTable()
+		for name, spec := range optionalCommands {
+			table[name] = spec
+		}
+		commandSpecs = buildCommandSpecs(table)
+	})
 	if sp, ok := commandSpecs[name]; ok {
 		return sp
 	}
 	return noSpec
 }
+
+// optionalCommands holds the specs of commands a build tag compiles in (js,
+// under the quickjs tag), registered from that file's init. Without the tag
+// the command has no spec and runs, if at all, as an ordinary host program.
+var optionalCommands = map[string]commandSpec{}
 
 // buildCommandSpecs fills in what a spec's argLayout derives.
 func buildCommandSpecs(table map[string]commandSpec) map[string]*commandSpec {

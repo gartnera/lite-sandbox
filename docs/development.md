@@ -9,6 +9,10 @@ lite-sandbox install    # Configure the detected agent CLIs
 
 `go build -o lite-sandbox` builds the binary in the working directory instead.
 
+The embedded JavaScript runtime ([`js`](profiles.md#quickjs-javascript)) is compiled in only with the
+`quickjs` build tag (`go build -tags quickjs`, `go test -tags quickjs ./...`); without it, nothing
+from modernc.org/quickjs or esbuild is linked.
+
 ## Development
 
 ```bash

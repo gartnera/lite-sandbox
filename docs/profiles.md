@@ -1,7 +1,8 @@
 # Toolchain Profiles
 
 A profile is a built-in preset of **commands** and **paths** for one toolchain:
-`go`, `pnpm`, `rust`, `deno`, `flutter`, `xcode`, `uv`, `gh`, `agent-browser`, and `montypython`. Profiles are
+`go`, `pnpm`, `rust`, `deno`, `flutter`, `xcode`, `uv`, `gh`, `agent-browser`, and `montypython`, plus
+[`quickjs`](#quickjs-javascript) in a binary built with the `quickjs` tag. Profiles are
 off by default and enabled one at a time:
 
 ```yaml
@@ -841,3 +842,82 @@ lite-sandbox config profiles disable montypython
 Each run is bounded by the bash tool's command timeout, a memory cap, a
 recursion limit, and a cap on filesystem operations per run. A program that
 exceeds one is stopped with a message naming the limit.
+
+## QuickJS (JavaScript)
+
+`js` runs JavaScript or TypeScript on [modernc.org/quickjs](https://pkg.go.dev/modernc.org/quickjs)
+(QuickJS translated to Go), embedded in lite-sandbox and run in-process. It is
+for agents that would rather write a script than a long command line: the
+program's only access to the host is running bash commands, each of which the
+sandbox validates exactly as it would a `bash -c` string.
+
+It is **not in the default binary**. Build with the `quickjs` tag to compile it
+in (about 10 MB larger):
+
+```bash
+go build -tags quickjs -o lite-sandbox
+```
+
+Even then it is off until the profile is enabled:
+
+```bash
+lite-sandbox config profiles enable quickjs
+```
+
+When it is on, the bash tool's description tells the agent about `js`, and
+`js --help` prints the API.
+
+### Running a program
+
+```bash
+js -e 'console.log((await $`git ls-files`).split("\n").length)'
+js script.ts arg1 arg2
+js <<'EOF'
+const [a, b] = await Promise.all([sh("go test ./a/..."), sh("go test ./b/...")]);
+console.log(a.code, b.code);
+EOF
+```
+
+TypeScript is accepted by stripping its types with esbuild: always for a `.ts`,
+`.mts` or `.cts` file or with `--ts`, and otherwise when the code does not parse
+as JavaScript. Nothing is type-checked. Top-level `await` works.
+
+### The API
+
+| Global | What it does |
+| --- | --- |
+| `sh(cmd, {stdin, check})` | Runs `cmd`, a string or an array of words (each quoted for you), and returns a Promise of `{stdout, stderr, code}`. A non-zero exit is a result, not an error, unless `check: true`, which rejects with a `ShellError`. |
+| `sh.sync(cmd, opts)` | The same, blocking. |
+| `` $`cmd ${x}` `` | Tagged template: interpolated values (and arrays of them) are shell-quoted. Rejects on a non-zero exit and resolves to stdout. `$.sync` blocks. |
+| `console.log/info/debug`, `console.error/warn` | Write to stdout and stderr. Objects are printed as JSON. |
+| `setTimeout`, `clearTimeout` | Timers. |
+| `argv` | The arguments after the program. |
+| `exit(code)` | Stops the program with that exit status. |
+
+Commands started by `sh()` run concurrently, up to 8 at a time.
+
+Use the tagged template or the array form for anything not written as a literal.
+`sh("cat " + name)` is parsed as shell after concatenation, so a file named
+`x; rm -rf src` becomes two commands. Both are still validated, so this can't get
+past the sandbox, but it can run something the program never meant to (anything
+the policy allows).
+
+### What it can't do
+
+There is no `require`, `import`, `fs`, `process`, `fetch` or environment. No
+QuickJS std/os module or module loader is installed. Anything else goes through
+`sh()`.
+
+### Limits
+
+- Commands are validated as `bash -c` strings are: the static checks, then the
+  runtime handlers, with the same path sets. **A refusal ends the program**,
+  whether or not the program catches it, as a denied OS call ends a Python one.
+- An approval of the `js` command line doesn't extend to the commands the
+  program computes, so an `ask` entry still applies to each of them.
+- The heap is capped at 256 MB. One run may start 10,000 commands, and each
+  command's stdout and stderr are captured up to 16 MB each.
+- The command timeout interrupts the program, whether it is computing or
+  waiting on commands.
+- `js` is refused in wrapped position (`xargs js`), like `python3`. A `commands`
+  allow entry for `js` runs the host's `js` instead.

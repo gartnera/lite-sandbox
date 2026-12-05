@@ -6,6 +6,7 @@
 go build -o lite-sandbox
 go test ./...
 OS_SANDBOX_TESTS=1 go test ./...                     # include real OS sandbox tests (needs bubblewrap on Linux)
+go test -tags quickjs ./...                          # include the optional js runtime (quickjs build tag)
 LITE_SANDBOX_E2E=1 go test ./e2e/mockedserver/ -v    # agent e2e against a mock model; run after security/validation/installer changes
 cd e2e/claude && uv run pytest -v                    # real-model e2e (needs API key)
 ```
