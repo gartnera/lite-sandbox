@@ -916,6 +916,59 @@ reject_redundant_cd: false
 Or use `lite-sandbox config redundant-cd enable|disable|show`. It can be set
 per directory with the overrides below.
 
+## Background long tasks
+
+An agent that runs a slow command (a full test suite, a build, a dev server)
+in the foreground blocks on it, and the bash tool's timeout allows up to 10
+minutes. To make the agent background anything slow instead:
+
+```yaml
+background_long_tasks: true   # default: false
+```
+
+It applies only to agents whose client runs background commands as
+[MCP tasks](background-processes.md), which wakes the agent when a background
+command finishes: today that is Claude Code, in the sessions where it uses
+them. Any other agent would not be woken by the command's exit, so an agent
+that ended its turn after backgrounding a command would never come back to
+it. Those agents keep the usual timeouts and are unaffected, which keeps the
+option safe to turn on in the config every agent shares.
+
+For an agent it applies to, a foreground `bash` call gets at most a
+**10-second** timeout:
+
+- A call without `timeout` gets 10 seconds instead of the usual 2 minutes.
+- A call with `timeout` over 10000 ms is refused before it runs.
+- A command that runs past the limit is stopped, as with any timeout.
+- Calls with `run_in_background: true` are not affected.
+
+The refusal and the timeout error both tell the agent to rerun the command
+with `run_in_background: true`, and how to follow it without blocking:
+
+1. **Wake up on an interval**: if the agent can schedule a wakeup, use it to
+   read the command's output file at an interval that fits the command.
+2. **Rely on the command's exit**: the agent is woken when the command
+   finishes, so it can carry on with other work or end its turn.
+3. **Wait for a condition**: start a second background command that exits
+   once the condition of interest holds, e.g.
+   `until grep -q 'listening on' <output file>; do sleep 2; done; echo ready`,
+   so its exit wakes the agent without waiting for the main command to finish.
+   If the condition may never hold, bound the loop and give up with a
+   non-zero exit, so the exit code says which happened.
+
+The `bash` tool's description in `tools/list` carries the same guidance while
+the option applies, so an agent that lists its tools with the option on knows
+the limit before its first call. Turning it on mid-session doesn't notify the
+agent; it learns of the limit from the first refusal or timeout instead.
+The timeout hint only follows a command the 10-second limit stopped, not one
+stopped by a shorter `timeout` the agent chose. `lite-sandbox config`
+[config requests](#config-requests-the-agent-runs-lite-sandbox-config-with-your-approval)
+are not held to the limit.
+
+Or use `lite-sandbox config background-long-tasks enable|disable|show`. It can
+be set per directory with the overrides below. It applies to the sandbox's
+`bash` MCP tool, not to an agent's built-in shell under `--bash-ast-hook-mode`.
+
 ## Local binary execution
 
 In `allowlist` mode, running a program by path (`./binary`, `../tool`,

@@ -213,6 +213,70 @@ func hideBackgroundControls(ctx context.Context, tools []mcp.Tool) []mcp.Tool {
 	return out
 }
 
+// longTaskTimeoutMs is config.LongTaskTimeout in the bash tool's unit.
+var longTaskTimeoutMs = float64(config.LongTaskTimeout.Milliseconds())
+
+// longTaskGuidance tells the agent, when background_long_tasks applies, to run
+// a command that may take longer than config.LongTaskTimeout in the
+// background, and how to follow it from there without blocking on it. It is
+// only given to clients that run background commands as MCP tasks, which wake
+// the agent when they exit (see longTasksApply).
+func longTaskGuidance() string {
+	return "Commands that may run longer than " + config.LongTaskTimeout.String() + " must run in the background: " +
+		"call bash with run_in_background: true (timeout does not apply there). " +
+		"Then, instead of blocking on it, follow it one of these ways:\n" +
+		"1. Wake up on an interval: if you can schedule a wakeup, use it to read the output file " +
+		"(e.g. `tail -n 50 <output file>`) at an interval that fits how fast the command progresses.\n" +
+		"2. Let the command's exit wake you: you are told when it finishes, with its exit code and the " +
+		"end of its output, so carry on with other work or end your turn until then.\n" +
+		"3. Wait for a condition: start a second background bash call that exits once the condition you care about holds, " +
+		"e.g. `until grep -q 'listening on' <output file>; do sleep 2; done; echo ready` " +
+		"(if the condition may never hold, bound it so its exit code tells which happened, e.g. " +
+		"`for i in $(seq 150); do grep -q 'listening on' <output file> && exit 0; sleep 2; done; exit 1`). " +
+		"Its exit wakes you as soon as the condition holds, without waiting for the main command to finish."
+}
+
+// longTasksApply reports whether background_long_tasks governs this request:
+// the option is on and the client runs background commands as MCP tasks. Only
+// such a client wakes the agent when a background command exits; any other
+// would leave an agent that ended its turn with nothing to bring it back, so
+// it keeps the usual foreground timeouts.
+func longTasksApply(ctx context.Context, sandbox *bash_sandboxed.Sandbox) bool {
+	return clientRunsTasks(ctx) && sandbox.RequiresBackgroundLongTasks()
+}
+
+// describeLongTasks rewrites the bash tool's description when
+// background_long_tasks applies (longTasksApply), so the agent learns the limit, and how
+// to follow a background command, before its first long call is refused. The
+// config can change while the server runs, so this is decided per tools/list.
+func describeLongTasks(sandbox *bash_sandboxed.Sandbox) server.ToolFilterFunc {
+	return func(ctx context.Context, tools []mcp.Tool) []mcp.Tool {
+		if !longTasksApply(ctx, sandbox) {
+			return tools
+		}
+		out := make([]mcp.Tool, len(tools))
+		copy(out, tools)
+		for i, t := range out {
+			if t.Name != "bash" {
+				continue
+			}
+			t.Description += "\n\n" + longTaskGuidance()
+			props := make(map[string]any, len(t.InputSchema.Properties))
+			for k, v := range t.InputSchema.Properties {
+				props[k] = v
+			}
+			props["timeout"] = map[string]any{
+				"type": "number",
+				"description": fmt.Sprintf("Optional timeout in milliseconds (max %gms, default %gms). Ignored when run_in_background is true; run anything that may take longer in the background.",
+					longTaskTimeoutMs, longTaskTimeoutMs),
+			}
+			t.InputSchema.Properties = props
+			out[i] = t
+		}
+		return out
+	}
+}
+
 func newMCPServer(sandbox *bash_sandboxed.Sandbox, opts serveOptions) *server.MCPServer {
 	s := server.NewMCPServer(
 		"lite-sandbox",
@@ -223,6 +287,7 @@ func newMCPServer(sandbox *bash_sandboxed.Sandbox, opts serveOptions) *server.MC
 		server.WithTasksExtension(),
 		server.WithTaskStart(opts.startBackgroundTask(sandbox)),
 		server.WithToolFilter(hideBackgroundControls),
+		server.WithToolFilter(describeLongTasks(sandbox)),
 	)
 
 	bashTool := mcp.NewTool(
@@ -277,6 +342,20 @@ func newMCPServer(sandbox *bash_sandboxed.Sandbox, opts serveOptions) *server.MC
 			}
 		}
 
+		// With background_long_tasks on, a foreground command from a client
+		// that runs MCP tasks gets at most config.LongTaskTimeout; asking for
+		// more is refused with how to run it in the background instead.
+		longTasks := !runInBackground && longTasksApply(ctx, sandbox)
+		if longTasks {
+			if _, set := args["timeout"].(float64); !set {
+				timeoutMs = longTaskTimeoutMs
+			} else if timeoutMs > longTaskTimeoutMs {
+				return mcp.NewToolResultError(fmt.Sprintf(
+					"timeout %gms exceeds the %gms foreground limit (background_long_tasks is enabled).\n%s",
+					timeoutMs, longTaskTimeoutMs, longTaskGuidance())), nil
+			}
+		}
+
 		readPaths, writePaths := sandboxPaths(sandbox, cwd)
 		ctx = opts.approveCall(ctx, sandbox, cwd, command)
 
@@ -298,7 +377,14 @@ func newMCPServer(sandbox *bash_sandboxed.Sandbox, opts serveOptions) *server.MC
 
 		output, err := sandbox.Execute(timeoutCtx, command, cwd, readPaths, writePaths)
 		if err != nil {
-			return mcp.NewToolResultError(opts.errorText(err)), nil
+			text := opts.errorText(err)
+			// Only when the limit itself stopped it: a shorter timeout the
+			// agent chose says nothing about whether the command is long.
+			if longTasks && timeoutMs >= longTaskTimeoutMs && ctx.Err() == nil && errors.Is(timeoutCtx.Err(), context.DeadlineExceeded) {
+				text += "\n\nThe command ran past the foreground limit (background_long_tasks is enabled). " +
+					"Run it again with run_in_background: true.\n" + longTaskGuidance()
+			}
+			return mcp.NewToolResultError(text), nil
 		}
 
 		return mcp.NewToolResultText(output), nil

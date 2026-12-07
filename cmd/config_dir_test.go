@@ -49,6 +49,9 @@ func TestConfigDir_EveryCommand(t *testing.T) {
 			if err := configCmdRun(t, configAuditEnableCmd); err != nil {
 				t.Fatalf("audit enable: %v", err)
 			}
+			if err := configCmdRun(t, configBackgroundLongTasksEnableCmd); err != nil {
+				t.Fatalf("background-long-tasks enable: %v", err)
+			}
 		})
 	})
 
@@ -59,11 +62,11 @@ func TestConfigDir_EveryCommand(t *testing.T) {
 
 	// Nothing landed in the base config.
 	if cfg.Git != nil || cfg.Profiles != nil || cfg.LocalBinaryExecution != nil ||
-		cfg.RejectRedundantCd != nil || cfg.Audit != nil {
+		cfg.RejectRedundantCd != nil || cfg.Audit != nil || cfg.BackgroundLongTasks != nil {
 		t.Fatalf("base config changed: %+v", cfg)
 	}
 
-	// One override carries all five sections.
+	// One override carries all six sections.
 	if len(cfg.Overrides) != 1 || cfg.Overrides[0].Path != dir {
 		t.Fatalf("overrides = %+v, want a single entry for %s", cfg.Overrides, dir)
 	}
@@ -84,10 +87,13 @@ func TestConfigDir_EveryCommand(t *testing.T) {
 	if !scoped.AuditEnabled() {
 		t.Error("audit should be on for the directory")
 	}
+	if !scoped.RequiresBackgroundLongTasks() {
+		t.Error("background_long_tasks should be on for the directory")
+	}
 
 	// Elsewhere the defaults still apply.
 	other := cfg.ForDirectory("/work/other")
-	if other.Git.GitRemoteWrite() || other.ProfileEnabled("go") || other.AuditEnabled() {
+	if other.Git.GitRemoteWrite() || other.ProfileEnabled("go") || other.AuditEnabled() || other.RequiresBackgroundLongTasks() {
 		t.Errorf("override leaked outside %s: %+v", dir, other)
 	}
 }
