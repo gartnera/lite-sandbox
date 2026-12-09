@@ -82,9 +82,10 @@ func TestRunInstallGrok(t *testing.T) {
 		Hooks map[string][]struct {
 			Matcher string `json:"matcher"`
 			Hooks   []struct {
-				Type    string `json:"type"`
-				Command string `json:"command"`
-				Timeout int    `json:"timeout"`
+				Type       string `json:"type"`
+				Command    string `json:"command"`
+				Timeout    int    `json:"timeout"`
+				FailClosed bool   `json:"failClosed"`
 			} `json:"hooks"`
 		} `json:"hooks"`
 	}
@@ -95,7 +96,7 @@ func TestRunInstallGrok(t *testing.T) {
 	if len(pre) != 1 || pre[0].Matcher != hook.GrokHookMatcher || len(pre[0].Hooks) != 1 {
 		t.Fatalf("unexpected PreToolUse hooks: %+v", pre)
 	}
-	if h := pre[0].Hooks[0]; h.Type != "command" || h.Command != bin+" hook" || h.Timeout != grokHookTimeoutSec {
+	if h := pre[0].Hooks[0]; h.Type != "command" || h.Command != bin+" hook" || h.Timeout != grokHookTimeoutSec || !h.FailClosed {
 		t.Errorf("unexpected hook handler: %+v", h)
 	}
 
@@ -269,8 +270,9 @@ func TestRunInstallGrokPlugin(t *testing.T) {
 		Hooks map[string][]struct {
 			Matcher string `json:"matcher"`
 			Hooks   []struct {
-				Command string `json:"command"`
-				Timeout int    `json:"timeout"`
+				Command    string `json:"command"`
+				Timeout    int    `json:"timeout"`
+				FailClosed bool   `json:"failClosed"`
 			} `json:"hooks"`
 		} `json:"hooks"`
 	}
@@ -279,7 +281,8 @@ func TestRunInstallGrokPlugin(t *testing.T) {
 	}
 	pre := hookDoc.Hooks["PreToolUse"]
 	if len(pre) != 1 || pre[0].Matcher != hook.GrokHookMatcher || len(pre[0].Hooks) != 1 ||
-		pre[0].Hooks[0].Command != `'/opt/lite sandbox/lite-sandbox' hook` || pre[0].Hooks[0].Timeout != grokHookTimeoutSec {
+		pre[0].Hooks[0].Command != `'/opt/lite sandbox/lite-sandbox' hook` || pre[0].Hooks[0].Timeout != grokHookTimeoutSec ||
+		!pre[0].Hooks[0].FailClosed {
 		t.Errorf("plugin hooks.json:\n%s", hooks)
 	}
 

@@ -3,6 +3,7 @@ package mockedserver
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -40,7 +41,8 @@ func grokShell(command string) mockmodel.ToolCall {
 //     rule must approve, since headless Grok cannot prompt), and the rules-file
 //     directive must have reached the model;
 //   - --bash-ast-hook-mode: no MCP server; the hook validates shell commands in
-//     place, rejecting curl and letting echo run, and still confines file reads.
+//     place, rejecting curl and letting echo run, and still confines file reads;
+//   - a hook that can't start: the file read is refused, not run.
 //
 // Each runs with lite-sandbox's plugin (the default), which carries the MCP
 // server and hook, and with --plugin=false, which writes them into Grok's
@@ -114,6 +116,45 @@ func testGrokModes(t *testing.T, flags []string) {
 		assertResult(t, results, 1, hookRejectedCommand)
 		assertResult(t, results, 2, allowedOutput)
 	})
+	t.Run("hook fails closed", func(t *testing.T) {
+		// The hook is all that confines Grok's file tools, so it is registered
+		// with "failClosed": true. Point it at a binary that doesn't exist:
+		// the read outside the project must be refused rather than run.
+		calls := []mockmodel.ToolCall{{Name: "read_file", Arguments: map[string]any{"target_file": outsideReadable}}}
+		model := runGrokConfigured(t, calls, breakGrokHook, flags...)
+		results := lastResults(t, model.Server)
+		if len(results) != 1 {
+			t.Fatalf("tool results = %q, want one for the read", results)
+		}
+		if strings.Contains(results[0], "localhost") {
+			t.Errorf("%s was read although the hook could not start: %q", outsideReadable, results[0])
+		}
+		// Refused for the right reason: the hook's failure, not something else.
+		assertResult(t, results, 0, grokHookFailedClosed)
+	})
+}
+
+// grokHookCommand matches the command of the hook the install registers.
+var grokHookCommand = regexp.MustCompile(`"command": "[^"]* hook"`)
+
+// breakGrokHook points the installed hook's command, in the plugin's
+// hooks.json or the --plugin=false hook file, at a binary that doesn't exist,
+// leaving the rest of the hook (its failClosed in particular) as installed.
+func breakGrokHook(t *testing.T, grokHome string, _ []string) {
+	t.Helper()
+	broken := 0
+	for _, f := range []string{"hooks/lite-sandbox.json", "plugins/lite-sandbox/hooks/hooks.json"} {
+		path := filepath.Join(grokHome, f)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		broken += len(grokHookCommand.FindAll(data, -1))
+		writeFile(t, path, grokHookCommand.ReplaceAllString(string(data), `"command": "/nonexistent/lite-sandbox hook"`))
+	}
+	if broken != 1 {
+		t.Fatalf("found %d hook commands under %s, want 1", broken, grokHome)
+	}
 }
 
 // Grok-specific fragments of the hook's deny reasons (see cmd/hook.go).
@@ -122,6 +163,10 @@ const (
 	hookOutsideReadable  = "outside the sandbox's readable paths"
 	grokHookTruncated    = "over Grok's 128 KiB hook limit"
 )
+
+// grokHookFailedClosed is a fragment of Grok's own denial when a failClosed
+// hook's run fails.
+const grokHookFailedClosed = "fail-closed hook"
 
 // outsideReadable is an existing file no default config lets the sandbox
 // read. It can't be a temp file: on macOS t.TempDir() is under the per-user

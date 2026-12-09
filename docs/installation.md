@@ -483,7 +483,7 @@ Re-running the install is idempotent. The plugin directory, hook file and rules 
 
 Things to know about Grok's hook runner:
 
-- **It fails open.** A hook that crashes or times out doesn't block the call. The installer sets a 30-second timeout (Grok's default is 5) and adds the shell deny rule as a backstop that holds even when the hook doesn't answer.
+- **It fails open unless told otherwise.** By default a hook that crashes, times out, or can't start doesn't block the call. The installer registers the hook with `"failClosed": true`, so Grok (1.0.71 or later) denies the call instead; older versions ignore the field and let such a call through. Because a hook entry whose binary is gone then blocks every tool it matches, rerun `install grok` after moving the binary, and remove the plugin (or the hook file) before deleting it. A run that exits 0 and prints nothing, which is how the hook defers, still lets the call through. The installer also sets a 30-second timeout (Grok's default is 5) and adds the shell deny rule as a backstop that holds even when the hook doesn't answer.
 - **It truncates large inputs.** A tool input over 128 KiB reaches the hook as a clipped string with no usable path or command. For the tools it governs, the hook denies such a call instead of deferring (except in `open` mode) and tells the model to split it, e.g. a large `write` into a smaller write plus edits. Arguments that don't decode (a path that isn't a string) are denied the same way, since Grok's own parsing may still accept them. Every path spelling a call sets is checked, and keys are matched case-sensitively, as Grok matches them.
 - **It clips deny reasons to 256 characters** before the model sees them, so lite-sandbox sends Grok shorter denials than Claude Code gets, with the verdict and the fix first. The audit log keeps the full reason.
 - **It also loads Claude Code's config** by default: hooks and permissions from `~/.claude/settings.json`, MCP servers from `~/.claude.json`, and `~/.claude/CLAUDE.md`. A Claude Code install of lite-sandbox with `--plugin=false` therefore also applies to Grok. The default Claude Code plugin install writes none of those files, so it doesn't; use `install grok` for Grok. The hook understands Grok's tool names whichever file registered it. If the two agents were installed in different modes, both hooks run and the first denial wins, and a default Claude Code install's `Bash` deny rule blocks Grok's shell too, even under `install grok --bash-ast-hook-mode`. Set `[compat.claude] hooks = false` (or `mcps`, `agents`) in `~/.grok/config.toml` to stop Grok reading them.
@@ -518,7 +518,7 @@ Then create `~/.grok/hooks/lite-sandbox.json`:
       {
         "matcher": "run_terminal_command|run_terminal_cmd|bash|monitor|read_file|hashline_read|read|grep|hashline_grep|grep_files|list_dir|glob|search_replace|hashline_edit|edit|write|image_edit|image_to_video|reference_to_video|apply_patch",
         "hooks": [
-          {"type": "command", "command": "/path/to/lite-sandbox hook", "timeout": 30}
+          {"type": "command", "command": "/path/to/lite-sandbox hook", "timeout": 30, "failClosed": true}
         ]
       }
     ]
