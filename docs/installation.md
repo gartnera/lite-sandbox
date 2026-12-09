@@ -439,6 +439,9 @@ Or, for the legacy JSON config (`~/.config/crush/crush.json`, required on Crush 
   },
   "permissions": {
     "allowed_tools": [
+      "mcp_lite-sandbox_bash",
+      "mcp_lite-sandbox_kill_shell",
+      "mcp_lite-sandbox_list_shells",
       "mcp__lite-sandbox__bash",
       "mcp__lite-sandbox__kill_shell",
       "mcp__lite-sandbox__list_shells"
@@ -446,6 +449,8 @@ Or, for the legacy JSON config (`~/.config/crush/crush.json`, required on Crush 
   }
 }
 ```
+
+The first three names are the ones Crush used before v0.105.0, which every release that needs `crush.json` does; the last three keep the rules working if the file outlives an upgrade.
 
 Then add a directive to `~/.config/crush/CRUSH.md` (global) or a project-level `CRUSH.md`:
 

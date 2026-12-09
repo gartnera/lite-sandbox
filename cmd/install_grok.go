@@ -44,9 +44,9 @@ const grokDirective = "# lite-sandbox\n\n" +
 	"the project are denied.\n"
 
 // grokHookTimeoutSec is the timeout on the registered hook. Grok defaults
-// PreToolUse hooks to 5 seconds and fails open on a timeout, so a boundary
-// check that runs git or runtime detection on a cold cache must not be cut
-// short.
+// PreToolUse hooks to 5 seconds, and a timeout denies the call (or, before
+// Grok 1.0.71, lets it run unchecked: see grokHookGroups), so a boundary check
+// that runs git or runtime detection on a cold cache must not be cut short.
 const grokHookTimeoutSec = 30
 
 // The permission rules live in a marker-delimited block appended to
