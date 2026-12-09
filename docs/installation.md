@@ -402,9 +402,9 @@ lite-sandbox install crush
 
 This edits Crush's **global** config in `~/.config/crush` (honoring `$XDG_CONFIG_HOME` and `$CRUSH_GLOBAL_CONFIG`):
 
-1. Registers the MCP server as `lite-sandbox` (stdio, `lite-sandbox serve-mcp`). Crush names MCP tools `mcp_<server>_<tool>`, so the sandbox shell appears as `mcp_lite-sandbox_bash`.
-2. Removes the built-in `bash` tool from the model's tool list with `permissions deny bash` (Crush's `options.disabled_tools`), and auto-allows the sandbox's tools (`mcp_lite-sandbox_bash`, `mcp_lite-sandbox_kill_shell`, `mcp_lite-sandbox_list_shells`) with `permissions allow` (`permissions.allowed_tools`) so they never prompt
-3. Adds a usage directive to `CRUSH.md`, the global context file Crush loads into every session
+1. Registers the MCP server as `lite-sandbox` (stdio, `lite-sandbox serve-mcp`). Crush names MCP tools `mcp__<server>__<tool>`, so the sandbox shell appears as `mcp__lite-sandbox__bash` (before Crush v0.105.0 the names were `mcp_<server>_<tool>`, and the shell `mcp_lite-sandbox_bash`).
+2. Removes the built-in `bash` tool from the model's tool list with `permissions deny bash` (Crush's `options.disabled_tools`), and auto-allows the sandbox's tools (`bash`, `kill_shell`, and `list_shells`, each under both spellings of its Crush name, so the rules hold whichever Crush release reads them) with `permissions allow` (`permissions.allowed_tools`) so they never prompt
+3. Adds a usage directive to `CRUSH.md`, the global context file Crush loads into every session. It names the tool both ways, and replaces the directive an install before the rename wrote
 
 Crush reads and merges two global config files: `crushrc` (Crush's current Bash-based format, introduced in v0.88.0) takes precedence over the deprecated `crush.json`. The installer edits whichever exists, `crushrc` if both do. If neither exists it creates a `crushrc`, or a `crush.json` if `crush --version` reports a release older than v0.88.0. In a `crushrc`, the settings go in a marked managed block at the end of the file, so `mcp add` overrides any earlier definition of the same server. In `crush.json`, the `mcp.lite-sandbox`, `options.disabled_tools`, and `permissions.allowed_tools` entries are edited in place. All other content is preserved and re-running is idempotent.
 
@@ -417,8 +417,10 @@ Add this to `~/.config/crush/crushrc` (replace the path with your built binary):
 ```bash
 mcp add lite-sandbox --type stdio --command /path/to/lite-sandbox --args serve-mcp
 permissions deny bash
-permissions allow mcp_lite-sandbox_bash mcp_lite-sandbox_kill_shell mcp_lite-sandbox_list_shells
+permissions allow mcp__lite-sandbox__bash mcp__lite-sandbox__kill_shell mcp__lite-sandbox__list_shells
 ```
+
+Crush before v0.105.0 names the tools `mcp_lite-sandbox_bash`, `mcp_lite-sandbox_kill_shell`, and `mcp_lite-sandbox_list_shells`; allow those instead there, or both sets, as the installer does.
 
 Or, for the legacy JSON config (`~/.config/crush/crush.json`, required on Crush releases before v0.88.0):
 
@@ -439,16 +441,21 @@ Or, for the legacy JSON config (`~/.config/crush/crush.json`, required on Crush 
     "allowed_tools": [
       "mcp_lite-sandbox_bash",
       "mcp_lite-sandbox_kill_shell",
-      "mcp_lite-sandbox_list_shells"
+      "mcp_lite-sandbox_list_shells",
+      "mcp__lite-sandbox__bash",
+      "mcp__lite-sandbox__kill_shell",
+      "mcp__lite-sandbox__list_shells"
     ]
   }
 }
 ```
 
+The first three names are the ones Crush used before v0.105.0, which every release that needs `crush.json` does; the last three keep the rules working if the file outlives an upgrade.
+
 Then add a directive to `~/.config/crush/CRUSH.md` (global) or a project-level `CRUSH.md`:
 
 ```markdown
-ALWAYS use the `mcp_lite-sandbox_bash` tool for running shell commands. The built-in `bash` tool is disabled and not available. The sandboxed tool is pre-approved and requires no permission prompts; it runs commands through lite-sandbox's AST validation and filesystem path boundaries.
+ALWAYS use the lite-sandbox MCP server's bash tool for running shell commands: `mcp__lite-sandbox__bash` (named `mcp_lite-sandbox_bash` before Crush v0.105.0). The built-in `bash` tool is disabled and not available. The sandboxed tool is pre-approved and requires no permission prompts; it runs commands through lite-sandbox's AST validation and filesystem path boundaries.
 ```
 
 Restart Crush after making these changes.
@@ -481,7 +488,7 @@ Re-running the install is idempotent. The plugin directory, hook file and rules 
 
 Things to know about Grok's hook runner:
 
-- **It fails open.** A hook that crashes or times out doesn't block the call. The installer sets a 30-second timeout (Grok's default is 5) and adds the shell deny rule as a backstop that holds even when the hook doesn't answer.
+- **It fails open unless told otherwise.** By default a hook that crashes, times out, or can't start doesn't block the call. The installer registers the hook with `"failClosed": true`, so Grok (1.0.71 or later) denies the call instead; older versions ignore the field and let such a call through. Because a hook entry whose binary is gone then blocks every tool it matches, rerun `install grok` after moving the binary, and remove the plugin (or the hook file) before deleting it. A run that exits 0 and prints nothing, which is how the hook defers, still lets the call through. The installer also sets a 30-second timeout (Grok's default is 5) and adds the shell deny rule as a backstop that holds even when the hook doesn't answer.
 - **It truncates large inputs.** A tool input over 128 KiB reaches the hook as a clipped string with no usable path or command. For the tools it governs, the hook denies such a call instead of deferring (except in `open` mode) and tells the model to split it, e.g. a large `write` into a smaller write plus edits. Arguments that don't decode (a path that isn't a string) are denied the same way, since Grok's own parsing may still accept them. Every path spelling a call sets is checked, and keys are matched case-sensitively, as Grok matches them.
 - **It clips deny reasons to 256 characters** before the model sees them, so lite-sandbox sends Grok shorter denials than Claude Code gets, with the verdict and the fix first. The audit log keeps the full reason.
 - **It also loads Claude Code's config** by default: hooks and permissions from `~/.claude/settings.json`, MCP servers from `~/.claude.json`, and `~/.claude/CLAUDE.md`. A Claude Code install of lite-sandbox with `--plugin=false` therefore also applies to Grok. The default Claude Code plugin install writes none of those files, so it doesn't; use `install grok` for Grok. The hook understands Grok's tool names whichever file registered it. If the two agents were installed in different modes, both hooks run and the first denial wins, and a default Claude Code install's `Bash` deny rule blocks Grok's shell too, even under `install grok --bash-ast-hook-mode`. Set `[compat.claude] hooks = false` (or `mcps`, `agents`) in `~/.grok/config.toml` to stop Grok reading them.
@@ -516,7 +523,7 @@ Then create `~/.grok/hooks/lite-sandbox.json`:
       {
         "matcher": "run_terminal_command|run_terminal_cmd|bash|monitor|read_file|hashline_read|read|grep|hashline_grep|grep_files|list_dir|glob|search_replace|hashline_edit|edit|write|image_edit|image_to_video|reference_to_video|apply_patch",
         "hooks": [
-          {"type": "command", "command": "/path/to/lite-sandbox hook", "timeout": 30}
+          {"type": "command", "command": "/path/to/lite-sandbox hook", "timeout": 30, "failClosed": true}
         ]
       }
     ]

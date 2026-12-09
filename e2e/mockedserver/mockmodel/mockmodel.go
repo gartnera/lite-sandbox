@@ -37,7 +37,7 @@ import (
 // ToolCall is one scripted function call the mock model issues.
 type ToolCall struct {
 	// Name is the tool (function) name as the harness exposes it to the model,
-	// e.g. "mcp_lite-sandbox_bash" (Crush) or "mcp__lite-sandbox__bash" (Claude
+	// e.g. "mcp__lite_sandbox__bash" (Codex) or "mcp__lite-sandbox__bash" (Claude
 	// Code).
 	Name string
 	// Arguments is JSON-marshalled into the call's arguments. For a tool that
