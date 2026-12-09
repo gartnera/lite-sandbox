@@ -21,7 +21,8 @@ func TestConfigureCrushRCNewFile(t *testing.T) {
 		crushBlockStart,
 		"mcp add lite-sandbox --type stdio --command /usr/local/bin/lite-sandbox --args serve-mcp\n",
 		"permissions deny bash\n",
-		"permissions allow mcp_lite-sandbox_bash mcp_lite-sandbox_kill_shell mcp_lite-sandbox_list_shells\n",
+		"permissions allow mcp_lite-sandbox_bash mcp_lite-sandbox_kill_shell mcp_lite-sandbox_list_shells " +
+			"mcp__lite-sandbox__bash mcp__lite-sandbox__kill_shell mcp__lite-sandbox__list_shells\n",
 		crushBlockEnd,
 	} {
 		if !strings.Contains(content, want) {
@@ -193,7 +194,8 @@ func TestConfigureCrushJSONPreservesExistingAndIsIdempotent(t *testing.T) {
 	if got := rawStrings(t, cfg, "options", "disabled_tools"); strings.Join(got, ",") != "sourcegraph,bash" {
 		t.Errorf("disabled_tools not extended exactly once, got %v", got)
 	}
-	want := "view,mcp_lite-sandbox_bash,mcp_lite-sandbox_kill_shell,mcp_lite-sandbox_list_shells"
+	want := "view,mcp_lite-sandbox_bash,mcp_lite-sandbox_kill_shell,mcp_lite-sandbox_list_shells," +
+		"mcp__lite-sandbox__bash,mcp__lite-sandbox__kill_shell,mcp__lite-sandbox__list_shells"
 	if got := rawStrings(t, cfg, "permissions", "allowed_tools"); strings.Join(got, ",") != want {
 		t.Errorf("allowed_tools not extended without duplicates, got %v", got)
 	}
@@ -372,4 +374,23 @@ func readFileIfExists(t *testing.T, path string) string {
 		t.Fatalf("failed to read %s: %v", path, err)
 	}
 	return string(data)
+}
+
+// TestConfigureCrushCRUSHMD_ReplacesLegacyDirective checks a reinstall swaps
+// the directive written for Crush's pre-v0.105.0 tool names for the current
+// one, in place, instead of leaving both in CRUSH.md.
+func TestConfigureCrushCRUSHMD_ReplacesLegacyDirective(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "CRUSH.md")
+	if err := os.WriteFile(path, []byte("# Mine\n\n"+crushLegacyDirective+"\n\nKeep this.\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := configureCrushCRUSHMD(tmpDir); err != nil {
+			t.Fatalf("configureCrushCRUSHMD failed: %v", err)
+		}
+	}
+	if got, want := readFile(t, path), "# Mine\n\n"+crushDirective+"\n\nKeep this.\n"; got != want {
+		t.Errorf("CRUSH.md = %q, want %q", got, want)
+	}
 }

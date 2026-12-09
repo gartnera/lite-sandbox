@@ -402,9 +402,9 @@ lite-sandbox install crush
 
 This edits Crush's **global** config in `~/.config/crush` (honoring `$XDG_CONFIG_HOME` and `$CRUSH_GLOBAL_CONFIG`):
 
-1. Registers the MCP server as `lite-sandbox` (stdio, `lite-sandbox serve-mcp`). Crush names MCP tools `mcp_<server>_<tool>`, so the sandbox shell appears as `mcp_lite-sandbox_bash`.
-2. Removes the built-in `bash` tool from the model's tool list with `permissions deny bash` (Crush's `options.disabled_tools`), and auto-allows the sandbox's tools (`mcp_lite-sandbox_bash`, `mcp_lite-sandbox_kill_shell`, `mcp_lite-sandbox_list_shells`) with `permissions allow` (`permissions.allowed_tools`) so they never prompt
-3. Adds a usage directive to `CRUSH.md`, the global context file Crush loads into every session
+1. Registers the MCP server as `lite-sandbox` (stdio, `lite-sandbox serve-mcp`). Crush names MCP tools `mcp__<server>__<tool>`, so the sandbox shell appears as `mcp__lite-sandbox__bash` (before Crush v0.105.0 the names were `mcp_<server>_<tool>`, and the shell `mcp_lite-sandbox_bash`).
+2. Removes the built-in `bash` tool from the model's tool list with `permissions deny bash` (Crush's `options.disabled_tools`), and auto-allows the sandbox's tools (`bash`, `kill_shell`, and `list_shells`, each under both spellings of its Crush name, so the rules hold whichever Crush release reads them) with `permissions allow` (`permissions.allowed_tools`) so they never prompt
+3. Adds a usage directive to `CRUSH.md`, the global context file Crush loads into every session. It names the tool both ways, and replaces the directive an install before the rename wrote
 
 Crush reads and merges two global config files: `crushrc` (Crush's current Bash-based format, introduced in v0.88.0) takes precedence over the deprecated `crush.json`. The installer edits whichever exists, `crushrc` if both do. If neither exists it creates a `crushrc`, or a `crush.json` if `crush --version` reports a release older than v0.88.0. In a `crushrc`, the settings go in a marked managed block at the end of the file, so `mcp add` overrides any earlier definition of the same server. In `crush.json`, the `mcp.lite-sandbox`, `options.disabled_tools`, and `permissions.allowed_tools` entries are edited in place. All other content is preserved and re-running is idempotent.
 
@@ -417,8 +417,10 @@ Add this to `~/.config/crush/crushrc` (replace the path with your built binary):
 ```bash
 mcp add lite-sandbox --type stdio --command /path/to/lite-sandbox --args serve-mcp
 permissions deny bash
-permissions allow mcp_lite-sandbox_bash mcp_lite-sandbox_kill_shell mcp_lite-sandbox_list_shells
+permissions allow mcp__lite-sandbox__bash mcp__lite-sandbox__kill_shell mcp__lite-sandbox__list_shells
 ```
+
+Crush before v0.105.0 names the tools `mcp_lite-sandbox_bash`, `mcp_lite-sandbox_kill_shell`, and `mcp_lite-sandbox_list_shells`; allow those instead there, or both sets, as the installer does.
 
 Or, for the legacy JSON config (`~/.config/crush/crush.json`, required on Crush releases before v0.88.0):
 
@@ -437,9 +439,9 @@ Or, for the legacy JSON config (`~/.config/crush/crush.json`, required on Crush 
   },
   "permissions": {
     "allowed_tools": [
-      "mcp_lite-sandbox_bash",
-      "mcp_lite-sandbox_kill_shell",
-      "mcp_lite-sandbox_list_shells"
+      "mcp__lite-sandbox__bash",
+      "mcp__lite-sandbox__kill_shell",
+      "mcp__lite-sandbox__list_shells"
     ]
   }
 }
@@ -448,7 +450,7 @@ Or, for the legacy JSON config (`~/.config/crush/crush.json`, required on Crush 
 Then add a directive to `~/.config/crush/CRUSH.md` (global) or a project-level `CRUSH.md`:
 
 ```markdown
-ALWAYS use the `mcp_lite-sandbox_bash` tool for running shell commands. The built-in `bash` tool is disabled and not available. The sandboxed tool is pre-approved and requires no permission prompts; it runs commands through lite-sandbox's AST validation and filesystem path boundaries.
+ALWAYS use the lite-sandbox MCP server's bash tool for running shell commands: `mcp__lite-sandbox__bash` (named `mcp_lite-sandbox_bash` before Crush v0.105.0). The built-in `bash` tool is disabled and not available. The sandboxed tool is pre-approved and requires no permission prompts; it runs commands through lite-sandbox's AST validation and filesystem path boundaries.
 ```
 
 Restart Crush after making these changes.

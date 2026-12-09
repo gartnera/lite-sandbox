@@ -12,9 +12,9 @@ import (
 	"github.com/gartnera/lite-sandbox/e2e/mockedserver/mockmodel"
 )
 
-// crushSandboxTool is the sandbox bash tool under Crush's mcp_<server>_<tool>
-// naming.
-const crushSandboxTool = "mcp_lite-sandbox_bash"
+// crushSandboxTool is the sandbox bash tool under Crush's mcp__<server>__<tool>
+// naming (mcp_<server>_<tool> before v0.105.0).
+const crushSandboxTool = "mcp__lite-sandbox__bash"
 
 // TestCrush drives Crush through `lite-sandbox install crush` and a
 // non-interactive `crush run`. It proves Crush (1) loads the generated config,
