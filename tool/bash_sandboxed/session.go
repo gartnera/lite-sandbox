@@ -39,6 +39,9 @@ type Session struct {
 	// (interp.BackgroundContext), so a job started with & outlives the line
 	// that started it, as in an interactive shell, until Close or a reset.
 	stopJobs context.CancelFunc
+	// stuck is set when ss.runner is a runner whose Run was abandoned and
+	// could not be replaced; it may still be running.
+	stuck bool
 }
 
 // NewSession starts a session in workDir. stdin may be nil (no input); a
@@ -97,6 +100,7 @@ func (ss *Session) reset(dir string) error {
 	}
 	ss.runner = runner
 	ss.stopJobs = stopJobs
+	ss.stuck = false
 	ss.dir = dir
 	return nil
 }
@@ -105,6 +109,10 @@ func (ss *Session) reset(dir string) error {
 // up, and waits briefly for them to end. The session must not be used after.
 func (ss *Session) Close() {
 	ss.stopJobs()
+	if ss.stuck {
+		// WaitBackground may only follow a Run that returned.
+		return
+	}
 	done := make(chan struct{})
 	go func() {
 		ss.runner.WaitBackground()
@@ -118,6 +126,39 @@ func (ss *Session) Close() {
 	case <-done:
 	case <-timer.C:
 	}
+}
+
+// detachBackgroundStdin gives every asynchronous statement in f (cmd &) that
+// does not redirect its standard input itself `< /dev/null`, as POSIX
+// specifies for a shell without job control (bash does the same when not
+// interactive). The interpreter would otherwise hand the job the session's
+// stdin, the terminal, which the prompt reads while the job runs on.
+func detachBackgroundStdin(f *syntax.File) {
+	syntax.Walk(f, func(node syntax.Node) bool {
+		st, ok := node.(*syntax.Stmt)
+		if !ok || !st.Background || redirectsStdin(st) {
+			return true
+		}
+		st.Redirs = append(st.Redirs, &syntax.Redirect{
+			Op:   syntax.RdrIn,
+			Word: &syntax.Word{Parts: []syntax.WordPart{&syntax.Lit{Value: os.DevNull}}},
+		})
+		return true
+	})
+}
+
+// redirectsStdin reports whether st redirects its standard input itself.
+func redirectsStdin(st *syntax.Stmt) bool {
+	for _, r := range st.Redirs {
+		if r.N != nil && r.N.Value != "0" {
+			continue
+		}
+		switch r.Op {
+		case syntax.RdrIn, syntax.RdrInOut, syntax.DplIn, syntax.Hdoc, syntax.DashHdoc, syntax.WordHdoc:
+			return true
+		}
+	}
+	return false
 }
 
 // Dir returns the session's current working directory.
@@ -155,6 +196,9 @@ func (ss *Session) Run(ctx context.Context, command string) (status int, exited 
 	if err := ss.validate(ctx, f); err != nil {
 		return 1, false, fmt.Errorf("validation failed: %w", err)
 	}
+	// Jobs outlive their line here, so one must not read the terminal the
+	// prompt reads next.
+	detachBackgroundStdin(f)
 
 	ctx = context.WithValue(ctx, sandboxPathsKey, &sandboxPaths{
 		readAllowedPaths:  ss.readPaths,
@@ -195,6 +239,8 @@ func (ss *Session) Run(ctx context.Context, command string) (status int, exited 
 			// its state, so it cannot run the next command: start over with a
 			// fresh one where the session last was.
 			if rerr := ss.reset(ss.dir); rerr != nil {
+				// ss.runner is still the stuck one: Close must not wait on it.
+				ss.stuck = true
 				return 130, false, rerr
 			}
 			return 130, false, errors.New("command did not stop; shell state was reset")

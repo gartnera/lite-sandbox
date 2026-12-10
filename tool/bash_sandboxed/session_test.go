@@ -7,19 +7,22 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // newTestSession starts a session in a fresh directory, which is also its
 // whole read and write boundary, capturing the commands' output.
-func newTestSession(t *testing.T, s *Sandbox) (*Session, string, *bytes.Buffer) {
+func newTestSession(t *testing.T, s *Sandbox) (*Session, string, *lockedBuffer) {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out bytes.Buffer
+	var out lockedBuffer
 	sess, err := s.NewSession(dir, []string{dir}, []string{dir}, nil, &out, &out)
 	if err != nil {
 		t.Fatal(err)
@@ -31,9 +34,34 @@ func newTestSession(t *testing.T, s *Sandbox) (*Session, string, *bytes.Buffer) 
 	return sess, dir, &out
 }
 
+// lockedBuffer is a bytes.Buffer safe for the session's background jobs to
+// write to while a test reads or resets it.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *lockedBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
+}
+
 // runInSession runs command in sess, failing the test on an error, and returns what it
 // printed and its status.
-func runInSession(t *testing.T, sess *Session, out *bytes.Buffer, command string) (string, int) {
+func runInSession(t *testing.T, sess *Session, out *lockedBuffer, command string) (string, int) {
 	t.Helper()
 	out.Reset()
 	status, exited, err := sess.Run(context.Background(), command)
@@ -100,7 +128,7 @@ func TestSessionRefusalEndsOnlyTheLine(t *testing.T) {
 	if err == nil || exited || status == 0 {
 		t.Fatalf("static refusal: status %d, exited %v, err %v", status, exited, err)
 	}
-	if out.Len() != 0 {
+	if out.String() != "" {
 		t.Errorf("static refusal ran part of the line: %q", out.String())
 	}
 
@@ -199,9 +227,77 @@ func TestSessionBackgroundJobs(t *testing.T) {
 	if _, _, err := sess.Run(context.Background(), "sleep 30 &"); err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
 	sess.Close()
-	if elapsed := time.Since(start); elapsed > 10*time.Second {
-		t.Errorf("Close took %v with a job running", elapsed)
+	// Close returns after its grace period whether or not the job ended;
+	// the job must have, so WaitBackground returns at once.
+	done := make(chan struct{})
+	go func() {
+		sess.runner.WaitBackground()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Error("the job still runs after Close")
+	}
+}
+
+// TestDetachBackgroundStdin: an asynchronous statement reads /dev/null, not
+// the session's stdin, unless it redirects its stdin itself.
+func TestDetachBackgroundStdin(t *testing.T) {
+	cases := map[string]string{
+		"cat &":                   "</dev/null cat &",
+		"cat <in &":               "cat <in &",
+		"cat 0<in &":              "cat 0<in &",
+		"cat 2<in &":              "cat 2<in </dev/null &",
+		"cat <<<x &":              "cat <<<x &",
+		"a | b &":                 "a | b </dev/null &",
+		"cat":                     "cat",
+		"f() { cat & }":           "f() { </dev/null cat & }",
+		"(sleep 1 &); x=$(cat &)": "(</dev/null sleep 1 &); x=$(</dev/null cat &)",
+	}
+	for in, want := range cases {
+		f, err := ParseBash(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		detachBackgroundStdin(f)
+		var b strings.Builder
+		if err := syntax.NewPrinter(syntax.SingleLine(true)).Print(&b, f); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(b.String()); got != want {
+			t.Errorf("%s: got %q, want %q", in, got, want)
+		}
+	}
+
+	// End to end: the job reads nothing from the session's stdin.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if _, err := w.WriteString("typed at the prompt\n"); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newTestSandbox()
+	defer s.Close()
+	var out bytes.Buffer
+	sess, err := s.NewSession(dir, []string{dir}, []string{dir}, r, &out, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	if _, _, err := sess.Run(context.Background(), "cat > got &"); err != nil {
+		t.Fatal(err)
+	}
+	sess.runner.WaitBackground()
+	if b, _ := os.ReadFile(filepath.Join(dir, "got")); len(b) != 0 {
+		t.Errorf("background job read the session's stdin: %q", b)
 	}
 }
