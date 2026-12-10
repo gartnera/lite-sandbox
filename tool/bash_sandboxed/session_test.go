@@ -24,7 +24,10 @@ func newTestSession(t *testing.T, s *Sandbox) (*Session, string, *bytes.Buffer) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() {
+		sess.Close()
+		s.Close()
+	})
 	return sess, dir, &out
 }
 
@@ -171,5 +174,34 @@ func TestExecuteBareCdOutsideBoundary(t *testing.T) {
 	out, err := newTestSandbox().Execute(context.Background(), "cd; ls", dir, []string{dir}, []string{dir})
 	if err == nil {
 		t.Fatalf("bare cd out of the boundary ran: %q", out)
+	}
+}
+
+// TestSessionBackgroundJobs: a job started with & outlives its line, even
+// one whose context is cancelled (Ctrl-C), as in an interactive shell; later
+// lines see it with jobs and stop it with kill, and Close stops the rest.
+func TestSessionBackgroundJobs(t *testing.T) {
+	sess, _, out := newTestSession(t, newTestSandbox())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	if _, _, err := sess.Run(ctx, "sleep 30 &"); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+
+	if got, _ := runInSession(t, sess, out, "jobs"); !strings.Contains(got, "Running") || !strings.Contains(got, "sleep 30") {
+		t.Errorf("jobs after the starting line ended = %q, want sleep 30 running", got)
+	}
+	if got, _ := runInSession(t, sess, out, `kill %1; wait %1; echo "status=$?"`); got != "status=143\n" {
+		t.Errorf("kill %%1 = %q, want status=143", got)
+	}
+
+	if _, _, err := sess.Run(context.Background(), "sleep 30 &"); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	sess.Close()
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("Close took %v with a job running", elapsed)
 	}
 }

@@ -72,7 +72,11 @@ terminal. Commands read from a pipe can't be approved, so they are refused.
 
 - Commands run in the sandbox's interpreter ([`mvdan.cc/sh`](https://github.com/mvdan/sh)),
   not bash, and only the commands the config allows run. The interpreter
-  implements most of bash. It has no job control (`fg`, `bg`, Ctrl-Z) and no
+  implements most of bash. A job started with `&` keeps running after its
+  line ends, and Ctrl-C on a later line doesn't stop it; `jobs`, `wait`,
+  `disown`, and `kill %N` (or `kill $!`) work on it, and exiting the shell
+  stops it. `kill` reaches only the shell's own jobs, not other processes
+  (use `pkill` under the OS sandbox). There is no `fg`, `bg`, or Ctrl-Z, and no
   aliases.
 - After Ctrl-C, `$?` holds the interrupted command's own exit status, not
   bash's 130.

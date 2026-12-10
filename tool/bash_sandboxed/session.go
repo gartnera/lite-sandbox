@@ -35,6 +35,10 @@ type Session struct {
 	// back from the runner then; it seeds a replacement runner when a Run
 	// had to be abandoned (see Run).
 	dir string
+	// stopJobs cancels the context the runner's background jobs follow
+	// (interp.BackgroundContext), so a job started with & outlives the line
+	// that started it, as in an interactive shell, until Close or a reset.
+	stopJobs context.CancelFunc
 }
 
 // NewSession starts a session in workDir. stdin may be nil (no input); a
@@ -70,22 +74,50 @@ func (ss *Session) reset(dir string) error {
 	if ss.stdin != nil {
 		stdin = ss.stdin
 	}
+	jobsCtx, stopJobs := context.WithCancel(context.Background())
 	opts := []interp.RunnerOption{
 		interp.Dir(dir),
 		interp.StdIO(stdin, ss.stdout, ss.stderr),
 		interp.Env(expand.ListEnviron(awsBaseEnv(s.commandBaseEnv(), imdsEndpoint, imdsRegion)...)),
+		interp.BackgroundContext(jobsCtx),
 	}
 	opts = append(opts, s.buildSecurityHandlers(ss.readPaths, ss.writePaths, useOSSandbox)...)
 	runner, err := interp.New(opts...)
 	if err != nil {
+		stopJobs()
 		return fmt.Errorf("failed to create interpreter: %w", err)
 	}
 	// Run never resets a runner that has been reset once, so state persists
 	// from here on.
 	runner.Reset()
+	// A replaced runner was abandoned as stuck: stop its jobs, without
+	// waiting on it.
+	if ss.stopJobs != nil {
+		ss.stopJobs()
+	}
 	ss.runner = runner
+	ss.stopJobs = stopJobs
 	ss.dir = dir
 	return nil
+}
+
+// Close stops the session's background jobs, as a shell's exit hangs them
+// up, and waits briefly for them to end. The session must not be used after.
+func (ss *Session) Close() {
+	ss.stopJobs()
+	done := make(chan struct{})
+	go func() {
+		ss.runner.WaitBackground()
+		close(done)
+	}()
+	// A job stuck the way an abandoned Run is (see executeWithInterp) would
+	// never return.
+	timer := time.NewTimer(runnerKillGracePeriod)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	}
 }
 
 // Dir returns the session's current working directory.
