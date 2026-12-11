@@ -8,8 +8,18 @@ import (
 	"testing"
 )
 
-func TestDetectDockerSocket_DockerHost(t *testing.T) {
+func isolateDockerContext(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("DOCKER_CONFIG", "")
 	t.Setenv("DOCKER_CONTEXT", "")
+	t.Setenv("DOCKER_HOST", "")
+	return filepath.Join(home, ".docker")
+}
+
+func TestDetectDockerSocket_DockerHost(t *testing.T) {
+	isolateDockerContext(t)
 	t.Setenv("DOCKER_HOST", "unix:///custom/docker.sock")
 	if got := DetectDockerSocket(); got != "/custom/docker.sock" {
 		t.Fatalf("DOCKER_HOST not honored: got %q", got)
@@ -23,16 +33,12 @@ func TestDetectDockerSocket_DockerHost(t *testing.T) {
 }
 
 func TestDetectDockerSocket_Context(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("DOCKER_HOST", "")
-	t.Setenv("DOCKER_CONTEXT", "")
+	dockerDir := isolateDockerContext(t)
 
 	// Active context "orbstack" -> ~/.docker/contexts/meta/<sha256(name)>/meta.json
 	const ctxName = "orbstack"
 	const sock = "/Users/alex/.orbstack/run/docker.sock"
 
-	dockerDir := filepath.Join(home, ".docker")
 	if err := os.MkdirAll(dockerDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/gartnera/lite-sandbox/config"
 	"github.com/spf13/cobra"
@@ -38,15 +37,9 @@ var gitSetCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key := args[0]
-		valStr := strings.ToLower(args[1])
-		var val bool
-		switch valStr {
-		case "true":
-			val = true
-		case "false":
-			val = false
-		default:
-			return fmt.Errorf("value must be 'true' or 'false', got %q", args[1])
+		val, err := parseBool(args[1])
+		if err != nil {
+			return err
 		}
 
 		cfg, err := loadConfig()

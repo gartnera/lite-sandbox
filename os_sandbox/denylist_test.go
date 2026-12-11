@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/gartnera/lite-sandbox/internal/testenv"
 )
 
 // TestBuildBwrapArgs_DenylistPosture checks the denylist-mode layout: the home
@@ -79,7 +81,7 @@ func TestBuildBwrapArgs_AllowlistUnchanged(t *testing.T) {
 }
 
 func TestMaskSourceFile(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	testenv.IsolateCache(t)
 	p := maskSourceFile()
 	if p == "/dev/null" {
 		t.Fatal("expected a mask file to be created")

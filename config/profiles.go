@@ -2,10 +2,10 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -400,7 +400,7 @@ func (e ProfileEntry) Validate() error {
 	if !ok {
 		return fmt.Errorf("unknown profile %q (known: %s)", e.Name, strings.Join(ProfileNames(), ", "))
 	}
-	for _, name := range sortedKeys(e.Options) {
+	for _, name := range slices.Sorted(maps.Keys(e.Options)) {
 		if _, ok := p.Option(name); !ok {
 			return fmt.Errorf("profile %q has no option %q%s", e.Name, name, optionList(p))
 		}
@@ -417,33 +417,6 @@ func optionList(p Profile) string {
 		names[i] = o.Name
 	}
 	return " (options: " + strings.Join(names, ", ") + ")"
-}
-
-func sortedKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// validateProfiles rejects a malformed profiles entry on the base config or
-// any override, so a typo cannot silently enable nothing.
-func (c *Config) validateProfiles() error {
-	for _, e := range c.Profiles {
-		if err := e.Validate(); err != nil {
-			return err
-		}
-	}
-	for _, o := range c.Overrides {
-		for _, e := range o.Profiles {
-			if err := e.Validate(); err != nil {
-				return fmt.Errorf("override %q: %w", o.Path, err)
-			}
-		}
-	}
-	return nil
 }
 
 // profileEntry returns the last profiles entry naming name, which is the one

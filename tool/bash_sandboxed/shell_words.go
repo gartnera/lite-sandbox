@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/gartnera/lite-sandbox/internal/shellword"
 )
 
 // shellWord is a word's value once the shell removes its quotes, and whether
@@ -60,80 +62,8 @@ func literalWord(w *syntax.Word) (shellWord, syntax.WordPart) {
 		out.val = w.Lit()
 		return out, nil
 	}
-	var sb strings.Builder
-	for _, part := range w.Parts {
-		switch p := part.(type) {
-		case *syntax.Lit:
-			v, glob := unescapeUnquoted(p.Value)
-			sb.WriteString(v)
-			out.glob = out.glob || glob
-		case *syntax.SglQuoted:
-			if p.Dollar {
-				return out, p
-			}
-			sb.WriteString(p.Value)
-		case *syntax.DblQuoted:
-			if p.Dollar {
-				return out, p
-			}
-			for _, dp := range p.Parts {
-				lit, ok := dp.(*syntax.Lit)
-				if !ok {
-					return out, dp
-				}
-				sb.WriteString(unescapeDoubleQuoted(lit.Value))
-			}
-		default:
-			return out, part
-		}
-	}
-	out.val = sb.String()
-	return out, nil
-}
-
-// unescapeUnquoted removes the backslashes of an unquoted word part and
-// reports whether it has an unescaped glob character or brace expansion
-// (a { other than find's {} placeholder).
-func unescapeUnquoted(s string) (string, bool) {
-	var sb strings.Builder
-	glob := false
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c == '\\' && i+1 < len(s) {
-			i++
-			if s[i] != '\n' {
-				sb.WriteByte(s[i])
-			}
-			continue
-		}
-		switch c {
-		case '*', '?', '[':
-			glob = true
-		case '{':
-			if !strings.HasPrefix(s[i:], "{}") {
-				glob = true
-			}
-		}
-		sb.WriteByte(c)
-	}
-	return sb.String(), glob
-}
-
-// unescapeDoubleQuoted removes the backslashes that escape a character
-// inside double quotes ($, `, ", \, and a newline).
-func unescapeDoubleQuoted(s string) string {
-	var sb strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) && strings.IndexByte("$`\"\\\n", s[i+1]) >= 0 {
-			i++
-			if s[i] != '\n' {
-				sb.WriteByte(s[i])
-			}
-			continue
-		}
-		sb.WriteByte(s[i])
-	}
-	return sb.String()
+	value, glob, bad := shellword.Decode(w, shellword.Bash)
+	return shellWord{val: value, glob: glob}, bad
 }
 
 // isExtGlob reports whether part, one literalWord returned as not literal

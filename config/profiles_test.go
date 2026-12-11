@@ -25,7 +25,7 @@ profiles:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.validateProfiles(); err != nil {
+	if err := validateEntries(cfg.Profiles); err != nil {
 		t.Fatal(err)
 	}
 	if !cfg.ProfileEnabled("go") || !cfg.ProfileEnabled("deno") || cfg.ProfileEnabled("montypython") {

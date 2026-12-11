@@ -306,7 +306,7 @@ func (p *Policy) checkDiskConfinement(name, src string, allowed []string) error 
 // working on instances carrying volatile state. Pass nil currents to check
 // everything, as on create.
 func (p *Policy) checkChanges(newCfg, curCfg map[string]string, newDevs, curDevs map[string]map[string]string, vm bool) error {
-	for _, k := range sortedKeys(newCfg) {
+	for _, k := range slices.Sorted(maps.Keys(newCfg)) {
 		if cur, ok := curCfg[k]; ok && cur == newCfg[k] {
 			continue
 		}
@@ -314,7 +314,7 @@ func (p *Policy) checkChanges(newCfg, curCfg map[string]string, newDevs, curDevs
 			return err
 		}
 	}
-	for _, name := range sortedKeys(newDevs) {
+	for _, name := range slices.Sorted(maps.Keys(newDevs)) {
 		if cur, ok := curDevs[name]; ok && maps.Equal(cur, newDevs[name]) {
 			continue
 		}
@@ -323,8 +323,4 @@ func (p *Policy) checkChanges(newCfg, curCfg map[string]string, newDevs, curDevs
 		}
 	}
 	return nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	return slices.Sorted(maps.Keys(m))
 }

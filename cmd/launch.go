@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/gartnera/lite-sandbox/config"
+	"github.com/gartnera/lite-sandbox/internal/selfupdate"
 )
 
 var launchWithToolHook bool
@@ -197,13 +198,9 @@ func runLaunch(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	binPath, err := os.Executable()
+	binPath, err := selfupdate.ExecutablePath()
 	if err != nil {
-		return fmt.Errorf("failed to get executable path: %w", err)
-	}
-	binPath, err = filepath.EvalSymlinks(binPath)
-	if err != nil {
-		return fmt.Errorf("failed to resolve symlinks: %w", err)
+		return err
 	}
 
 	agentPath, err := exec.LookPath(target.bin)
