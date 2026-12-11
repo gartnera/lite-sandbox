@@ -195,7 +195,7 @@ lite-sandbox install claude --plugin=false --bash-ast-hook-mode                 
 lite-sandbox install claude --plugin=false --with-tool-hook --bash-ast-hook-mode # AST-check Bash + confine Read/Write/Edit
 ```
 
-In this mode the hook parses each `Bash` and `Monitor` command and checks it against the same whitelist and path boundaries as the bash tool. It allows the command without a permission prompt if it passes and denies it with the validation error if it doesn't; a passing command that runs a [command that asks first](configuration.md#commands-that-ask-first) gets Claude Code's permission prompt instead (Codex, which runs a tool call it is answered `ask` for instead of asking, gets a denial: the hook recognizes its events by the `turn_id` and `model` fields Codex adds). **`Bash` and `Monitor` still run unsandboxed.** There is no runtime enforcement, only the static check, so this is weaker than running commands through the MCP tool (see [Built-in tool boundaries](#built-in-tool-boundaries)). Since nothing is redirected to the MCP tool, this mode **does not configure the MCP server** (no MCP allow, no `CLAUDE.md` directive). On its own it governs only `Bash` and `Monitor`; add `--with-tool-hook` to also confine the built-in `Read`/`Write`/`Edit` tools.
+In this mode the hook parses each `Bash` and `Monitor` command and checks it against the same whitelist and path boundaries as the bash tool. It allows the command without a permission prompt if it passes and denies it with the validation error if it doesn't; a passing command that runs a [command that asks first](configuration.md#commands-that-ask-first) gets Claude Code's permission prompt instead (Codex, which doesn't support `ask` (before 0.173.0 it runs the call instead of asking; since then the hook's `onFailure = "block"` refuses it without a reason), gets a denial: the hook recognizes its events by the `turn_id` and `model` fields Codex adds). **`Bash` and `Monitor` still run unsandboxed.** There is no runtime enforcement, only the static check, so this is weaker than running commands through the MCP tool (see [Built-in tool boundaries](#built-in-tool-boundaries)). Since nothing is redirected to the MCP tool, this mode **does not configure the MCP server** (no MCP allow, no `CLAUDE.md` directive). On its own it governs only `Bash` and `Monitor`; add `--with-tool-hook` to also confine the built-in `Read`/`Write`/`Edit` tools.
 
 <a id="always-load"></a>
 
@@ -237,9 +237,9 @@ lite-sandbox install codex
 This:
 1. Registers the MCP server under `[mcp_servers.lite-sandbox]` in `~/.codex/config.toml`, with `default_tools_approval_mode = "approve"` so Codex auto-approves the sandboxed tools, and `omit_tools_from = ["deferred"]` (Codex's equivalent of Claude's `alwaysLoad`; see [`--always-load`](#always-load)). A per-call Codex prompt would be redundant since lite-sandbox is itself the boundary. Only this server's tools are affected. Older Codex versions that don't know these keys ignore them.
 2. Adds a usage directive to `~/.codex/AGENTS.md` pointing Codex to the sandboxed `bash` tool
-3. Registers a `PreToolUse` hook (`[[hooks.PreToolUse]]`) that blocks Codex's built-in shell and redirects it to the sandboxed MCP tool
+3. Registers a `PreToolUse` hook (`[[hooks.PreToolUse]]`) that blocks Codex's built-in shell and redirects it to the sandboxed MCP tool. The hook is registered with `onFailure = "block"`, so if it can't start (a `lite-sandbox` binary that was moved or deleted), times out, or exits with an unexpected code, Codex (0.173.0 or later) refuses the call instead of running it unchecked. Older versions ignore the key and let such a call through. Because a hook entry whose binary is gone then blocks every tool it matches, remove the managed hook block from `config.toml` before deleting the binary, or rerun `install codex` from the binary's new location after moving it. The hook doesn't answer Codex with `permissionDecision: "allow"`, which Codex doesn't support and counts as a failed run: a call it would allow for Claude Code (a validated command, an in-bounds write) is left to Codex's own approval instead.
 
-> **Trust the hook.** Codex skips hooks it hasn't been told to trust. Trust is recorded against the hook's exact definition, so a new or changed hook does nothing until you open Codex, run `/hooks`, and trust the lite-sandbox entry. Do this again after reinstalling with a different mode or binary path. Codex runs the hook command through a shell, so the installer shell-quotes the binary path when it needs quoting (a directory with a space, say, is written as `'/Users/Jane Doe/bin/lite-sandbox' hook`); earlier versions wrote such a path unquoted, which split at the space so the hook never ran. Reinstall and trust the quoted entry. An ordinary path is written as before, so its trust carries over. Non-interactive runs (`codex exec`) can pass `--dangerously-bypass-hook-trust` instead. Until the hook is trusted, the built-in shell is *not* blocked, though the MCP server and `AGENTS.md` directive still work. Hooks also require `[features] hooks` to be enabled, which is the default.
+> **Trust the hook.** Codex skips hooks it hasn't been told to trust. Trust is recorded against the hook's exact definition, so a new or changed hook does nothing until you open Codex, run `/hooks`, and trust the lite-sandbox entry. Do this again whenever a reinstall changes it: a different mode or binary path, or a lite-sandbox upgrade that changes the entry (as adding `onFailure` did). Codex runs the hook command through a shell, so the installer shell-quotes the binary path when it needs quoting (a directory with a space, say, is written as `'/Users/Jane Doe/bin/lite-sandbox' hook`); earlier versions wrote such a path unquoted, which split at the space so the hook never ran. Reinstall and trust the quoted entry. An ordinary path is written as before, so its trust carries over. Non-interactive runs (`codex exec`) can pass `--dangerously-bypass-hook-trust` instead. Until the hook is trusted, the built-in shell is *not* blocked, though the MCP server and `AGENTS.md` directive still work. Hooks also require `[features] hooks` to be enabled, which is the default.
 
 Both files honor `CODEX_HOME` (`$CODEX_HOME` when set, otherwise `~/.codex`). They are edited as text, so your existing tables, ordering, and comments are preserved. The `[mcp_servers.lite-sandbox]` table is rewritten in place and the hook lives in a marked managed block, so re-running the install (including to switch modes) is idempotent.
 
@@ -402,9 +402,9 @@ lite-sandbox install crush
 
 This edits Crush's **global** config in `~/.config/crush` (honoring `$XDG_CONFIG_HOME` and `$CRUSH_GLOBAL_CONFIG`):
 
-1. Registers the MCP server as `lite-sandbox` (stdio, `lite-sandbox serve-mcp`). Crush names MCP tools `mcp_<server>_<tool>`, so the sandbox shell appears as `mcp_lite-sandbox_bash`.
-2. Removes the built-in `bash` tool from the model's tool list with `permissions deny bash` (Crush's `options.disabled_tools`), and auto-allows the sandbox's tools (`mcp_lite-sandbox_bash`, `mcp_lite-sandbox_kill_shell`, `mcp_lite-sandbox_list_shells`) with `permissions allow` (`permissions.allowed_tools`) so they never prompt
-3. Adds a usage directive to `CRUSH.md`, the global context file Crush loads into every session
+1. Registers the MCP server as `lite-sandbox` (stdio, `lite-sandbox serve-mcp`). Crush names MCP tools `mcp__<server>__<tool>`, so the sandbox shell appears as `mcp__lite-sandbox__bash` (before Crush v0.105.0 the names were `mcp_<server>_<tool>`, and the shell `mcp_lite-sandbox_bash`).
+2. Removes the built-in `bash` tool from the model's tool list with `permissions deny bash` (Crush's `options.disabled_tools`), and auto-allows the sandbox's tools (`bash`, `kill_shell`, and `list_shells`, each under both spellings of its Crush name, so the rules hold whichever Crush release reads them) with `permissions allow` (`permissions.allowed_tools`) so they never prompt
+3. Adds a usage directive to `CRUSH.md`, the global context file Crush loads into every session. It names the tool both ways, and replaces the directive an install before the rename wrote
 
 Crush reads and merges two global config files: `crushrc` (Crush's current Bash-based format, introduced in v0.88.0) takes precedence over the deprecated `crush.json`. The installer edits whichever exists, `crushrc` if both do. If neither exists it creates a `crushrc`, or a `crush.json` if `crush --version` reports a release older than v0.88.0. In a `crushrc`, the settings go in a marked managed block at the end of the file, so `mcp add` overrides any earlier definition of the same server. In `crush.json`, the `mcp.lite-sandbox`, `options.disabled_tools`, and `permissions.allowed_tools` entries are edited in place. All other content is preserved and re-running is idempotent.
 
@@ -417,8 +417,10 @@ Add this to `~/.config/crush/crushrc` (replace the path with your built binary):
 ```bash
 mcp add lite-sandbox --type stdio --command /path/to/lite-sandbox --args serve-mcp
 permissions deny bash
-permissions allow mcp_lite-sandbox_bash mcp_lite-sandbox_kill_shell mcp_lite-sandbox_list_shells
+permissions allow mcp__lite-sandbox__bash mcp__lite-sandbox__kill_shell mcp__lite-sandbox__list_shells
 ```
+
+Crush before v0.105.0 names the tools `mcp_lite-sandbox_bash`, `mcp_lite-sandbox_kill_shell`, and `mcp_lite-sandbox_list_shells`; allow those instead there, or both sets, as the installer does.
 
 Or, for the legacy JSON config (`~/.config/crush/crush.json`, required on Crush releases before v0.88.0):
 
@@ -439,16 +441,21 @@ Or, for the legacy JSON config (`~/.config/crush/crush.json`, required on Crush 
     "allowed_tools": [
       "mcp_lite-sandbox_bash",
       "mcp_lite-sandbox_kill_shell",
-      "mcp_lite-sandbox_list_shells"
+      "mcp_lite-sandbox_list_shells",
+      "mcp__lite-sandbox__bash",
+      "mcp__lite-sandbox__kill_shell",
+      "mcp__lite-sandbox__list_shells"
     ]
   }
 }
 ```
 
+The first three names are the ones Crush used before v0.105.0, which every release that needs `crush.json` does; the last three keep the rules working if the file outlives an upgrade.
+
 Then add a directive to `~/.config/crush/CRUSH.md` (global) or a project-level `CRUSH.md`:
 
 ```markdown
-ALWAYS use the `mcp_lite-sandbox_bash` tool for running shell commands. The built-in `bash` tool is disabled and not available. The sandboxed tool is pre-approved and requires no permission prompts; it runs commands through lite-sandbox's AST validation and filesystem path boundaries.
+ALWAYS use the lite-sandbox MCP server's bash tool for running shell commands: `mcp__lite-sandbox__bash` (named `mcp_lite-sandbox_bash` before Crush v0.105.0). The built-in `bash` tool is disabled and not available. The sandboxed tool is pre-approved and requires no permission prompts; it runs commands through lite-sandbox's AST validation and filesystem path boundaries.
 ```
 
 Restart Crush after making these changes.
@@ -481,7 +488,7 @@ Re-running the install is idempotent. The plugin directory, hook file and rules 
 
 Things to know about Grok's hook runner:
 
-- **It fails open.** A hook that crashes or times out doesn't block the call. The installer sets a 30-second timeout (Grok's default is 5) and adds the shell deny rule as a backstop that holds even when the hook doesn't answer.
+- **It fails open unless told otherwise.** By default a hook that crashes, times out, or can't start doesn't block the call. The installer registers the hook with `"failClosed": true`, so Grok (1.0.71 or later) denies the call instead; older versions ignore the field and let such a call through. Because a hook entry whose binary is gone then blocks every tool it matches, rerun `install grok` after moving the binary, and remove the plugin (or the hook file) before deleting it. A run that exits 0 and prints nothing, which is how the hook defers, still lets the call through. The installer also sets a 30-second timeout (Grok's default is 5) and adds the shell deny rule as a backstop that holds even when the hook doesn't answer.
 - **It truncates large inputs.** A tool input over 128 KiB reaches the hook as a clipped string with no usable path or command. For the tools it governs, the hook denies such a call instead of deferring (except in `open` mode) and tells the model to split it, e.g. a large `write` into a smaller write plus edits. Arguments that don't decode (a path that isn't a string) are denied the same way, since Grok's own parsing may still accept them. Every path spelling a call sets is checked, and keys are matched case-sensitively, as Grok matches them.
 - **It clips deny reasons to 256 characters** before the model sees them, so lite-sandbox sends Grok shorter denials than Claude Code gets, with the verdict and the fix first. The audit log keeps the full reason.
 - **It also loads Claude Code's config** by default: hooks and permissions from `~/.claude/settings.json`, MCP servers from `~/.claude.json`, and `~/.claude/CLAUDE.md`. A Claude Code install of lite-sandbox with `--plugin=false` therefore also applies to Grok. The default Claude Code plugin install writes none of those files, so it doesn't; use `install grok` for Grok. The hook understands Grok's tool names whichever file registered it. If the two agents were installed in different modes, both hooks run and the first denial wins, and a default Claude Code install's `Bash` deny rule blocks Grok's shell too, even under `install grok --bash-ast-hook-mode`. Set `[compat.claude] hooks = false` (or `mcps`, `agents`) in `~/.grok/config.toml` to stop Grok reading them.
@@ -516,7 +523,7 @@ Then create `~/.grok/hooks/lite-sandbox.json`:
       {
         "matcher": "run_terminal_command|run_terminal_cmd|bash|monitor|read_file|hashline_read|read|grep|hashline_grep|grep_files|list_dir|glob|search_replace|hashline_edit|edit|write|image_edit|image_to_video|reference_to_video|apply_patch",
         "hooks": [
-          {"type": "command", "command": "/path/to/lite-sandbox hook", "timeout": 30}
+          {"type": "command", "command": "/path/to/lite-sandbox hook", "timeout": 30, "failClosed": true}
         ]
       }
     ]
@@ -789,4 +796,4 @@ The hook itself is **fail-open**: on an internal error (unparseable event, missi
 
 This mode configures no MCP server, adds no `Bash` deny, and writes no `CLAUDE.md` directive. On its own it matches only `Bash` and `Monitor`; with `--with-tool-hook` it uses the full matcher, so both are AST-checked and `Read`/`Write`/`Edit` are confined to the sandbox's paths. Switching install modes is idempotent: a later `install`, `--with-tool-hook`, or `--bash-ast-hook-mode` replaces the previous lite-sandbox hook entry.
 
-> **Trade-off: `Bash` runs unsandboxed.** The hook checks the command statically, then the real `Bash` tool runs it unsandboxed. Without runtime enforcement, it misses what the MCP tool's interpreter catches during execution: the `OpenHandler` and expansion checks (e.g. `cat $VAR`), and reads of paths that don't exist at validation time. The AST whitelist (no `curl`/`nc`/`exec`/shell escapes/etc.) and static checks on literal path arguments still apply in full, including inside a literal `bash -c` string or `eval` script; one known only after expansion (`eval "$cmd"`, `eval echo *`) is not checked, and an unquoted glob or brace in a `bash -c` string or a script path (`bash -c 'cmd'*`, `source ./lib{a,b}.sh`) is refused. For the strongest enforcement, use the default or `--with-tool-hook` modes, which run commands through the sandbox.
+> **Trade-off: `Bash` runs unsandboxed.** The hook checks the command statically, then the real `Bash` tool runs it unsandboxed. Without runtime enforcement, it misses what the MCP tool's interpreter catches during execution: the `OpenHandler` and expansion checks (e.g. `cat $VAR`), and reads of paths that don't exist at validation time. The AST whitelist (no `curl`/`nc`/`exec`/shell escapes/etc.) and static checks on literal path arguments still apply in full, including inside a literal `bash -c` string or `eval` script; one known only after expansion (`eval "$cmd"`) is not checked, and an unquoted glob or brace, or `$'...'`/`$"..."` quoting, in a `bash -c` string, a script path, or an `eval` word (`bash -c 'cmd'*`, `source ./lib{a,b}.sh`, `bash -c $'cmd'`, `eval echo *`, `eval x=~+`) is refused. A path argument's, redirect target's, or script path's leading `~` or `~+` is read as the hook's `$HOME` or working directory (`cat ~/x`, `dd if=~/x`, `bash ~/x.sh`, `source ~+/x.sh`), and one the check can't resolve (`~-`, `~user`) is refused. For a path argument or redirect target, that holds even after a `HOME=` or `cd` earlier on the line. A command line that may change the working directory (`cd`, `pushd`, `popd`, `PWD=`) has its relative and `~+` script paths refused (`cd sub && bash ./x.sh`), and one that may set `HOME` (`HOME=`, `export HOME=`, `read HOME`) its `~` ones, since the check can't tell which file the shell runs; write the absolute path instead. A `cd` inside an `eval` or a sourced file counts, as does an `eval` whose text is known only at runtime (`eval cd $D`), a `cd` into the working directory itself (under `set -P` it may land elsewhere), and a `cd` anywhere on the line, even after the script, since a loop or function can run it again. A command or variable named only at runtime (`$c sub`, `export ${n}ME=x`) is not seen, like the dynamic names above. For the strongest enforcement, use the default or `--with-tool-hook` modes, which run commands through the sandbox.

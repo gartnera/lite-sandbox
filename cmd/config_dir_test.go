@@ -60,7 +60,7 @@ func TestConfigDir_EveryCommand(t *testing.T) {
 	// Nothing landed in the global config.
 	if cfg.Git != nil || cfg.Profiles != nil || cfg.LocalBinaryExecution != nil ||
 		cfg.RejectRedundantCd != nil || cfg.Audit != nil {
-		t.Fatalf("base config changed: %+v", cfg)
+		t.Fatalf("global config changed: %+v", cfg)
 	}
 
 	// One scope carries all five sections.

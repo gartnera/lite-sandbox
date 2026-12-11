@@ -148,3 +148,20 @@ func askWrappedError(name, entry string) error {
 			"on its own, not under find -exec, xargs, env, timeout or xcrun; run it directly",
 		name, entry))
 }
+
+type staticOnlyKey struct{}
+
+// WithStaticOnly marks ctx, for ValidateCommandContext, as a check no
+// runtime check follows: --bash-ast-hook-mode's, whose command the agent's
+// own shell runs. What the static check would otherwise leave to the
+// runtime layer, because only the expanded words show it (eval echo *), is
+// refused there instead.
+func WithStaticOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, staticOnlyKey{}, true)
+}
+
+// staticOnly reports whether ctx is marked by WithStaticOnly.
+func staticOnly(ctx context.Context) bool {
+	v, _ := ctx.Value(staticOnlyKey{}).(bool)
+	return v
+}

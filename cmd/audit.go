@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -147,7 +148,7 @@ func printReport(w io.Writer, rep *audit.Report, path string, mode config.Mode, 
 	if len(rep.Blocked) == 0 {
 		fmt.Fprintln(w, "  none")
 	}
-	for _, rule := range sortedKeys(rep.Blocked) {
+	for _, rule := range slices.Sorted(maps.Keys(rep.Blocked)) {
 		fmt.Fprintf(w, "  %-20s %d\n", rule, rep.Blocked[rule])
 	}
 
@@ -155,12 +156,12 @@ func printReport(w io.Writer, rep *audit.Report, path string, mode config.Mode, 
 	if len(rep.WouldBlock) == 0 {
 		fmt.Fprintln(w, "  none")
 	}
-	for _, m := range sortedKeys(rep.WouldBlock) {
+	for _, m := range slices.Sorted(maps.Keys(rep.WouldBlock)) {
 		fmt.Fprintf(w, "  %-20s %d\n", m, rep.WouldBlock[m])
 	}
 
 	fmt.Fprintln(w, "\nTop subjects by rule:")
-	for _, rule := range sortedKeys(rep.Subjects) {
+	for _, rule := range slices.Sorted(maps.Keys(rep.Subjects)) {
 		fmt.Fprintf(w, "  %s\n", rule)
 		for _, sc := range rep.Subjects[rule] {
 			flag := ""
@@ -177,13 +178,4 @@ func printReport(w io.Writer, rep *audit.Report, path string, mode config.Mode, 
 			fmt.Fprintf(w, "  %5d  %s\n         %s\n", s.Count, audit.Sanitize(s.Command), audit.Sanitize(s.Reason))
 		}
 	}
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

@@ -46,7 +46,8 @@ without configuration. It still enforces scope and protects shared state:
   rejected, including after variable expansion.
 - The per-command validators still apply: `git push` (unless
   `git.remote_write`), `pnpm publish`, `cargo publish`, `find -delete`,
-  `tar --to-command`, `find -exec`, and the other blocked flags.
+  `tar --to-command`, and the other blocked flags, and the checks on the
+  commands wrappers such as `find -exec` run.
 - The [command deny list](configuration.md#denied-commands) still applies and
   overrides every allowed command. Its built-in entries stop the agent from
   running the sandbox's own `config`/`install`/`update`/`hook` subcommands to

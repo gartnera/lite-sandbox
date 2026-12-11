@@ -52,6 +52,24 @@ var dockerShowCmd = &cobra.Command{
 	},
 }
 
+// enableDocker applies a permission or socket change to the existing
+// Docker section, preserving any other settings.
+func enableDocker(change func(*config.DockerConfig)) (*config.DockerConfig, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Docker == nil {
+		cfg.Docker = &config.DockerConfig{}
+	}
+	cfg.Docker.Enabled = new(true)
+	change(cfg.Docker)
+	if err := saveConfig(cfg); err != nil {
+		return nil, err
+	}
+	return cfg.Docker, nil
+}
+
 var dockerEnableSocket string
 
 var dockerEnableCmd = &cobra.Command{
@@ -67,28 +85,19 @@ In this mode:
 
 Use --socket to point at a non-default upstream Docker socket.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, err := loadConfig()
+		docker, err := enableDocker(func(d *config.DockerConfig) {
+			if dockerEnableSocket != "" {
+				d.SocketPath = dockerEnableSocket
+			}
+		})
 		if err != nil {
 			return err
 		}
 
-		if cfg.Docker == nil {
-			cfg.Docker = &config.DockerConfig{}
-		}
-		t := true
-		cfg.Docker.Enabled = &t
-		if dockerEnableSocket != "" {
-			cfg.Docker.SocketPath = dockerEnableSocket
-		}
-
-		if err := saveConfig(cfg); err != nil {
-			return err
-		}
-
 		fmt.Println("Docker enabled via filtering proxy")
-		fmt.Printf("  Upstream socket: %s\n", cfg.Docker.UpstreamSocket())
+		fmt.Printf("  Upstream socket: %s\n", docker.UpstreamSocket())
 		fmt.Println("  Privileged containers are blocked (use 'config docker allow-privileged' to permit)")
-		if !cfg.Docker.AllowsUnsandboxed() {
+		if !docker.AllowsUnsandboxed() {
 			fmt.Println("  Requires the OS sandbox (enable os_sandbox, or 'config docker allow-unsandboxed')")
 		}
 		return nil
@@ -109,19 +118,8 @@ bind-mount policy.
 Setting this accepts that weaker, bypassable boundary. Prefer enabling
 os_sandbox instead.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, err := loadConfig()
+		_, err := enableDocker(func(d *config.DockerConfig) { d.AllowUnsandboxed = new(true) })
 		if err != nil {
-			return err
-		}
-
-		if cfg.Docker == nil {
-			cfg.Docker = &config.DockerConfig{}
-		}
-		t := true
-		cfg.Docker.Enabled = &t
-		cfg.Docker.AllowUnsandboxed = &t
-
-		if err := saveConfig(cfg); err != nil {
 			return err
 		}
 
@@ -140,19 +138,8 @@ unconfined security options through the docker proxy.
 This significantly weakens the sandbox boundary; a privileged container can
 escape to the host. Use only when you understand the risk.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, err := loadConfig()
+		_, err := enableDocker(func(d *config.DockerConfig) { d.AllowPrivileged = new(true) })
 		if err != nil {
-			return err
-		}
-
-		if cfg.Docker == nil {
-			cfg.Docker = &config.DockerConfig{}
-		}
-		t := true
-		cfg.Docker.Enabled = &t
-		cfg.Docker.AllowPrivileged = &t
-
-		if err := saveConfig(cfg); err != nil {
 			return err
 		}
 
@@ -174,19 +161,8 @@ a meaningful weakening of isolation — a container sharing the host PID, networ
 or IPC namespace can observe and interfere with host processes, networking, and
 shared memory. Use only when you understand the risk.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, err := loadConfig()
+		_, err := enableDocker(func(d *config.DockerConfig) { d.AllowHostNamespaces = new(true) })
 		if err != nil {
-			return err
-		}
-
-		if cfg.Docker == nil {
-			cfg.Docker = &config.DockerConfig{}
-		}
-		t := true
-		cfg.Docker.Enabled = &t
-		cfg.Docker.AllowHostNamespaces = &t
-
-		if err := saveConfig(cfg); err != nil {
 			return err
 		}
 

@@ -252,32 +252,20 @@ func ValidateSSHHost(h string) error {
 	return nil
 }
 
-// validateSSH rejects a malformed ssh section on the global config or any
-// scope.
 func (c *Config) validateSSH() error {
-	check := func(s *SSHConfig) error {
-		if s == nil {
-			return nil
-		}
-		seen := map[string]bool{}
-		for _, h := range s.Hosts {
-			if err := h.Validate(); err != nil {
-				return err
-			}
-			if seen[h.MergeKey()] {
-				return fmt.Errorf("ssh host %q is listed twice; combine the entries into one", h.Host)
-			}
-			seen[h.MergeKey()] = true
-		}
+	s := c.SSH
+	if s == nil {
 		return nil
 	}
-	if err := check(c.SSH); err != nil {
-		return err
-	}
-	for _, o := range c.Scopes {
-		if err := check(o.SSH); err != nil {
-			return fmt.Errorf("scope %q: %w", o.Path, err)
+	seen := map[string]bool{}
+	for _, h := range s.Hosts {
+		if err := h.Validate(); err != nil {
+			return err
 		}
+		if seen[h.MergeKey()] {
+			return fmt.Errorf("ssh host %q is listed twice; combine the entries into one", h.Host)
+		}
+		seen[h.MergeKey()] = true
 	}
 	return nil
 }

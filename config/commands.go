@@ -149,29 +149,6 @@ func (e CommandEntry) SameCommand(c string) bool {
 // statement, as it is everywhere else.
 func (e CommandEntry) MergeKey() string { return e.Text() }
 
-// validateCommands rejects a malformed commands entry on the global config or
-// any scope, so a typo cannot silently allow or deny nothing.
-func (c *Config) validateCommands() error {
-	if err := validateCommandEntries(c.Commands); err != nil {
-		return err
-	}
-	for _, o := range c.Scopes {
-		if err := validateCommandEntries(o.Commands); err != nil {
-			return fmt.Errorf("scope %q: %w", o.Path, err)
-		}
-	}
-	return nil
-}
-
-func validateCommandEntries(entries []CommandEntry) error {
-	for _, e := range entries {
-		if err := e.Validate(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // commandsWhere returns the deprecated list followed by the commands of the
 // entries matching pred, which is how every accessor below reads both
 // spellings at once: a config still using extra_commands and one using
@@ -277,46 +254,15 @@ func (c *Config) SetCommand(entry CommandEntry) error {
 // whitespace normalized.
 func (c *Config) RemoveCommand(text string) bool {
 	text = NormalizeCommandEntry(text)
-	found := false
-	kept := c.Commands[:0:0]
-	for _, e := range c.Commands {
-		if e.SameCommand(text) {
-			found = true
-			continue
-		}
-		kept = append(kept, e)
-	}
-	if len(kept) > 0 {
-		c.Commands = kept
-	} else {
-		c.Commands = nil
-	}
-	for _, list := range []*[]string{&c.ExtraCommands, &c.UnsandboxedCommands} {
-		if removeCommandText(list, text) {
+	var found bool
+	c.Commands, found = withoutKey(c.Commands, text, CommandEntry.MergeKey)
+	for _, list := range []*[]string{&c.ExtraCommands, &c.UnsandboxedCommands, &c.DeniedCommands} {
+		if removeLegacy(list, text, NormalizeCommandEntry) {
 			found = true
 		}
 	}
-	if removeCommandText(&c.DeniedCommands, text) {
+	if removeLegacy(&c.DeniedCommands, "-"+text, NormalizeCommandEntry) {
 		found = true
-	}
-	if removeCommandText(&c.DeniedCommands, "-"+text) {
-		found = true
-	}
-	return found
-}
-
-func removeCommandText(list *[]string, text string) bool {
-	found := false
-	var kept []string
-	for _, v := range *list {
-		if NormalizeCommandEntry(v) == text {
-			found = true
-			continue
-		}
-		kept = append(kept, v)
-	}
-	if found {
-		*list = kept
 	}
 	return found
 }

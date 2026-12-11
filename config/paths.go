@@ -150,29 +150,6 @@ func (e PathEntry) SamePath(p string) bool {
 // spells it.
 func (e PathEntry) MergeKey() string { return expandPath(e.Path) }
 
-// validatePaths rejects a malformed paths entry on the global config or any
-// scope, so a typo cannot silently grant or deny nothing.
-func (c *Config) validatePaths() error {
-	if err := validatePathEntries(c.Paths); err != nil {
-		return err
-	}
-	for _, o := range c.Scopes {
-		if err := validatePathEntries(o.Paths); err != nil {
-			return fmt.Errorf("scope %q: %w", o.Path, err)
-		}
-	}
-	return nil
-}
-
-func validatePathEntries(entries []PathEntry) error {
-	for _, e := range entries {
-		if err := e.Validate(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // pathsWhere returns the deprecated list followed by the paths of the entries
 // matching pred, which is how every accessor below reads both spellings at
 // once: a config still using readable_paths and one using paths resolve the
@@ -287,45 +264,17 @@ func (c *Config) SetPath(entry PathEntry) error {
 // mentions alike — and reports whether there was one. Paths compare by their
 // expanded absolute form.
 func (c *Config) RemovePath(p string) bool {
-	found := false
-	kept := c.Paths[:0:0]
-	for _, e := range c.Paths {
-		if e.SamePath(p) {
-			found = true
-			continue
-		}
-		kept = append(kept, e)
-	}
-	if len(kept) > 0 {
-		c.Paths = kept
-	} else {
-		c.Paths = nil
-	}
+	key := expandPath(p)
+	var found bool
+	c.Paths, found = withoutKey(c.Paths, key, PathEntry.MergeKey)
 	for _, list := range []*[]string{
 		&c.ReadablePaths, &c.WritablePaths,
 		&c.InternalReadablePaths, &c.InternalWritablePaths,
 		&c.DeniedReadPaths, &c.DeniedWritePaths,
 	} {
-		if removeStringPath(list, p) {
+		if removeLegacy(list, key, expandPath) {
 			found = true
 		}
-	}
-	return found
-}
-
-func removeStringPath(list *[]string, p string) bool {
-	want := expandPath(p)
-	found := false
-	var kept []string
-	for _, v := range *list {
-		if expandPath(v) == want {
-			found = true
-			continue
-		}
-		kept = append(kept, v)
-	}
-	if found {
-		*list = kept
 	}
 	return found
 }

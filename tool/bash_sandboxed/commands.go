@@ -55,6 +55,8 @@ var allowedCommands = map[string]bool{
 	"fgrep":   true,
 	"rg":      true,
 	"find":    true,
+	"fd":      true,
+	"fdfind":  true,
 	"locate":  true,
 	"which":   true,
 	"whereis": true,

@@ -123,6 +123,9 @@ var getoptVectors = []struct {
 	{incusOpts, []string{"incus", "exec", "--cwd", "/tmp", "c1", "--env=A=1", "--", "cat", "/etc/hostname"}},
 	{incusOpts, []string{"incus", "file", "pull", "-r", "c1/etc", "--project", "p", "out"}},
 	{incusOpts, []string{"lxc", "export", "c1", "--compression", "none", "backup.tar"}},
+	{fdOpts, []string{"fd", "-HItf", "-e", "go", "pat", "--base-directory", "d", "src", "-Eskip"}},
+	{fdOpts, []string{"fd", "--and", "-x", "--search-path=a", "--ignore-file", "i", "-Hd=3", "pat"}},
+	{fdOpts, []string{"fd", "--maxdepth", "2", "--newer", "1d", "--hyperlink=auto", "-1", "pat", "-xcat"}},
 }
 
 // TestGetoptMatchesGlibc runs each vector through util-linux getopt(1),

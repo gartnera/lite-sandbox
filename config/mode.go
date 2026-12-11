@@ -73,22 +73,12 @@ func (c *Config) AuditEnabled() bool {
 	return *c.Audit
 }
 
-// validateModes rejects an unknown mode on the global config or any scope, so
-// a typo cannot silently fall back to the default posture.
-func (c *Config) validateModes() error {
-	if c.Mode != "" {
-		if _, err := ParseMode(c.Mode); err != nil {
-			return err
-		}
+func (c *Config) validateMode() error {
+	if c.Mode == "" {
+		return nil
 	}
-	for _, o := range c.Scopes {
-		if o.Mode != "" {
-			if _, err := ParseMode(o.Mode); err != nil {
-				return fmt.Errorf("scope %q: %w", o.Path, err)
-			}
-		}
-	}
-	return nil
+	_, err := ParseMode(c.Mode)
+	return err
 }
 
 // DeniedPath is one deny-list entry. Dir records whether the entry names a

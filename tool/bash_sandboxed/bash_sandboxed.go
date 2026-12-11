@@ -924,6 +924,15 @@ var blockedEnvVarNames = func() []string {
 // 2. source/. commands with literal file paths (read and extract FuncDecl names)
 // This allows validate() to permit calls to user-defined functions.
 func collectDeclaredFunctions(f *syntax.File, workDir string) map[string]bool {
+	return collectDeclaredFunctionsMoved(f, workDir, 0)
+}
+
+// collectDeclaredFunctionsMoved is collectDeclaredFunctions for a line that
+// may make the changes moves (see lineMovesIn): a sourced file whose path
+// they make unknown is not read, so the functions it declares are not
+// allowed, rather than allowing those of a file the shell may not source.
+func collectDeclaredFunctionsMoved(f *syntax.File, workDir string, moves lineMove) map[string]bool {
+	movedCtx := withLineMoves(context.Background(), moves)
 	funcs := make(map[string]bool)
 	syntax.Walk(f, func(node syntax.Node) bool {
 		switch n := node.(type) {
@@ -934,7 +943,7 @@ func collectDeclaredFunctions(f *syntax.File, workDir string) map[string]bool {
 				break
 			}
 			if name, ok := staticWordValue(n.Args[0]); ok && workDir != "" && lookupCommand(name).sourcesScript {
-				if filePath, inline, _ := scriptOperand(n.Args); filePath != "" && !inline {
+				if filePath, w, inline, _ := scriptOperandWord(n.Args); filePath != "" && !inline && movedScriptPath(movedCtx, w, filePath) == nil {
 					extractFunctionsFromFile(filePath, workDir, funcs)
 				}
 			}
@@ -1012,7 +1021,13 @@ func (s *Sandbox) validateFileCtx(ctx context.Context, f *syntax.File, workDir s
 // defined before f, by an earlier command of a Session — also counting as
 // declared.
 func (s *Sandbox) validateFileWithFuncsCtx(ctx context.Context, f *syntax.File, workDir string, readAllowedPaths, writeAllowedPaths []string, knownFuncs map[string]bool) error {
-	funcs := collectDeclaredFunctions(f, workDir)
+	// The static-only check has no runtime layer to catch a command a
+	// sourced file it misread declared as a function (#221).
+	var moves lineMove
+	if staticOnly(ctx) {
+		moves = lineMovesFrom(ctx) | s.lineMovesIn(f, workDir, 0)
+	}
+	funcs := collectDeclaredFunctionsMoved(f, workDir, moves)
 	for name := range knownFuncs {
 		funcs[name] = true
 	}
@@ -1025,10 +1040,10 @@ func (s *Sandbox) validateFileWithFuncsCtx(ctx context.Context, f *syntax.File, 
 		}
 	}
 	sets := resolvePathSets(readAllowedPaths, writeAllowedPaths)
-	if err := s.report(ctx, layerStatic, rulePathBoundary, validatePathsResolved(f, workDir, sets)); err != nil {
+	if err := s.report(ctx, layerStatic, rulePathBoundary, validatePathsResolved(f, workDir, sets, staticOnly(ctx))); err != nil {
 		return err
 	}
-	return s.report(ctx, layerStatic, rulePathBoundary, validateRedirectPathsResolved(f, workDir, sets))
+	return s.report(ctx, layerStatic, rulePathBoundary, validateRedirectPathsResolved(f, workDir, sets, staticOnly(ctx)))
 }
 
 // validateNoRedundantCd rejects a `cd <absolute-path>` whose target resolves to
@@ -1280,6 +1295,17 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 	// script runs in that shell and so may call; collected on the first
 	// eval.
 	var funcs map[string]bool
+	// The scripts f runs, eval'd, as bash -c strings, or as files, start
+	// after whatever cd or HOME= f has (#221); lineMovesIn is computed on
+	// the first one.
+	movesKnown := false
+	lineCtx := func() context.Context {
+		if !movesKnown {
+			ctx = withLineMoves(ctx, s.lineMovesIn(f, workDir, depth))
+			movesKnown = true
+		}
+		return ctx
+	}
 	syntax.Walk(f, func(node syntax.Node) bool {
 		if validationErr != nil {
 			return false
@@ -1291,12 +1317,23 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 
 		// `builtin eval` and `command eval` run eval as surely as eval does.
 		if inner := staticInvokedBuiltin(ce.Args); len(inner) > 0 && isEvalWord(inner[0]) {
-			script, ok := evalScript(inner)
+			script, ok, err := evalScript(ctx, inner)
+			if err != nil {
+				validationErr = err
+				return false
+			}
 			if !ok {
 				return true
 			}
+			ctx := lineCtx()
 			if funcs == nil {
-				funcs = collectDeclaredFunctions(f, workDir)
+				// As validateFileWithFuncsCtx: only the static-only check,
+				// which has no runtime layer, drops a misread file's functions.
+				var moves lineMove
+				if staticOnly(ctx) {
+					moves = lineMovesFrom(ctx)
+				}
+				funcs = collectDeclaredFunctionsMoved(f, workDir, moves)
 				for name := range knownFuncs {
 					funcs[name] = true
 				}
@@ -1305,24 +1342,46 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 			return validationErr == nil
 		}
 
+		// `command bash` and `builtin source` run bash and source as surely
+		// as the bare words do (#205); `command -v bash` runs nothing.
+		args := staticInvokedBuiltin(ce.Args)
+		if len(args) == 0 {
+			return true
+		}
 		// Read by its value once quotes are removed: "bash" -c runs bash.
-		cmdName, ok := staticWordValue(ce.Args[0])
+		cmdName, ok := staticWordValue(args[0])
 		if !ok || cmdName == "" {
 			return true
 		}
 
-		script, inline := cmdName, false
-		if !isScriptPath(cmdName) {
-			var err error
-			if script, inline, err = scriptOperand(ce.Args); err != nil {
-				validationErr = err
-				return false
-			}
+		script, word, inline := cmdName, args[0], false
+		var err error
+		if isScriptPath(cmdName) {
+			script, err = scriptFilePath(args[0], cmdName)
+		} else {
+			script, word, inline, err = scriptOperandWord(args)
 		}
+		if err != nil {
+			validationErr = err
+			return false
+		}
+		if script == "" {
+			return true
+		}
+		ctx := lineCtx()
 		switch {
 		case inline:
 			validationErr = s.validateScriptText(ctx, cmdName+" -c", script, workDir, readAllowedPaths, writeAllowedPaths, depth, nil)
-		case script != "":
+		default:
+			// A path the line's cd or HOME= may point elsewhere names a
+			// file only the runtime check, which resolves it where the
+			// command runs, can read; the static-only check refuses it.
+			if err := movedScriptPath(ctx, word, script); err != nil {
+				if staticOnly(ctx) {
+					validationErr = err
+				}
+				break
+			}
 			// A sourced script runs in the caller's shell, which the
 			// runtime never marks trusted (its assignments, PATH included,
 			// carry on to the rest of the line), so only a script run as its
@@ -1414,22 +1473,38 @@ func (s *Sandbox) validateScriptText(ctx context.Context, label, script, workDir
 // * into file names, or leaves it as typed when nothing matches) before the
 // command sees it, so its text is not what runs.
 func scriptOperand(args []*syntax.Word) (script string, inline bool, err error) {
+	script, _, inline, err = scriptOperandWord(args)
+	return script, inline, err
+}
+
+// scriptOperandWord is scriptOperand that also returns the word the script
+// comes from.
+func scriptOperandWord(args []*syntax.Word) (script string, w *syntax.Word, inline bool, err error) {
 	name, ok := staticWordValue(args[0])
 	if !ok {
-		return "", false, nil
+		return "", nil, false, nil
 	}
 	find := lookupCommand(name).script
 	if find == nil {
-		return "", false, nil
+		return "", nil, false, nil
 	}
 	i, inline, err := find(args)
 	if err != nil || i < 0 {
-		return "", false, err
+		return "", nil, false, err
 	}
 	if script, ok = staticWordValue(args[i]); !ok {
-		return "", false, nil
+		return "", nil, false, nil
 	}
-	return script, inline, nil
+	if inline && hasTildeExpansion(args[i]) {
+		// bash -c ~+/x runs $PWD's text, which may hold a ;.
+		return "", nil, false, fmt.Errorf("%s: the -c string %q starts with a ~ the shell expands, so it cannot be checked; quote it", name, wordText(args[i]))
+	}
+	if !inline {
+		if script, err = scriptFilePath(args[i], script); err != nil {
+			return "", nil, false, err
+		}
+	}
+	return script, args[i], inline, nil
 }
 
 // staticWordValue returns w's value once quotes are removed, and false when
@@ -1443,18 +1518,30 @@ func staticWordValue(w *syntax.Word) (string, bool) {
 // evalScript is scriptOperand for eval: its arguments joined by spaces, as
 // eval joins them, when every one is literal. A word with an unquoted glob or
 // brace is not: the shell expands it ({a,b} into two words, * into file
-// names) before eval sees it, so its text is not what eval runs.
-func evalScript(args []*syntax.Word) (string, bool) {
+// names, or leaves it as typed when nothing matches) before eval sees it, so
+// its text is not what eval runs; nor is one with $'...' or $"..." quoting,
+// an extended glob, or an expansion, and a tilde the shell expands (x=~+,
+// whose $PWD may hold a ;) is not the text either. Such an eval is left to the runtime check, which
+// validates the expanded text, except under a static-only check
+// (WithStaticOnly), where nothing would: there an eval with a glob, brace or
+// $-quoted word is refused (`eval echo *` included, which can be written
+// without eval). A word whose value is only known at runtime ("$cmd") is
+// left alone either way, a documented limitation of the static check.
+func evalScript(ctx context.Context, args []*syntax.Word) (string, bool, error) {
 	parts := make([]string, 0, len(args)-1)
+	ok := true
 	for _, w := range args[1:] {
 		v, bad := literalWord(w)
+		if staticOnly(ctx) && (bad == nil && (v.glob || hasUnquotedBrace(w) || hasTildeExpansion(w)) || isDollarQuoted(bad) || isExtGlob(bad)) {
+			return "", false, fmt.Errorf("eval: %q is expanded or decoded by the shell before eval joins it, so the script cannot be checked; quote it or write the command without eval", wordText(w))
+		}
 		if bad != nil || v.glob {
-			return "", false
+			ok = false
 		}
 		parts = append(parts, v.val)
 	}
 	script := strings.Join(parts, " ")
-	return script, script != ""
+	return script, ok && script != "", nil
 }
 
 // isEvalWord reports whether w, once quotes are removed, names a command
@@ -1485,6 +1572,12 @@ func staticInvokedBuiltin(args []*syntax.Word) []*syntax.Word {
 		switch n {
 		case "builtin":
 			args = args[1:]
+			// bash's builtin takes one "--" before NAME (builtin -- eval).
+			if len(args) > 0 {
+				if opt, ok := name(args[0]); ok && opt == "--" {
+					args = args[1:]
+				}
+			}
 		case "command":
 			args = args[1:]
 		options:

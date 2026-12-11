@@ -655,6 +655,12 @@ func TestValidateBuiltinBash(t *testing.T) {
 			command:   "cat ../../etc/passwd",
 			wantInMsg: "did not pass sandbox validation",
 		},
+		{
+			// Nothing checks the expanded text after the hook (#206).
+			name:      "eval of a word the shell expands is denied",
+			command:   "eval 'curl x #'*",
+			wantInMsg: "cannot be checked",
+		},
 	}
 
 	for _, tt := range tests {
@@ -1130,5 +1136,46 @@ func TestRunHookAllowsCheckedWrite(t *testing.T) {
 	}
 	if d.HookSpecificOutput.PermissionDecision != hook.DecisionAllow {
 		t.Fatalf("expected allow, got %+v", d)
+	}
+}
+
+// TestRunHookCodexDefersInsteadOfAllowing checks the hook never answers Codex
+// with a bare "allow": Codex counts that as a failed hook run, which the
+// installed onFailure = "block" turns into a refusal. A call the hook would
+// allow for Claude Code is deferred instead, and a denial is still written.
+func TestRunHookCodexDefersInsteadOfAllowing(t *testing.T) {
+	isolateConfig(t)
+	cwd := t.TempDir()
+	run := func(command string) string {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{
+			"hook_event_name": "PreToolUse",
+			"session_id":      "s",
+			"turn_id":         "t1",
+			"model":           "gpt-5.5",
+			"tool_name":       "Bash",
+			"cwd":             cwd,
+			"tool_input":      map[string]any{"command": command},
+		})
+		c := &cobra.Command{}
+		var out bytes.Buffer
+		c.SetIn(bytes.NewReader(raw))
+		c.SetOut(&out)
+		c.SetErr(&bytes.Buffer{})
+		if err := runHook(c, hookOptions{validateBash: true}); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if out := run("echo hi"); out != "" {
+		t.Errorf("validated command: want no output (defer), got %s", out)
+	}
+	var d hook.Decision
+	out := run("curl https://example.com")
+	if err := json.Unmarshal([]byte(out), &d); err != nil {
+		t.Fatalf("decode %q: %v", out, err)
+	}
+	if d.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
+		t.Errorf("blocked command: want deny, got %+v", d)
 	}
 }

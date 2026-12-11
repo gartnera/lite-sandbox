@@ -107,7 +107,6 @@ func piEnv(t *testing.T, model *mockmodel.Server) (agentDir, project string, env
 		"XDG_CACHE_HOME="+t.TempDir(),
 		"PI_OFFLINE=1",
 		"PI_SKIP_VERSION_CHECK=1",
-		"PI_TELEMETRY=0",
 	)
 	models := map[string]any{
 		"providers": map[string]any{

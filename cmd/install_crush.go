@@ -15,22 +15,42 @@ import (
 )
 
 // crushServerName is the name lite-sandbox is registered under in Crush's MCP
-// config. Crush namespaces MCP tools as mcp_<server>_<tool>.
+// config. Crush namespaces MCP tools as mcp__<server>__<tool>; before v0.105.0
+// it was mcp_<server>_<tool>.
 const crushServerName = "lite-sandbox"
 
 // crushToolPermissions are the Crush tool names of the sandbox's MCP tools —
 // the bash tool and its background-process companions — as they appear in
-// permissions.allowed_tools. Keep in sync with the tools registered in
-// newMCPServer.
-var crushToolPermissions = []string{
-	"mcp_" + crushServerName + "_bash",
-	"mcp_" + crushServerName + "_kill_shell",
-	"mcp_" + crushServerName + "_list_shells",
+// permissions.allowed_tools, in both spellings: the installed Crush may be
+// either side of the v0.105.0 rename, and may be upgraded without a
+// reinstall. (Crush v0.105.0 also reads the old spelling as the new one, but
+// only while that upgrade path lasts.) A name the running Crush doesn't use
+// matches no tool. Keep in sync with the tools registered in newMCPServer.
+var crushToolPermissions = crushToolNames("bash", "kill_shell", "list_shells")
+
+// crushToolNames returns the Crush names of the sandbox's MCP tools, the
+// pre-v0.105.0 spellings first.
+func crushToolNames(tools ...string) []string {
+	var legacy, current []string
+	for _, tool := range tools {
+		legacy = append(legacy, "mcp_"+crushServerName+"_"+tool)
+		current = append(current, "mcp__"+crushServerName+"__"+tool)
+	}
+	return append(legacy, current...)
 }
 
 // crushDirective is appended to the global CRUSH.md so Crush prefers the
-// sandboxed bash tool. It names the tool the way Crush exposes it.
-const crushDirective = "ALWAYS use the `mcp_lite-sandbox_bash` tool for running shell commands. The built-in " +
+// sandboxed bash tool. It names the tool both ways Crush has exposed it, so
+// it stays right across a Crush upgrade.
+const crushDirective = "ALWAYS use the lite-sandbox MCP server's bash tool for running shell commands: " +
+	"`mcp__lite-sandbox__bash` (named `mcp_lite-sandbox_bash` before Crush v0.105.0). The built-in " +
+	"`bash` tool is disabled and not available. The sandboxed tool is pre-approved and requires no " +
+	"permission prompts; it runs commands through lite-sandbox's AST validation and filesystem path boundaries."
+
+// crushLegacyDirective is the directive `install crush` wrote before Crush
+// v0.105.0 renamed its MCP tools. It names only the old tool, so a reinstall
+// replaces it with crushDirective instead of leaving both in CRUSH.md.
+const crushLegacyDirective = "ALWAYS use the `mcp_lite-sandbox_bash` tool for running shell commands. The built-in " +
 	"`bash` tool is disabled and not available. The sandboxed tool is pre-approved and requires no " +
 	"permission prompts; it runs commands through lite-sandbox's AST validation and filesystem path boundaries."
 
@@ -347,8 +367,22 @@ func appendRawStrings(obj map[string]json.RawMessage, key string, values []strin
 }
 
 // configureCrushCRUSHMD appends the usage directive to the global CRUSH.md,
-// which Crush includes in every session's context. Idempotent; existing
+// which Crush includes in every session's context, replacing the directive an
+// earlier install wrote for Crush's old tool names. Idempotent; existing
 // content is preserved.
 func configureCrushCRUSHMD(crushDir string) error {
-	return appendDirectiveOnce(filepath.Join(crushDir, "CRUSH.md"), crushDirective)
+	path := filepath.Join(crushDir, "CRUSH.md")
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if content := string(data); strings.Contains(content, crushLegacyDirective) {
+		replacement := crushDirective
+		if strings.Contains(content, crushDirective) {
+			replacement = ""
+		}
+		content = strings.ReplaceAll(content, crushLegacyDirective, replacement)
+		return os.WriteFile(path, []byte(content), 0644)
+	}
+	return appendDirectiveOnce(path, crushDirective)
 }

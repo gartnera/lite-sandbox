@@ -263,6 +263,14 @@ func runHook(cmd *cobra.Command, opts hookOptions) error {
 		// failed before deciding blocks the call. Its deferrals are allows.
 		decision = hook.NewDecision(hook.DecisionAllow, "lite-sandbox: nothing to enforce for this call.")
 	}
+	if decision != nil && event.FromCodex() && decision.HookSpecificOutput.PermissionDecision == hook.DecisionAllow {
+		// Codex doesn't support a bare "allow": it counts the output as a
+		// failed hook run, and since the hook is registered with
+		// onFailure = "block" (codexHookOnFailure), a failure refuses the call.
+		// Deferring leaves the call to Codex's own approval flow, which is
+		// what an unsupported allow got before Codex had onFailure.
+		decision = nil
+	}
 	if decision == nil {
 		// Nothing to enforce: defer to normal permission flow (no JSON).
 		return nil
@@ -785,7 +793,8 @@ func validateBuiltinBash(event *hook.Event) *hook.Decision {
 	readPaths, writePaths := sandboxPaths(sb, cwd)
 
 	var prompted []string
-	ctx := context.Background()
+	// The agent's own shell runs the command, so this check is all there is.
+	ctx := bash_sandboxed.WithStaticOnly(context.Background())
 	if event.CanAsk() {
 		if prompted = sb.AskCommands(in.ShellCommand()); len(prompted) > 0 {
 			ctx = bash_sandboxed.WithApproval(ctx)

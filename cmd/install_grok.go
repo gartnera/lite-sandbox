@@ -44,9 +44,9 @@ const grokDirective = "# lite-sandbox\n\n" +
 	"the project are denied.\n"
 
 // grokHookTimeoutSec is the timeout on the registered hook. Grok defaults
-// PreToolUse hooks to 5 seconds and fails open on a timeout, so a boundary
-// check that runs git or runtime detection on a cold cache must not be cut
-// short.
+// PreToolUse hooks to 5 seconds, and a timeout denies the call (or, before
+// Grok 1.0.71, lets it run unchecked: see grokHookGroups), so a boundary check
+// that runs git or runtime detection on a cold cache must not be cut short.
 const grokHookTimeoutSec = 30
 
 // The permission rules live in a marker-delimited block appended to
@@ -97,8 +97,9 @@ type grokPlan struct {
 	// redirecting it (--bash-ast-hook-mode).
 	validateBash bool
 	// denyShell adds a permission rule denying the built-in shell, a backstop
-	// for the hook: Grok fails open when a hook crashes or times out, but a
-	// deny rule always holds. Off when the hook validates the shell in place.
+	// for the hook: Grok before 1.0.71 fails open when a hook crashes or times
+	// out (see grokHookGroups), and a hook can be turned off, but a deny rule
+	// always holds. Off when the hook validates the shell in place.
 	denyShell   bool
 	hookCommand string
 }
@@ -111,8 +112,9 @@ func grokInstallPlan(binPath string) (grokPlan, error) {
 	}
 	// Grok runs a hook command with a space in it through `sh -c`, and refuses
 	// to run one mentioning a $VAR it cannot resolve. A hook that cannot run
-	// fails open, leaving the file tools unguarded, so the binary path is
-	// shell-quoted and a path containing $ is rejected outright.
+	// blocks every tool it governs (or, before Grok 1.0.71, fails open and
+	// leaves the file tools unguarded), so the binary path is shell-quoted and
+	// a path containing $ is rejected outright.
 	if strings.Contains(binPath, "$") {
 		return p, fmt.Errorf("the lite-sandbox binary path %q contains $, which Grok treats as a variable in hook commands; install the binary elsewhere", binPath)
 	}
@@ -130,6 +132,14 @@ func grokInstallPlan(binPath string) (grokPlan, error) {
 // grokHookGroups is lite-sandbox's PreToolUse hook registration, in its hook
 // file or its plugin's hooks/hooks.json: command on every tool the hook
 // governs, with a timeout that keeps Grok from cutting it short.
+//
+// Grok's hooks fail open by default: a hook that can't start (a lite-sandbox
+// binary that was moved or deleted), crashes, or times out lets the call run,
+// and the hook is all that confines Grok's file tools (and, under
+// --bash-ast-hook-mode, its shell). "failClosed" makes Grok deny the call
+// instead. It changes only what a failed run does: a run that exits 0 and
+// prints nothing, which is how the hook defers, still lets the call through.
+// Grok reads the field from 1.0.71; older releases ignore it.
 func grokHookGroups(command string) map[string]any {
 	return map[string]any{
 		"PreToolUse": []any{
@@ -137,9 +147,10 @@ func grokHookGroups(command string) map[string]any {
 				"matcher": hook.GrokHookMatcher,
 				"hooks": []any{
 					map[string]any{
-						"type":    "command",
-						"command": command,
-						"timeout": grokHookTimeoutSec,
+						"type":       "command",
+						"command":    command,
+						"timeout":    grokHookTimeoutSec,
+						"failClosed": true,
 					},
 				},
 			},

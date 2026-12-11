@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -47,16 +49,15 @@ func ParseStrict(data []byte) (*Config, error) {
 	} else if !errors.Is(err, io.EOF) {
 		return nil, err
 	}
-	// ProfileEntry decodes its mapping form itself, and a nested decode does
-	// not inherit KnownFields, so its keys are checked on the node tree.
+	// Custom mapping decoders do not inherit KnownFields. Check their keys on the node tree.
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
 		return nil, err
 	}
-	if err := checkProfileKeys(&root); err != nil {
+	if err := checkEntryKeys(&root, reflect.TypeOf(profileEntryFields{}), "profiles"); err != nil {
 		return nil, err
 	}
-	if err := checkSSHHostKeys(&root); err != nil {
+	if err := checkEntryKeys(&root, reflect.TypeOf(sshHostFields{}), "ssh", "hosts"); err != nil {
 		return nil, err
 	}
 	cfg.foldDeprecatedOverrides()
@@ -69,10 +70,32 @@ func ParseStrict(data []byte) (*Config, error) {
 	return &cfg, nil
 }
 
-// validate runs every check Load applies to a decoded config.
+// Check each section across the global config and every scope before moving to the
+// next section, so the first error reported is stable.
 func (c *Config) validate() error {
-	for _, check := range []func() error{c.validateModes, c.validatePaths, c.validateCommands, c.validateProfiles, c.validateSSH} {
-		if err := check(); err != nil {
+	for _, check := range []func(*Config) error{
+		(*Config).validateMode,
+		func(c *Config) error { return validateEntries(c.Paths) },
+		func(c *Config) error { return validateEntries(c.Commands) },
+		func(c *Config) error { return validateEntries(c.Profiles) },
+		(*Config).validateSSH,
+	} {
+		if err := check(c); err != nil {
+			return err
+		}
+		for i := range c.Scopes {
+			o := &c.Scopes[i]
+			if err := check(&o.Config); err != nil {
+				return fmt.Errorf("scope %q: %w", o.Path, err)
+			}
+		}
+	}
+	return nil
+}
+
+func validateEntries[T interface{ Validate() error }](entries []T) error {
+	for _, e := range entries {
+		if err := e.Validate(); err != nil {
 			return err
 		}
 	}
@@ -130,68 +153,34 @@ func scopeNodes(root *yaml.Node) []*yaml.Node {
 	return out
 }
 
-// checkProfileKeys rejects a key the mapping form of a profiles entry does not
-// define, in the global config and in every scope.
-func checkProfileKeys(doc *yaml.Node) error {
+// checkEntryKeys checks mapping entries at path in the global config and in
+// every scope (under `scopes` or the deprecated `overrides`).
+func checkEntryKeys(doc *yaml.Node, fields reflect.Type, path ...string) error {
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
 		return nil
 	}
 	root := doc.Content[0]
-	known := yamlFieldNames(reflect.TypeOf(profileEntryFields{}))
+	known := yamlFieldNames(fields)
 	check := func(m *yaml.Node) error {
-		profiles := mappingValue(m, "profiles")
-		if profiles == nil || profiles.Kind != yaml.SequenceNode {
+		for _, key := range path {
+			m = mappingValue(m, key)
+		}
+		if m == nil || m.Kind != yaml.SequenceNode {
 			return nil
 		}
-		for _, e := range profiles.Content {
+		for _, e := range m.Content {
 			if e.Kind != yaml.MappingNode {
 				continue
 			}
 			for i := 0; i+1 < len(e.Content); i += 2 {
 				k := e.Content[i]
 				if !known[k.Value] {
-					return fmt.Errorf("line %d: field %s not found in profiles entry (fields: %s)", k.Line, k.Value, strings.Join(sortedKeys(known), ", "))
+					return fmt.Errorf("line %d: field %s not found in %s entry (fields: %s)", k.Line, k.Value, strings.Join(path, " "), strings.Join(slices.Sorted(maps.Keys(known)), ", "))
 				}
 			}
 		}
 		return nil
 	}
-	if err := check(root); err != nil {
-		return err
-	}
-	for _, o := range scopeNodes(root) {
-		if err := check(o); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// checkSSHHostKeys rejects a key the mapping form of an ssh hosts entry does
-// not define, in the global config and in every scope.
-func checkSSHHostKeys(doc *yaml.Node) error {
-	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
-		return nil
-	}
-	known := yamlFieldNames(reflect.TypeOf(sshHostFields{}))
-	check := func(m *yaml.Node) error {
-		hosts := mappingValue(mappingValue(m, "ssh"), "hosts")
-		if hosts == nil || hosts.Kind != yaml.SequenceNode {
-			return nil
-		}
-		for _, e := range hosts.Content {
-			if e.Kind != yaml.MappingNode {
-				continue
-			}
-			for i := 0; i+1 < len(e.Content); i += 2 {
-				if k := e.Content[i]; !known[k.Value] {
-					return fmt.Errorf("line %d: field %s not found in ssh hosts entry (fields: %s)", k.Line, k.Value, strings.Join(sortedKeys(known), ", "))
-				}
-			}
-		}
-		return nil
-	}
-	root := doc.Content[0]
 	if err := check(root); err != nil {
 		return err
 	}
