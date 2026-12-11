@@ -343,6 +343,13 @@ func (s *Sandbox) osSandboxEnabled() bool {
 	return s.cfg.OSSandboxEnabled()
 }
 
+// RequiresBackgroundLongTasks reports whether the current config has
+// background_long_tasks enabled: foreground commands are capped at
+// config.LongTaskTimeout and anything longer must run in the background.
+func (s *Sandbox) RequiresBackgroundLongTasks() bool {
+	return s.getConfig().RequiresBackgroundLongTasks()
+}
+
 // getExtraCommands returns a snapshot of the current extra commands.
 func (s *Sandbox) getExtraCommands() map[string]bool {
 	s.mu.RLock()

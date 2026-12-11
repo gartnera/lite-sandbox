@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/fsnotify/fsnotify"
 	"gopkg.in/yaml.v3"
@@ -511,6 +512,14 @@ type Config struct {
 	// whose target resolves exactly to the working directory is rejected; a cd into
 	// a subdirectory is legitimate and left alone. Set to false to allow it.
 	RejectRedundantCd *bool `yaml:"reject_redundant_cd,omitempty"`
+	// BackgroundLongTasks, when enabled, has the bash tool run a foreground
+	// command with a timeout of at most LongTaskTimeout (10 seconds, which is
+	// also its default timeout then) and refuse a longer one, telling the agent
+	// to run it with run_in_background: true and how to follow it from there.
+	// It applies only to clients that run background commands as MCP tasks,
+	// which wake the agent when the command exits; other clients keep the
+	// usual timeouts. Default false.
+	BackgroundLongTasks *bool `yaml:"background_long_tasks,omitempty"`
 	// Overrides change parts of the configuration for specific working
 	// directories. Each entry pairs a path with a subset of config sections that
 	// replace the base for commands run at or under that path; the most specific
@@ -575,6 +584,21 @@ func (c *Config) RejectsRedundantCd() bool {
 		return true
 	}
 	return *c.RejectRedundantCd
+}
+
+// LongTaskTimeout is the longest timeout a foreground bash command may have
+// when background_long_tasks is enabled; anything longer must run in the
+// background.
+const LongTaskTimeout = 10 * time.Second
+
+// RequiresBackgroundLongTasks returns whether commands that may run longer than
+// LongTaskTimeout must run in the background (default: false). See the
+// BackgroundLongTasks field.
+func (c *Config) RequiresBackgroundLongTasks() bool {
+	if c == nil || c.BackgroundLongTasks == nil {
+		return false
+	}
+	return *c.BackgroundLongTasks
 }
 
 // OSSandboxEnabled returns whether OS-level sandboxing with bwrap is enabled (default: false).
