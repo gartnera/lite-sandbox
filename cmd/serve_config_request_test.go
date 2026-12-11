@@ -14,17 +14,13 @@ import (
 
 	"github.com/gartnera/lite-sandbox/internal/configrequest"
 	"github.com/gartnera/lite-sandbox/internal/hook"
+	"github.com/gartnera/lite-sandbox/internal/testenv"
 	bash_sandboxed "github.com/gartnera/lite-sandbox/tool/bash_sandboxed"
 )
 
-// isolateConfigRequests points the config requests' approval tickets at a
-// fresh directory (os.UserCacheDir reads XDG_CACHE_HOME on Linux, HOME on
-// macOS).
 func isolateConfigRequests(t *testing.T) {
 	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", dir)
-	t.Setenv("HOME", dir)
+	testenv.IsolateCache(t)
 }
 
 // stubConfigCommand replaces the `lite-sandbox config` subprocess and records

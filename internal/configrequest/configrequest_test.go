@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/gartnera/lite-sandbox/internal/gitworktree/gitworktreetest"
+	"github.com/gartnera/lite-sandbox/internal/testenv"
 )
 
 // TestDefaultDir checks a config command from a linked worktree is scoped to
@@ -38,19 +39,8 @@ func TestDefaultDir(t *testing.T) {
 	}
 }
 
-// isolate points the ticket directory at a fresh temp dir (os.UserCacheDir
-// reads XDG_CACHE_HOME on Linux and HOME on macOS).
-// It returns a project directory to make requests from.
-func isolate(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", dir)
-	t.Setenv("HOME", dir)
-	return t.TempDir()
-}
-
 func TestIssueConsume(t *testing.T) {
-	cwd := isolate(t)
+	cwd := testenv.Project(t)
 	req := Request{Args: []string{"commands", "allow", "make"}}
 
 	if err := Consume(cwd, cwd, req); !errors.Is(err, ErrNoTicket) {
@@ -72,7 +62,7 @@ func TestIssueConsume(t *testing.T) {
 // prompt showed: if the server resolves another one by the time it runs the
 // request, there is no ticket.
 func TestConsumeOtherScope(t *testing.T) {
-	cwd := isolate(t)
+	cwd := testenv.Project(t)
 	req := Request{Args: []string{"commands", "allow", "make"}}
 	if err := Issue(cwd, cwd, req); err != nil {
 		t.Fatal(err)
@@ -126,7 +116,7 @@ func TestDefaultDirHomeRepo(t *testing.T) {
 }
 
 func TestConsumeOtherArgs(t *testing.T) {
-	cwd := isolate(t)
+	cwd := testenv.Project(t)
 	if err := Issue(cwd, cwd, Request{Args: []string{"commands", "allow", "make"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +136,7 @@ func TestConsumeOtherArgs(t *testing.T) {
 // was issued from, however that directory is spelled: a symlink to the same
 // directory finds it, another project with the same arguments does not.
 func TestTicketWorkingDirectory(t *testing.T) {
-	cwd := isolate(t)
+	cwd := testenv.Project(t)
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(cwd, link); err != nil {
 		t.Fatal(err)

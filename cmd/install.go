@@ -11,9 +11,10 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/gartnera/lite-sandbox/internal/hook"
+	"github.com/gartnera/lite-sandbox/internal/selfupdate"
+	"github.com/gartnera/lite-sandbox/internal/shellword"
 )
 
 var installWithToolHook bool
@@ -320,13 +321,9 @@ func resolveInstallTargets(args []string) ([]installTarget, bool, error) {
 
 func runInstall(cmd *cobra.Command, args []string) error {
 	// Get the path to the current binary
-	binPath, err := os.Executable()
+	binPath, err := selfupdate.ExecutablePath()
 	if err != nil {
-		return fmt.Errorf("failed to get executable path: %w", err)
-	}
-	binPath, err = filepath.EvalSymlinks(binPath)
-	if err != nil {
-		return fmt.Errorf("failed to resolve symlinks: %w", err)
+		return err
 	}
 
 	targets, autodetected, err := resolveInstallTargets(args)
@@ -709,7 +706,7 @@ func isLiteSandboxHookCommand(cmd, binPath string) bool {
 			return true
 		}
 	}
-	if exe, sub, ok := leadingWords(cmd); ok && filepath.Base(exe) == "lite-sandbox" && sub == "hook" {
+	if exe, sub, ok := shellword.HookPrefix(cmd); ok && filepath.Base(exe) == "lite-sandbox" && sub == "hook" {
 		return true
 	}
 	// An unquoted path without a space, split at the first space: this also
@@ -718,78 +715,6 @@ func isLiteSandboxHookCommand(cmd, binPath string) bool {
 		return true
 	}
 	return isLegacyUnquotedHookCommand(cmd)
-}
-
-// leadingWords parses cmd as a single simple command and returns its first
-// two words, unquoted. ok is false when cmd isn't one, or when either word
-// has an expansion or escape whose value parsing alone can't settle.
-func leadingWords(cmd string) (exe, sub string, ok bool) {
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangPOSIX)).Parse(strings.NewReader(cmd), "")
-	if err != nil || len(f.Stmts) != 1 {
-		return "", "", false
-	}
-	call, isCall := f.Stmts[0].Cmd.(*syntax.CallExpr)
-	if !isCall || len(call.Assigns) > 0 || len(call.Args) < 2 {
-		return "", "", false
-	}
-	if exe, ok = plainWord(call.Args[0]); !ok {
-		return "", "", false
-	}
-	if sub, ok = plainWord(call.Args[1]); !ok {
-		return "", "", false
-	}
-	return exe, sub, true
-}
-
-// plainWord returns a word's value when it is made only of plain text and
-// quoted plain text.
-func plainWord(w *syntax.Word) (string, bool) {
-	var b strings.Builder
-	for _, part := range w.Parts {
-		switch p := part.(type) {
-		case *syntax.Lit:
-			if strings.ContainsAny(p.Value, `\`) {
-				return "", false
-			}
-			b.WriteString(p.Value)
-		case *syntax.SglQuoted:
-			if p.Dollar {
-				return "", false
-			}
-			b.WriteString(p.Value)
-		case *syntax.DblQuoted:
-			for _, q := range p.Parts {
-				lit, isLit := q.(*syntax.Lit)
-				if !isLit {
-					return "", false
-				}
-				b.WriteString(unescapeDoubleQuoted(lit.Value))
-			}
-		default:
-			return "", false
-		}
-	}
-	return b.String(), true
-}
-
-// unescapeDoubleQuoted resolves the backslash escapes POSIX honors inside
-// double quotes (\$, \`, \", \\ and a line continuation), which syntax.Quote
-// writes for a path containing both ' and $; any other backslash is literal.
-func unescapeDoubleQuoted(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) {
-			switch s[i+1] {
-			case '$', '`', '"', '\\':
-				i++
-			case '\n':
-				i++
-				continue
-			}
-		}
-		b.WriteByte(s[i])
-	}
-	return b.String()
 }
 
 // onlyFlags reports whether rest (what follows "hook") is nothing but

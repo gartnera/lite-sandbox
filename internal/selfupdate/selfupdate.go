@@ -233,11 +233,11 @@ func replaceExecutable(dest string, write func(io.Writer) error) error {
 func ExecutablePath() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("failed to get executable path: %w", err)
 	}
 	resolved, err := filepath.EvalSymlinks(exe)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("failed to resolve symlinks: %w", err)
 	}
 	return resolved, nil
 }

@@ -229,16 +229,6 @@ func lookupProfile(name string) (config.Profile, error) {
 	return p, nil
 }
 
-func parseBool(s string) (bool, error) {
-	switch strings.ToLower(s) {
-	case "true":
-		return true, nil
-	case "false":
-		return false, nil
-	}
-	return false, fmt.Errorf("value must be 'true' or 'false', got %q", s)
-}
-
 // legacyRuntimeFlags maps the flags of the former `config runtimes <x>`
 // commands to what they now set: a profile option, or the text of a commands
 // allow ("cargo publish").

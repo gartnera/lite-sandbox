@@ -24,11 +24,10 @@ import (
 	"strings"
 	"unicode"
 
-	"mvdan.cc/sh/v3/syntax"
-
 	"github.com/gartnera/lite-sandbox/config"
 	"github.com/gartnera/lite-sandbox/internal/approval"
 	"github.com/gartnera/lite-sandbox/internal/gitworktree"
+	"github.com/gartnera/lite-sandbox/internal/shellword"
 )
 
 // Request is a config request: the arguments to `lite-sandbox config`.
@@ -47,62 +46,14 @@ func Parse(command string) (Request, bool) {
 	if !strings.Contains(command, "config") {
 		return Request{}, false // the hook's fast path for every other command
 	}
-	f, err := syntax.NewParser().Parse(strings.NewReader(command), "")
-	if err != nil || len(f.Stmts) != 1 {
+	words, ok := shellword.ParseConfig(command)
+	if !ok {
 		return Request{}, false
-	}
-	st := f.Stmts[0]
-	if st.Negated || st.Background || st.Coprocess || len(st.Redirs) > 0 {
-		return Request{}, false
-	}
-	call, ok := st.Cmd.(*syntax.CallExpr)
-	if !ok || len(call.Assigns) > 0 || len(call.Args) < 2 {
-		return Request{}, false
-	}
-	words := make([]string, len(call.Args))
-	for i, w := range call.Args {
-		lit, ok := literal(w)
-		if !ok {
-			return Request{}, false
-		}
-		words[i] = lit
 	}
 	if !slices.Contains(config.SelfCommandNames(), filepath.Base(words[0])) || words[1] != "config" {
 		return Request{}, false
 	}
 	return Request{Args: words[2:]}, true
-}
-
-// literal returns a word's value when it has no expansion: plain text and
-// quoted plain text only. A leading ~ is kept as written; the config
-// subcommands expand it themselves.
-func literal(w *syntax.Word) (string, bool) {
-	var b strings.Builder
-	for _, part := range w.Parts {
-		switch p := part.(type) {
-		case *syntax.Lit:
-			if strings.ContainsAny(p.Value, "\\*?[{") {
-				return "", false // escapes, globs and braces: not worth interpreting
-			}
-			b.WriteString(p.Value)
-		case *syntax.SglQuoted:
-			if p.Dollar {
-				return "", false
-			}
-			b.WriteString(p.Value)
-		case *syntax.DblQuoted:
-			for _, q := range p.Parts {
-				lit, ok := q.(*syntax.Lit)
-				if !ok || strings.ContainsAny(lit.Value, "\\") {
-					return "", false
-				}
-				b.WriteString(lit.Value)
-			}
-		default:
-			return "", false
-		}
-	}
-	return b.String(), true
 }
 
 // Validate rejects a request whose arguments the approval prompt cannot show

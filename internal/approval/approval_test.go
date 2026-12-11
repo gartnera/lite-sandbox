@@ -6,21 +6,12 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/gartnera/lite-sandbox/internal/testenv"
 )
 
-// isolate points the ticket directory at a fresh temp dir (os.UserCacheDir
-// reads XDG_CACHE_HOME on Linux and HOME on macOS).
-// It returns a project directory to make requests from.
-func isolate(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", dir)
-	t.Setenv("HOME", dir)
-	return t.TempDir()
-}
-
 func TestIssueConsume(t *testing.T) {
-	cwd := isolate(t)
+	cwd := testenv.Project(t)
 	sub := CommandSubject("rm -rf build")
 	if err := Consume(cwd, sub); !errors.Is(err, ErrNoTicket) {
 		t.Fatalf("Consume before Issue = %v, want ErrNoTicket", err)
@@ -42,7 +33,7 @@ func TestIssueConsume(t *testing.T) {
 // TestSubjectsDistinct: the parts are length-prefixed and the kind leads, so
 // no two subjects name the same ticket.
 func TestSubjectsDistinct(t *testing.T) {
-	cwd := isolate(t)
+	cwd := testenv.Project(t)
 	if err := Issue(cwd, Subject{"config", "commands", "allow"}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +50,7 @@ func TestSubjectsDistinct(t *testing.T) {
 }
 
 func TestConsumeExpired(t *testing.T) {
-	cwd := isolate(t)
+	cwd := testenv.Project(t)
 	sub := Subject{"config", "paths", "allow", "/srv"}
 	if err := Issue(cwd, sub, ""); err != nil {
 		t.Fatal(err)
@@ -78,7 +69,7 @@ func TestConsumeExpired(t *testing.T) {
 }
 
 func TestIssuePrunesExpired(t *testing.T) {
-	cwd := isolate(t)
+	cwd := testenv.Project(t)
 	stale := Subject{"config", "profiles", "enable", "go"}
 	if err := Issue(cwd, stale, ""); err != nil {
 		t.Fatal(err)
