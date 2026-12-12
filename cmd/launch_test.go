@@ -254,14 +254,17 @@ func TestLaunchUnsupportedAntigravity(t *testing.T) {
 	}
 }
 
-// TestShellQuote covers the --dry-run rendering: arguments with shell
+// TestDryRunCommandLine covers the --dry-run rendering: arguments with shell
 // metacharacters (every generated JSON document has them) must come back
 // quoted, and plain ones unquoted.
-func TestShellQuote(t *testing.T) {
-	got := shellQuote([]string{"claude", "--settings", `{"a":"b"}`, "-p", "it's here"})
-	want := `claude --settings '{"a":"b"}' -p 'it'\''s here'`
+func TestDryRunCommandLine(t *testing.T) {
+	got, err := dryRunCommandLine([]string{"CRUSH_GLOBAL_CONFIG=/a dir", "X="}, []string{"claude", "--settings", `{"a":"b"}`, "-p", "it's here", "a\nb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `CRUSH_GLOBAL_CONFIG='/a dir' X='' claude --settings '{"a":"b"}' -p "it's here" $'a\nb'`
 	if got != want {
-		t.Errorf("shellQuote = %s, want %s", got, want)
+		t.Errorf("dryRunCommandLine = %s, want %s", got, want)
 	}
 }
 

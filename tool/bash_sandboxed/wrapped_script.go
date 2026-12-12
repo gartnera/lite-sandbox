@@ -151,7 +151,12 @@ func (s *Sandbox) runWrappedScript(ctx context.Context, args []string, useOSSand
 		if err != nil {
 			return err
 		}
-		return run(withEnvOverride(ctx, env))
+		// The script inherits env's environment, not the caller's: the
+		// handlers below (execArgv, the nested interpreter, a native exec)
+		// see it as the handler context's Env.
+		hc := interp.HandlerCtx(ctx)
+		hc.Env = env
+		return run(interp.WithHandlerContext(ctx, hc))
 	case "timeout":
 		return runWithTimeout(ctx, p, args[operands], run)
 	}
@@ -253,7 +258,7 @@ func (s *Sandbox) wrappedEnv(ctx context.Context, p parsedArgs, assigns []string
 		}
 		vars[name] = value
 	}
-	scriptBaseEnv(ctx).Each(func(name string, vr expand.Variable) bool {
+	interp.HandlerCtx(ctx).Env.Each(func(name string, vr expand.Variable) bool {
 		if isExportedEnvVar(vr) {
 			set(name, vr.String())
 		}
@@ -282,21 +287,4 @@ func (s *Sandbox) wrappedEnv(ctx context.Context, p parsedArgs, assigns []string
 		return nil, err
 	}
 	return env, nil
-}
-
-type envOverrideKey struct{}
-
-// withEnvOverride makes env the environment of the script the next
-// runNestedInterp runs, in place of the caller's exported variables.
-func withEnvOverride(ctx context.Context, env expand.Environ) context.Context {
-	return context.WithValue(ctx, envOverrideKey{}, env)
-}
-
-// scriptBaseEnv is the environment a script run under ctx inherits: an
-// outer env's (withEnvOverride), or the caller's.
-func scriptBaseEnv(ctx context.Context) expand.Environ {
-	if env, ok := ctx.Value(envOverrideKey{}).(expand.Environ); ok && env != nil {
-		return env
-	}
-	return interp.HandlerCtx(ctx).Env
 }

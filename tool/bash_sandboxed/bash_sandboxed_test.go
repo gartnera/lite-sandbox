@@ -621,38 +621,69 @@ esac
 	}
 }
 
+// TestValidate_ProcessControlGatedOnOSSandbox: pkill, and kill as a host
+// program (under a wrapper), signal any process, so they are allowed only
+// under the OS sandbox, which confines them to its own processes. A direct
+// kill is the interpreter's builtin, which reaches only the shell's own jobs
+// (see TestRuntime_JobControlBuiltins), and is allowed either way, except
+// where the real bash runs the command (--bash-ast-hook-mode).
 func TestValidate_ProcessControlGatedOnOSSandbox(t *testing.T) {
-	commands := []string{
+	validate := func(s *Sandbox, cmd string) error {
+		t.Helper()
+		f, err := ParseBash(cmd)
+		if err != nil {
+			t.Fatalf("parse error for %q: %v", cmd, err)
+		}
+		return s.validate(f)
+	}
+	gated := []string{"pkill -f myserver"}
+	builtins := []string{
 		"kill 1234",
 		"kill -9 1234",
-		"pkill -f myserver",
 		"sleep 1 & kill $!",
+		"sleep 1 & kill %1; wait",
+		"sleep 1 & jobs; disown -a",
+		"umask 077; umask",
 	}
+	wrapped := []string{"env kill 1234", "echo 1234 | xargs kill", "timeout 5 kill 1234"}
 
-	// Without the OS sandbox, kill/pkill are blocked.
-	t.Run("blocked without os sandbox", func(t *testing.T) {
+	t.Run("without os sandbox", func(t *testing.T) {
 		s := newTestSandbox()
-		for _, cmd := range commands {
-			f, err := ParseBash(cmd)
-			if err != nil {
-				t.Fatalf("parse error for %q: %v", cmd, err)
-			}
-			if err := s.validate(f); err == nil {
+		for _, cmd := range append(gated, wrapped...) {
+			if err := validate(s, cmd); err == nil {
 				t.Errorf("expected %q to be blocked without OS sandbox, but it was allowed", cmd)
+			}
+		}
+		for _, cmd := range builtins {
+			if err := validate(s, cmd); err != nil {
+				t.Errorf("expected builtin %q to be allowed, got: %v", cmd, err)
 			}
 		}
 	})
 
-	// With the OS sandbox enabled, they are allowed (contained to the sandbox).
-	t.Run("allowed with os sandbox", func(t *testing.T) {
+	t.Run("with os sandbox", func(t *testing.T) {
 		s := newTestSandboxWithOSSandbox()
-		for _, cmd := range commands {
-			f, err := ParseBash(cmd)
-			if err != nil {
-				t.Fatalf("parse error for %q: %v", cmd, err)
-			}
-			if err := s.validate(f); err != nil {
+		for _, cmd := range append(gated, builtins...) {
+			if err := validate(s, cmd); err != nil {
 				t.Errorf("expected %q to be allowed with OS sandbox, got: %v", cmd, err)
+			}
+		}
+		// A wrapper runs the host's kill, which the static check never allows.
+		for _, cmd := range wrapped {
+			if err := validate(s, cmd); err == nil {
+				t.Errorf("expected wrapped %q to be blocked, but it was allowed", cmd)
+			}
+		}
+	})
+
+	t.Run("bash ast hook mode", func(t *testing.T) {
+		s := newTestSandbox()
+		dir := t.TempDir()
+		static := WithStaticOnly(context.Background())
+		for _, cmd := range []string{"kill 1234", "sleep 1 & kill $!", "jobs", "umask 000"} {
+			err := s.ValidateCommandContext(static, cmd, dir, []string{dir}, []string{dir})
+			if err == nil || !strings.Contains(err.Error(), "is not allowed") {
+				t.Errorf("expected %q to be refused where the real bash runs it, got: %v", cmd, err)
 			}
 		}
 	})
@@ -667,7 +698,6 @@ func TestValidate_BlockedCommands(t *testing.T) {
 		{"mkfs", "mkfs /dev/sda", `command "mkfs" is not allowed`},
 		{"mount", "mount /dev/sda /mnt", `command "mount" is not allowed`},
 		{"umount", "umount /mnt", `command "umount" is not allowed`},
-		{"kill", "kill 1234", `command "kill" is not allowed`},
 		{"killall", "killall nginx", `command "killall" is not allowed`},
 		{"reboot", "reboot", `command "reboot" is not allowed`},
 		{"shutdown", "shutdown now", `command "shutdown" is not allowed`},

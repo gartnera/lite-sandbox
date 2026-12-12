@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	shellwords "mvdan.cc/sh/v3/shell"
 
 	"github.com/gartnera/lite-sandbox/config"
 	"github.com/gartnera/lite-sandbox/internal/selfupdate"
@@ -214,12 +215,11 @@ func runLaunch(cmd *cobra.Command, args []string) error {
 	}
 
 	if launchDryRun {
-		var line []string
-		for _, kv := range spec.env {
-			k, v, _ := strings.Cut(kv, "=")
-			line = append(line, k+"="+shellQuote([]string{v}))
+		line, err := dryRunCommandLine(spec.env, append([]string{agentPath}, spec.args...))
+		if err != nil {
+			return err
 		}
-		fmt.Println(strings.Join(append(line, shellQuote(append([]string{agentPath}, spec.args...))), " "))
+		fmt.Println(line)
 		return nil
 	}
 
@@ -398,19 +398,6 @@ func claudeLaunchOptions() claudeOptions {
 	}
 }
 
-// shellQuote renders an argv as a copy-pasteable shell command line, for
-// --dry-run.
-func shellQuote(argv []string) string {
-	quoted := make([]string, len(argv))
-	for i, a := range argv {
-		if a == "" || strings.ContainsAny(a, " \t\n\"'$`\\*?[]{}()<>|&;#~!=") {
-			a = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
-		}
-		quoted[i] = a
-	}
-	return strings.Join(quoted, " ")
-}
-
 // piLaunchSpec builds pi's arguments for a sandboxed run: the extension
 // `install pi` writes to pi's extensions directory, loaded with -e from
 // lite-sandbox's cache directory instead, and --exclude-tools in place of the
@@ -453,4 +440,23 @@ func piLaunchArgs(binPath string, agentArgs []string) ([]string, error) {
 		argv = append(argv, "--exclude-tools", piBuiltinBash)
 	}
 	return append(argv, agentArgs...), nil
+}
+
+// dryRunCommandLine renders env assignments and an argv as a copy-pasteable
+// shell command line, for --dry-run.
+func dryRunCommandLine(env, argv []string) (string, error) {
+	var line []string
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		q, err := shellwords.Join(v)
+		if err != nil {
+			return "", fmt.Errorf("cannot render %s for --dry-run: %w", k, err)
+		}
+		line = append(line, k+"="+q)
+	}
+	cmd, err := shellwords.Join(argv...)
+	if err != nil {
+		return "", fmt.Errorf("cannot render the command for --dry-run: %w", err)
+	}
+	return strings.Join(append(line, cmd), " "), nil
 }

@@ -137,6 +137,9 @@ func runShell(hasCommand bool, command string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	// Background jobs (cmd &) outlive the line that started them, and are
+	// stopped when the shell exits.
+	defer sess.Close()
 
 	// Ctrl-C interrupts the running command (runLine), never the shell. At an
 	// interactive prompt liner reads it as a key instead.
