@@ -1202,6 +1202,7 @@ func TestGlobPatternBase(t *testing.T) {
 		"/a/b/[cd]/e":    "/a/b",
 		"/a/b/(c)/*":     "/a/b/(c)",
 		"/etc/hosts/":    "/etc",
+		"/a/b/../c":      "/a/b/..",
 		"/etc//":         "/",
 		"/":              "/",
 		`/a/b/\*c/e`:     "/a/b",
@@ -1241,6 +1242,17 @@ func TestEvaluatePathPolicyGlobPatternDotDotAfterSymlink(t *testing.T) {
 	got := evaluatePathPolicy(&hook.Event{ToolName: hook.ToolGlob, CWD: cwd, ToolInput: &hook.GlobInput{Pattern: pattern}})
 	if got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
 		t.Fatalf("expected deny for %s, got %+v", pattern, got)
+	}
+	// Without a wildcard the base is the pattern's dirname, uncleaned, and
+	// its ".." is judged the same way.
+	for _, pattern := range []string{
+		filepath.Join(cwd, "a", "l") + "/../hosts",
+		filepath.Join(cwd, "a", "l") + "/../../outer/hosts", // cleaned: <cwd>/outer
+	} {
+		got := evaluatePathPolicy(&hook.Event{ToolName: hook.ToolGlob, CWD: cwd, ToolInput: &hook.GlobInput{Pattern: pattern}})
+		if got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
+			t.Fatalf("expected deny for %s, got %+v", pattern, got)
+		}
 	}
 	// A ".." that stays inside cwd still defers.
 	pattern = filepath.Join(cwd, "a") + "/../a/*"

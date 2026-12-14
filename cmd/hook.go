@@ -1474,12 +1474,14 @@ func globPatternBase(pattern string) string {
 		}
 		return prefix[:j]
 	}
-	// node's dirname ignores trailing separators; filepath.Dir doesn't.
+	// node's dirname: trailing separators are ignored and nothing is cleaned,
+	// so a ".." stays for the caller's check (filepath.Dir would clean it).
 	trimmed := strings.TrimRight(p, "/")
-	if trimmed == "" {
+	j := strings.LastIndex(trimmed, "/")
+	if j <= 0 {
 		return "/"
 	}
-	return filepath.Dir(trimmed)
+	return trimmed[:j]
 }
 
 // sandboxForEvent resolves the working directory an event's paths are relative
