@@ -342,6 +342,11 @@ func TestEvaluatePathPolicyClaudeDir(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "secrets"), filepath.Join(cwd, ".claude")); err != nil {
 		t.Fatal(err)
 	}
+	// A link inside ~/.claude to a directory outside: a ".." after it is
+	// outside too, though the path cleans to one in ~/.claude.
+	if err := os.Symlink(filepath.Join(outside, "secrets"), filepath.Join(home, ".claude", "out")); err != nil {
+		t.Fatal(err)
+	}
 
 	tests := []struct {
 		name     string
@@ -353,6 +358,7 @@ func TestEvaluatePathPolicyClaudeDir(t *testing.T) {
 		{"read ~/.claude settings defers", &hook.ReadInput{FilePath: filepath.Join(home, ".claude", "settings.json")}, hook.ToolRead, false},
 		{"read ~/.claude credentials is denied", &hook.ReadInput{FilePath: filepath.Join(home, ".claude", ".credentials.json")}, hook.ToolRead, true},
 		{"read through a symlink named .claude is denied", &hook.ReadInput{FilePath: filepath.Join(cwd, ".claude", "id_rsa")}, hook.ToolRead, true},
+		{"read of the parent of a link's target under ~/.claude is denied", &hook.ReadInput{FilePath: filepath.Join(home, ".claude", "out") + "/../id_rsa"}, hook.ToolRead, true},
 		{"write into .git under .claude is denied", &hook.WriteInput{FilePath: filepath.Join(outside, ".claude", ".git", "config")}, hook.ToolWrite, true},
 	}
 	for _, tt := range tests {

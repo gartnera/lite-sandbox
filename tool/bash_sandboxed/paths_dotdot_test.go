@@ -60,6 +60,32 @@ func TestResolvedForms(t *testing.T) {
 			t.Errorf("ResolvedForms(%q) = %q, want %q", tt.path, got, tt.want)
 		}
 	}
+	// From a working directory that is itself a symlink, the kernel takes
+	// ../secret from the directory the link names.
+	if got, want := ResolvedForms("../secret", filepath.Join(proj, "up")), []string{filepath.Join(proj, "secret"), filepath.Join(outside, "secret")}; !slices.Equal(got, want) {
+		t.Errorf("ResolvedForms(../secret) from up = %q, want %q", got, want)
+	}
+	// With no working directory, a relative path has only ResolvePath's form.
+	if got := ResolvedForms("up/../secret", ""); len(got) != 1 {
+		t.Errorf("ResolvedForms(up/../secret) from \"\" = %q, want one form", got)
+	}
+}
+
+func TestTextDir(t *testing.T) {
+	for p, want := range map[string]string{
+		"a":         ".",
+		"a/b":       "a",
+		"up/../f":   "up/..",
+		"/a":        "/",
+		"/":         "/",
+		"a/b/":      "a/b",
+		"./copy/":   "./copy",
+		"/x/up/../": "/x/up/..",
+	} {
+		if got := textDir(p); got != want {
+			t.Errorf("textDir(%q) = %q, want %q", p, got, want)
+		}
+	}
 }
 
 // TestDotDotAfterSymlinkStatic checks that a ".." after a symlink is checked
@@ -135,6 +161,9 @@ func TestDotDotAfterSymlinkRuntime(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(outside, "planted")); !os.IsNotExist(err) {
 		t.Errorf("outside/planted was created (stat: %v)", err)
+	}
+	if _, err := run(`F=cl/../x; touch "$F"`); err == nil || !strings.Contains(err.Error(), "configuration") {
+		t.Errorf("touch through cl/..: expected an agent-configuration error, got %v", err)
 	}
 	if out, err := run(`F=sub/../a.txt; cat "$F"`); err != nil || out != "x\n" {
 		t.Errorf("cat sub/../a.txt: got %q, %v", out, err)

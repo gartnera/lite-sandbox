@@ -719,7 +719,7 @@ func (c *copyArgs) rsyncSides() {
 				*dirs.into = append(*dirs.into, d)
 				continue
 			}
-			*dirs.into = append(*dirs.into, joinPath(dest, d), joinPath(filepath.Dir(dest), d))
+			*dirs.into = append(*dirs.into, joinPath(dest, d), joinPath(textDir(dest), d))
 		}
 	}
 	switch {

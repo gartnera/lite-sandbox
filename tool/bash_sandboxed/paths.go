@@ -443,11 +443,8 @@ func ResolvePath(path, workDir string) string {
 // resolves ../x from the physical working directory.
 func ResolvedForms(path, workDir string) []string {
 	lexical := ResolvePath(path, workDir)
-	abs := path
-	if !filepath.IsAbs(abs) {
-		abs = workDir + string(filepath.Separator) + abs
-	}
-	if !slices.Contains(splitPathComponents(abs), "..") {
+	abs := joinPath(workDir, path)
+	if !filepath.IsAbs(abs) || !slices.Contains(splitPathComponents(abs), "..") {
 		return []string{lexical}
 	}
 	// resolveExistingPrefix applies each ".." to the path resolved so far,
@@ -467,6 +464,21 @@ func joinPath(base, p string) string {
 		return p
 	}
 	return strings.TrimSuffix(base, string(filepath.Separator)) + string(filepath.Separator) + p
+}
+
+// textDir is filepath.Dir for a path a check will resolve: everything before
+// its last separator (so "a/b/" is "a/b"), taken from the text alone, so a
+// ".." in it is left for ResolvedForms, where filepath.Dir would clean it
+// away.
+func textDir(p string) string {
+	i := strings.LastIndex(p, string(filepath.Separator))
+	switch {
+	case i < 0:
+		return "."
+	case i == 0:
+		return string(filepath.Separator)
+	}
+	return p[:i]
 }
 
 // maxSymlinkFollows bounds how many symlinks resolveExistingPrefix follows, so

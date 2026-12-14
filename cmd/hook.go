@@ -654,7 +654,9 @@ func opencodeMediaOutputs(cwd string, paths []string) []string {
 			if cwd == "" {
 				continue
 			}
-			abs = filepath.Join(cwd, abs)
+			// As written, not cleaned: after a symlink, a ".." names the
+			// parent of the link's target, which is where the siblings are.
+			abs = cwd + string(filepath.Separator) + abs
 		}
 		dir, base := filepath.Split(abs)
 		stem := strings.TrimSuffix(base, filepath.Ext(base))
@@ -664,7 +666,7 @@ func opencodeMediaOutputs(cwd string, paths []string) []string {
 		}
 		for _, e := range entries {
 			if strings.HasPrefix(e.Name(), stem) {
-				if q := filepath.Join(dir, e.Name()); !slices.Contains(out, q) {
+				if q := dir + e.Name(); !slices.Contains(out, q) {
 					out = append(out, q)
 				}
 			}
@@ -1219,18 +1221,28 @@ func isClaudeConfigTarget(path, cwd string, write bool) bool {
 	if cwd == "" && !filepath.IsAbs(path) {
 		return false
 	}
-	resolved := bash_sandboxed.ResolvePath(path, cwd)
-	if !bash_sandboxed.IsClaudeConfigPath(resolved) {
-		return false
-	}
-	if write && bash_sandboxed.IsGitInternalPath(resolved) {
-		return false
+	// Every reading of the path's ".." must land in .claude
+	// (bash_sandboxed.ResolvedForms): .claude/link/../x is the parent of the
+	// link's target to the kernel.
+	forms := bash_sandboxed.ResolvedForms(path, cwd)
+	for _, resolved := range forms {
+		if !bash_sandboxed.IsClaudeConfigPath(resolved) {
+			return false
+		}
+		if write && bash_sandboxed.IsGitInternalPath(resolved) {
+			return false
+		}
 	}
 	cfg, err := config.LoadForDirectory(cwd)
 	if err != nil {
 		return false
 	}
-	return !bash_sandboxed.IsUnderAllowedPaths(resolved, cfg.EffectiveDeniedReadPaths())
+	for _, resolved := range forms {
+		if bash_sandboxed.IsUnderAllowedPaths(resolved, cfg.EffectiveDeniedReadPaths()) {
+			return false
+		}
+	}
+	return true
 }
 
 // evaluateApplyPatch enforces the writable-path boundary on Codex's apply_patch
