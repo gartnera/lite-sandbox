@@ -59,15 +59,16 @@ func validateAwkArgs(s *Sandbox, args []*syntax.Word) error {
 // with no hook to check them, so checkAwkProgram refuses a program that
 // could make it open a file outside the read set (see there).
 //
-// Input file arguments are already path-validated by the CallHandler before
-// this function is called. The -f program file is read here after the path
-// has been validated by the static validatePaths pass.
+// Input file arguments and the -f program file are path-checked by the
+// CallHandler before this function is called, and again here, more strictly,
+// since they are opened in this process (checkAwkReadPath).
 func executeAwk(ctx context.Context, s *Sandbox, args []string, readAllowed []resolvedAllowedPath) error {
 	hc := interp.HandlerCtx(ctx)
 
 	var progSrc []byte
 	var awkArgs []string // input files / var=value items for ARGV[1..]
 	var vars []string    // -v name=value global assignments
+	var progFile string  // -f file (its contents are read once checked)
 
 	i := 1
 	for i < len(args) {
@@ -78,18 +79,12 @@ func executeAwk(ctx context.Context, s *Sandbox, args []string, readAllowed []re
 			if i >= len(args) {
 				return fmt.Errorf("awk: -f requires a filename argument")
 			}
-			data, err := readAwkFile(args[i], hc.Dir)
-			if err != nil {
-				return fmt.Errorf("awk: %w", err)
-			}
-			progSrc = data
+			progFile = args[i]
+			progSrc = []byte{}
 
 		case strings.HasPrefix(arg, "-f"):
-			data, err := readAwkFile(arg[2:], hc.Dir)
-			if err != nil {
-				return fmt.Errorf("awk: %w", err)
-			}
-			progSrc = data
+			progFile = arg[2:]
+			progSrc = []byte{}
 
 		case arg == "-v":
 			i++
@@ -135,6 +130,31 @@ func executeAwk(ctx context.Context, s *Sandbox, args []string, readAllowed []re
 
 	if progSrc == nil {
 		return fmt.Errorf("awk: no program specified")
+	}
+
+	// goawk opens the operands, and we read the -f file, from this process,
+	// so the OS sandbox doesn't confine them: hold them to the read set
+	// here, more strictly than the argument check (see checkAwkReadPath).
+	var toCheck []string
+	if progFile != "" {
+		toCheck = append(toCheck, progFile)
+	}
+	for _, a := range awkArgs {
+		if a != "" && a != "-" && !awkVarOperand.MatchString(a) {
+			toCheck = append(toCheck, a)
+		}
+	}
+	for _, f := range toCheck {
+		if err := s.report(ctx, layerRuntime, rulePathBoundary, checkAwkReadPath(f, absPath(f, hc.Dir), hc.Dir, readAllowed)); err != nil {
+			return fmt.Errorf("awk: %w", err)
+		}
+	}
+	if progFile != "" {
+		data, err := readAwkFile(progFile, hc.Dir)
+		if err != nil {
+			return fmt.Errorf("awk: %w", err)
+		}
+		progSrc = data
 	}
 
 	prog, err := parser.ParseProgram(progSrc, nil)

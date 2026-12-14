@@ -128,25 +128,34 @@ func (c *awkProgramChecker) checkGetlineFile(file reflect.Value) error {
 	if path == "-" {
 		return nil // the command's stdin
 	}
-	if _, ok := stdStreamFDs[path]; ok {
-		// goawk would open the lite-sandbox process's own stream, which may
-		// be the MCP transport, not the command's.
-		return fmt.Errorf("getline < %q is not supported in the sandbox; use \"-\" for stdin", path)
-	}
 	if !filepath.IsAbs(path) {
 		return fmt.Errorf("getline < %q: use an absolute path (e.g. \"$PWD/%s\") or pass the file as an operand, since awk would resolve a relative one from the sandbox server's directory", path, path)
 	}
-	// Unlike checkBoundary, a path that doesn't exist yet is refused outside
-	// the read set too: goawk opens it later, by which time it could.
-	resolved := ResolvePath(path, c.dir)
+	return checkAwkReadPath(path, path, c.dir, c.readAllowed)
+}
+
+// checkAwkReadPath checks a file awk opens in the lite-sandbox process (a
+// getline file, an operand, the -f program; path is absolute, orig as
+// written): it must resolve into the read set. It is stricter than the
+// argument check (checkBoundary), which in-process awk would otherwise rely
+// on: a bare name (a symlink out of the project) is resolved too; a path that
+// doesn't exist is refused outside the read set, since goawk opens it later,
+// by which time it could, and /proc/self/fd/0 of a pipe resolves to one; and
+// a standard-stream name is refused, since it would be the server's own
+// stream (the MCP transport for a stdio server), not the command's.
+func checkAwkReadPath(orig, path, dir string, readAllowed []resolvedAllowedPath) error {
+	if _, ok := stdStreamFDs[path]; ok {
+		return fmt.Errorf("%q is not supported by awk in the sandbox; use \"-\" for stdin", orig)
+	}
+	resolved := ResolvePath(path, dir)
 	if resolved == os.DevNull {
 		return nil
 	}
-	if !isUnderResolvedAllowedPaths(resolved, c.readAllowed) {
-		return tagRule(rulePathBoundary, resolved, newBoundaryError("path", path, path, c.dir, resolved, false))
+	if !isUnderResolvedAllowedPaths(resolved, readAllowed) {
+		return tagRule(rulePathBoundary, resolved, newBoundaryError("path", orig, path, dir, resolved, false))
 	}
 	if isGitInternalPath(resolved) {
-		return tagRule(rulePathBoundary, resolved, fmt.Errorf("path %q accesses .git directory which is not allowed", path))
+		return tagRule(rulePathBoundary, resolved, fmt.Errorf("path %q accesses .git directory which is not allowed", orig))
 	}
 	return nil
 }
