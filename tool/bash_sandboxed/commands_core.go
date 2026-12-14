@@ -303,11 +303,13 @@ func lnLinkTargets(p parsedArgs) []int {
 // after expansion: each -t directory; after several targets, the last
 // operand; after one, the last operand's parent, where the link goes unless
 // that operand is a directory (or BSD's -F replaces the directory with the
-// link), and the operand itself too, unless -T says it is the link, or -n/-h
-// say it is when it is a symlink and it is one. Checking from both, rather
-// than from where the operand points now, keeps the check right whatever an
-// earlier command on the line does to the operand.
-func lnLinkDirs(p parsedArgs, workDir string) []string {
+// link), and the operand itself, where it goes if the operand is a directory.
+// The operand is left out when it can't be one: with -T, which makes it the
+// link, and, when a runtime check follows (not unchecked), when it is now a
+// file, a symlink to one, or a symlink -n/-h say ln replaces. Without a
+// runtime check, an earlier command on the line could change that, so both
+// are checked.
+func lnLinkDirs(p parsedArgs, workDir string, unchecked bool) []string {
 	if v := p.values("t"); len(v) > 0 {
 		return v
 	}
@@ -319,13 +321,18 @@ func lnLinkDirs(p parsedArgs, workDir string) []string {
 	if p.has("T", "no-target-directory") {
 		return dirs
 	}
-	if p.has("n", "h", "no-dereference") {
+	if !unchecked {
 		abs := last
 		if !filepath.IsAbs(abs) {
 			abs = workDir + string(filepath.Separator) + abs
 		}
-		if fi, err := os.Lstat(abs); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-			return dirs
+		if fi, err := os.Lstat(abs); err == nil {
+			if fi.Mode()&os.ModeSymlink != 0 && p.has("n", "h", "no-dereference") {
+				return dirs
+			}
+			if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+				return dirs
+			}
 		}
 	}
 	return append(dirs, last)
@@ -363,7 +370,7 @@ func checkLnTargets(args []string, workDir string, sets resolvedPathSets) error 
 		if len(targets) == 0 {
 			continue
 		}
-		dirs := lnLinkDirs(p, workDir)
+		dirs := lnLinkDirs(p, workDir, sets.unchecked)
 		if sets.wrapped || (sets.unchecked && slices.Contains(dirs, "")) {
 			dirs = append(dirs, ".")
 		}

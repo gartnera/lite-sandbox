@@ -21,8 +21,16 @@ func TestLnSymlinkTargetFromLinkDir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workDir, "a.txt"), []byte("a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// subl is a symlink to the directory sub.
+	// subl is a symlink to the directory sub, and sub/up one to the working
+	// directory itself: a ".." in a target made in sub/up climbs out of it.
 	if err := os.Symlink("sub", filepath.Join(workDir, "subl")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("..", filepath.Join(workDir, "sub", "up")); err != nil {
+		t.Fatal(err)
+	}
+	// sub/deep/link already links to a.txt; ln -sf replaces it.
+	if err := os.Symlink("../../a.txt", filepath.Join(workDir, "sub", "deep", "link")); err != nil {
 		t.Fatal(err)
 	}
 	allowed := []string{
@@ -30,6 +38,7 @@ func TestLnSymlinkTargetFromLinkDir(t *testing.T) {
 		"ln -s ../../a.txt sub/deep/link",
 		"ln -sf ../../../../haystack web/go/haystackgrpc/protos/haystack",
 		"ln -s ../a.txt -t sub",
+		"ln -sf ../../a.txt sub/deep/link",
 		"ln -s --target-directory=sub ../a.txt",
 		"ln -s ../a.txt ../a.txt sub",
 		// GNU -r resolves the target from the working directory.
@@ -61,6 +70,12 @@ func TestLnSymlinkTargetFromLinkDir(t *testing.T) {
 		{"ln -s .. subl", "outside allowed directories"},
 		{"ln -sT .. sub", "outside allowed directories"},
 		{"ln -sn .. subl", "outside allowed directories"},
+		// A link made through the symlink sub/up is made in the working
+		// directory, from which ../x is outside.
+		{"ln -s ../x sub/up/l", "outside allowed directories"},
+		{"ln -s ../z sub/up", "outside allowed directories"},
+		{"ln -s ../w sub/up/", "outside allowed directories"},
+		{"ln -s ../y -t sub/up", "outside allowed directories"},
 		// BSD's -F replaces the directory empty with the link.
 		{"ln -sF ../x empty", "outside allowed directories"},
 		// --r abbreviates --relative, not cp's --recursive.
@@ -126,11 +141,21 @@ func TestLnSymlinkTargetStaticOnly(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(workDir, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("..", filepath.Join(workDir, "sub", "up")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("sub", filepath.Join(workDir, "subl")); err != nil {
+		t.Fatal(err)
+	}
 	static := WithStaticOnly(context.Background())
 	for _, cmd := range []string{
 		`ln -s ../../x "$D"/l`,
 		`ln -s ../x "$L"`,
 		"rm -r sub; ln -s ../x sub",
+		"ln -s ../x sub/up/l",
+		// subl is a symlink now, but an earlier command can make it a
+		// directory the link goes into.
+		"rm subl; mkdir subl; ln -sfn ../../x subl",
 	} {
 		err := NewSandbox().ValidateCommandContext(static, cmd, workDir, []string{workDir}, []string{workDir})
 		if err == nil || !strings.Contains(err.Error(), "outside allowed directories") {
