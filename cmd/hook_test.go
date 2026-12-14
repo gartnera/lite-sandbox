@@ -989,6 +989,14 @@ func TestFileWriteApproval(t *testing.T) {
 	if err := os.Symlink(filepath.Join(home, ".config", "nvim"), filepath.Join(cwd, "dangling")); err != nil {
 		t.Fatal(err)
 	}
+	// A repository's symlink to a directory outside the writable paths: a
+	// ".." after it names the parent of its target, outside too.
+	if err := os.MkdirAll(filepath.Join(outside, "inner"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "inner"), filepath.Join(cwd, "up")); err != nil {
+		t.Fatal(err)
+	}
 	// lite-sandbox is on PATH in ~/sbin, after ~/bin: a program planted in
 	// ~/bin would run in its place outside the sandbox.
 	if err := os.WriteFile(filepath.Join(home, "sbin", "lite-sandbox"), []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -1047,6 +1055,8 @@ func TestFileWriteApproval(t *testing.T) {
 		{"write into an outside .claude/worktrees is allowed", write(filepath.Join(home, "repo", ".claude", "worktrees", "feat", "a.go")), hook.DecisionAllow},
 		{"write outside the writable paths", write(filepath.Join(outside, "x")), hook.DecisionDeny},
 		{"write into .git", write(filepath.Join(cwd, ".git", "hooks", "pre-commit")), hook.DecisionDeny},
+		{"write to the parent of a symlink's target is denied", write(filepath.Join(cwd, "up") + "/../x"), hook.DecisionDeny},
+		{"write with a .. element inside the project defers", write(cwd + "/sub/../main.go"), ""},
 		{"write in plan mode defers", planWrite, ""},
 		{"write under a write: false path defers", write(filepath.Join(denied, "f")), ""},
 		{"write to a built-in write-denied path defers", write(filepath.Join(home, ".ssh", "config")), ""},

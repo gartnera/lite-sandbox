@@ -697,7 +697,7 @@ func gitWriteTargets(args []string) []string {
 					return nil // non-literal; re-checked after expansion
 				}
 				if a == "-C" {
-					base = filepath.Join(base, args[i+1])
+					base = joinPath(base, args[i+1])
 				} else {
 					workTree = args[i+1]
 				}
@@ -712,16 +712,16 @@ func gitWriteTargets(args []string) []string {
 			return nil
 		}
 		if workTree != "" && !filepath.IsAbs(workTree) {
-			workTree = filepath.Join(base, workTree)
+			workTree = joinPath(base, workTree)
 		}
 		var out []string
 		for _, t := range gitSubcommandWriteTargets(args[i:]) {
 			if t == "" || t == "-" {
 				continue
 			}
-			out = append(out, filepath.Join(base, t))
+			out = append(out, joinPath(base, t))
 			if workTree != "" && !filepath.IsAbs(t) {
-				out = append(out, filepath.Join(workTree, t))
+				out = append(out, joinPath(workTree, t))
 			}
 		}
 		return out

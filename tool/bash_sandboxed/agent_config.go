@@ -108,20 +108,21 @@ func IsAgentConfigPath(path string) bool {
 // when it does not, and resolved is the path with symlinks followed. Both the
 // path as written and its symlink resolution are checked: a .claude that is
 // itself a symlink resolves to a target without the name, and a link to
-// .claude (or to opencode.json) resolves into it. The sandbox's path checks
+// .claude (or to opencode.json) resolves into it, in each of ResolvedForms'
+// readings of its "..". The sandbox's path checks
 // and the PreToolUse hook's file-tool checks share it.
 func AgentConfigWrite(path, workDir string) (what, resolved string) {
-	abs := path
-	if !filepath.IsAbs(abs) {
-		abs = filepath.Join(workDir, abs)
+	abs := joinPath(workDir, path)
+	forms := ResolvedForms(abs, workDir)
+	if what = AgentConfigMatch(filepath.Clean(abs)); what != "" {
+		return what, forms[0]
 	}
-	abs = filepath.Clean(abs)
-	resolved = ResolvePath(abs, workDir)
-	what = AgentConfigMatch(abs)
-	if what == "" {
-		what = AgentConfigMatch(resolved)
+	for _, r := range forms {
+		if what = AgentConfigMatch(r); what != "" {
+			return what, r
+		}
 	}
-	return what, resolved
+	return "", forms[0]
 }
 
 // checkAgentConfigWrite rejects a write to agent configuration (see

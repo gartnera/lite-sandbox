@@ -2,7 +2,6 @@ package bash_sandboxed
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -532,11 +531,7 @@ func tarDirs(inv tarInvocation, workDir string) []string {
 		if cur == "" {
 			continue
 		}
-		if filepath.IsAbs(d) {
-			cur = d
-		} else {
-			cur = filepath.Join(cur, d)
-		}
+		cur = joinPath(cur, d)
 		dirs = append(dirs, cur)
 	}
 	return dirs

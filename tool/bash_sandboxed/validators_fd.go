@@ -2,7 +2,6 @@ package bash_sandboxed
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -485,10 +484,7 @@ func checkFdPaths(args []string, workDir string, sets resolvedPathSets) error {
 			if err := checkBoundary(v, v, workDir, false, sets.read); err != nil {
 				return err
 			}
-			if !filepath.IsAbs(v) {
-				v = filepath.Join(workDir, v)
-			}
-			dirs = append(dirs, v)
+			dirs = append(dirs, joinPath(workDir, v))
 		}
 	}
 	for _, o := range p.opts {

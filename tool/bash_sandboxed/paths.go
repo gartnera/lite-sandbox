@@ -251,18 +251,19 @@ func checkPathBoundary(orig, path, workDir string, isWrite bool, allowed []resol
 // nothing and writing it discards, so it exposes nothing (e.g. `diff /dev/null
 // new.txt`, `cp /dev/null empty.txt`).
 func checkBoundary(orig, path, workDir string, isWrite bool, allowed []resolvedAllowedPath) error {
-	resolved := ResolvePath(path, workDir)
-	if resolved == os.DevNull {
-		return nil
-	}
-	if !isWrite && filepath.IsAbs(path) && !pathExistsLocally(resolved) {
-		return nil
-	}
-	if !isUnderResolvedAllowedPaths(resolved, allowed) {
-		return tagRule(rulePathBoundary, resolved, newBoundaryError("path", orig, path, workDir, resolved, isWrite))
-	}
-	if isGitInternalPath(resolved) {
-		return tagRule(rulePathBoundary, resolved, fmt.Errorf("path %q accesses .git directory which is not allowed", orig))
+	for _, resolved := range ResolvedForms(path, workDir) {
+		if resolved == os.DevNull {
+			continue
+		}
+		if !isWrite && filepath.IsAbs(path) && !pathExistsLocally(resolved) {
+			continue
+		}
+		if !isUnderResolvedAllowedPaths(resolved, allowed) {
+			return tagRule(rulePathBoundary, resolved, newBoundaryError("path", orig, path, workDir, resolved, isWrite))
+		}
+		if isGitInternalPath(resolved) {
+			return tagRule(rulePathBoundary, resolved, fmt.Errorf("path %q accesses .git directory which is not allowed", orig))
+		}
 	}
 	return nil
 }
@@ -325,14 +326,15 @@ func validateRedirectPathsResolved(f *syntax.File, workDir string, sets resolved
 			if isStdStreamRedirect(lit, r.Op != syntax.RdrIn) {
 				continue
 			}
-			resolved := ResolvePath(lit, workDir)
-			if !isUnderResolvedAllowedPaths(resolved, allowedPaths) {
-				validationErr = tagRule(rulePathBoundary, resolved, newBoundaryError("redirect path", lit, lit, workDir, resolved, r.Op != syntax.RdrIn))
-				return false
-			}
-			if isGitInternalPath(resolved) {
-				validationErr = tagRule(rulePathBoundary, resolved, fmt.Errorf("redirect path %q accesses .git directory which is not allowed", lit))
-				return false
+			for _, resolved := range ResolvedForms(lit, workDir) {
+				if !isUnderResolvedAllowedPaths(resolved, allowedPaths) {
+					validationErr = tagRule(rulePathBoundary, resolved, newBoundaryError("redirect path", lit, lit, workDir, resolved, r.Op != syntax.RdrIn))
+					return false
+				}
+				if isGitInternalPath(resolved) {
+					validationErr = tagRule(rulePathBoundary, resolved, fmt.Errorf("redirect path %q accesses .git directory which is not allowed", lit))
+					return false
+				}
 			}
 			if r.Op != syntax.RdrIn {
 				if err := checkAgentConfigWrite(lit, lit, workDir); err != nil {
@@ -405,7 +407,13 @@ func extractPathFromFlag(flag string) string {
 // ResolvePath resolves a potentially relative path to an absolute path,
 // following symlinks the way the kernel does when the path is opened for
 // writing: a symlink whose target doesn't exist yet is followed to that
-// target, since creating the path creates the target.
+// target, since creating the path creates the target. Its ".." elements are
+// applied to the path as written, before any symlink is followed, which is
+// how a program that cleans a path before opening it reads it (the
+// interpreter's cd and its redirects of a relative path, monty, git's
+// pathspecs). The kernel, handed the path as written, follows a symlink
+// before the ".." after it; a boundary check covers both readings with
+// ResolvedForms.
 func ResolvePath(path, workDir string) string {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(workDir, path)
@@ -421,6 +429,44 @@ func ResolvePath(path, workDir string) string {
 	// Path doesn't fully exist; resolve its existing components, following
 	// dangling symlinks, and keep the missing rest as written.
 	return resolveExistingPrefix(path)
+}
+
+// ResolvedForms returns the absolute paths path, relative to workDir, can
+// name with symlinks followed: ResolvePath's, with its ".." elements applied
+// before any symlink is followed, and, when it differs, the kernel's reading
+// of the path as written, where a ".." after a symlink is the parent of the
+// link's target (with link -> /outside/inner, link/../x is /outside/x, not
+// ./x). Which one a command opens depends on the program that opens it (an
+// external command gets the path as written; the interpreter cleans a
+// relative redirect target first), so a boundary check must hold for every
+// form. The workDir a relative path is joined to counts too: the kernel
+// resolves ../x from the physical working directory.
+func ResolvedForms(path, workDir string) []string {
+	lexical := ResolvePath(path, workDir)
+	abs := path
+	if !filepath.IsAbs(abs) {
+		abs = workDir + string(filepath.Separator) + abs
+	}
+	if !slices.Contains(splitPathComponents(abs), "..") {
+		return []string{lexical}
+	}
+	// resolveExistingPrefix applies each ".." to the path resolved so far,
+	// which holds no symlink, so the parent it takes is the physical one.
+	if physical := resolveExistingPrefix(abs); physical != lexical {
+		return []string{lexical, physical}
+	}
+	return []string{lexical}
+}
+
+// joinPath joins p to the directory base it is relative to (an absolute p
+// stands alone) for a check that resolves the result: unlike filepath.Join it
+// keeps p's ".." elements as written, so ResolvedForms still sees the reading
+// the kernel gives them.
+func joinPath(base, p string) string {
+	if filepath.IsAbs(p) || base == "" {
+		return p
+	}
+	return strings.TrimSuffix(base, string(filepath.Separator)) + string(filepath.Separator) + p
 }
 
 // maxSymlinkFollows bounds how many symlinks resolveExistingPrefix follows, so

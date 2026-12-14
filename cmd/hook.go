@@ -982,6 +982,11 @@ func evaluatePathPolicy(event *hook.Event) *hook.Decision {
 //   - Not through a symlink that doesn't resolve: the checks follow it to its
 //     missing target, but the link can be repointed before Claude Code writes
 //     through it, so an allow is left to Claude Code's own flow.
+//   - Not for a path with a ".." element: after a symlink it names the
+//     parent of the link's target (link/../x is /outside/x when link points
+//     at /outside/inner), and whether Claude Code cleans the path before it
+//     opens it is its own business, so the hook approves only a path both
+//     readings agree on by having none.
 //   - Not for one of Claude Code's protected paths (claudeProtectedPath):
 //     its docs don't say whether a hook's allow lifts the prompt it puts on
 //     those, so the hook stays out of that decision. (The e2e suite's pinned
@@ -1001,7 +1006,7 @@ func fileWriteApproval(event *hook.Event, sb *bash_sandboxed.Sandbox, cwd, path 
 	if mode := cfg.EffectiveMode(); mode != config.ModeAllowlist && mode != config.ModeDenylist {
 		return nil
 	}
-	if !isASCII(path) {
+	if !isASCII(path) || slices.Contains(strings.Split(path, string(filepath.Separator)), "..") {
 		return nil
 	}
 	abs := filepath.Clean(path)
@@ -1312,8 +1317,22 @@ func danglingSymlinkWriteDenial(cwd, what, path string) *hook.Decision {
 // clips a hook's reason to 256 characters before the model sees it: the
 // verdict and the fix come first, the paths last. The audit log always gets
 // the full reason.
+//
+// Every reading of the path's ".." elements is checked
+// (bash_sandboxed.ResolvedForms): a tool may open the path as written, where
+// a ".." after a symlink is the parent of the link's target, or clean it
+// first.
 func boundaryDenial(sb *bash_sandboxed.Sandbox, cwd, what, path string, write, compact bool) *hook.Decision {
-	resolved := bash_sandboxed.ResolvePath(path, cwd)
+	for _, resolved := range bash_sandboxed.ResolvedForms(path, cwd) {
+		if d := resolvedBoundaryDenial(sb, cwd, what, path, resolved, write, compact); d != nil {
+			return d
+		}
+	}
+	return nil
+}
+
+// resolvedBoundaryDenial is boundaryDenial for one resolved form of path.
+func resolvedBoundaryDenial(sb *bash_sandboxed.Sandbox, cwd, what, path, resolved string, write, compact bool) *hook.Decision {
 
 	// Writes into .git are blocked outright (matching the bash sandbox), so an
 	// agent cannot plant a hook or rewrite git internals to escape the sandbox.
