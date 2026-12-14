@@ -361,7 +361,9 @@ func lnParentDir(link string) string {
 // runtime check sees this command's words (resolvedPathSets.unchecked): then
 // it is checked from the working directory, as the generic pass checks an
 // operand. A wrapped command's targets are always checked from there too,
-// since find, fd, and xargs fill in or append the link.
+// since find, fd, and xargs fill in or append the link, and so are those of
+// a command line with a word only expansion gives, which may expand to
+// nothing or to an option and so move the link to another operand.
 func checkLnTargets(args []string, workDir string, sets resolvedPathSets) error {
 	allowed := sets.forCommand("ln")
 	for _, sp := range lnLayout.readings() {
@@ -371,8 +373,20 @@ func checkLnTargets(args []string, workDir string, sets resolvedPathSets) error 
 			continue
 		}
 		dirs := lnLinkDirs(p, workDir, sets.unchecked)
-		if sets.wrapped || (sets.unchecked && slices.Contains(dirs, "")) {
+		// A word only known after expansion can be no word at all, or an
+		// option (-T, -r, -t DIR), so where no runtime check sees the
+		// expanded line, the link may go in any literal operand, its parent,
+		// or the working directory.
+		hidden := sets.unchecked && slices.Contains(args[1:], "")
+		if sets.wrapped || hidden || (sets.unchecked && slices.Contains(dirs, "")) {
 			dirs = append(dirs, ".")
+		}
+		if hidden {
+			for _, i := range p.operands {
+				if w := args[i]; w != "" {
+					dirs = append(dirs, w, lnParentDir(w))
+				}
+			}
 		}
 		for _, i := range targets {
 			t := args[i]

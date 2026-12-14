@@ -156,6 +156,13 @@ func TestLnSymlinkTargetStaticOnly(t *testing.T) {
 		// subl is a symlink now, but an earlier command can make it a
 		// directory the link goes into.
 		"rm subl; mkdir subl; ln -sfn ../../x subl",
+		// $A may expand to nothing (or to -T, or -r), making sub/l the link.
+		`ln -s ../../x $A sub/l`,
+		`ln -s ../x $A l`,
+		`ln -s ../../x "$@" sub/l`,
+		`ln -s ../../x $(true) sub/l`,
+		// or to -t, making sub/l a target and sub the directory.
+		`ln -s $A sub ../x`,
 	} {
 		err := NewSandbox().ValidateCommandContext(static, cmd, workDir, []string{workDir}, []string{workDir})
 		if err == nil || !strings.Contains(err.Error(), "outside allowed directories") {
