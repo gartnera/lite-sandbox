@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	goawkinterp "github.com/benhoyt/goawk/interp"
@@ -17,6 +18,8 @@ import (
 // The most significant restrictions are enforced at execution time via goawk:
 //   - system() calls and pipe-based getline/print are blocked (NoExec)
 //   - file writes via print > file are blocked (NoFileWrites)
+//   - getline < FILE only reads a literal path inside the read set, and the
+//     program can't rewrite ARGV (checkAwkProgram)
 //
 // Path validation for -f script files and input file arguments is handled
 // by the standard validatePaths and CallHandler mechanisms.
@@ -29,6 +32,8 @@ func validateAwkArgs(s *Sandbox, args []*syntax.Word) error {
 			i += 2 // flag + value
 		case lit == "--":
 			return nil
+		case lit == "-":
+			i++ // stdin as an input file
 		case strings.HasPrefix(lit, "-f"), strings.HasPrefix(lit, "-v"), strings.HasPrefix(lit, "-F"):
 			i++
 		case strings.HasPrefix(lit, "-"):
@@ -48,10 +53,14 @@ func validateAwkArgs(s *Sandbox, args []*syntax.Word) error {
 //   - system() function and command pipes (NoExec)
 //   - Writing to files via print > / print >> (NoFileWrites)
 //
+// goawk opens the files getline reads and the files named in ARGV itself,
+// with no hook to check them, so checkAwkProgram refuses a program that
+// could make it open a file outside the read set (see there).
+//
 // Input file arguments are already path-validated by the CallHandler before
 // this function is called. The -f program file is read here after the path
 // has been validated by the static validatePaths pass.
-func executeAwk(ctx context.Context, args []string) error {
+func executeAwk(ctx context.Context, args []string, readAllowed []resolvedAllowedPath) error {
 	hc := interp.HandlerCtx(ctx)
 
 	var progSrc []byte
@@ -108,7 +117,7 @@ func executeAwk(ctx context.Context, args []string) error {
 				i++
 			}
 			for ; i < len(args); i++ {
-				awkArgs = append(awkArgs, absPath(args[i], hc.Dir))
+				awkArgs = append(awkArgs, awkOperand(args[i], hc.Dir))
 			}
 			i = len(args) // exit loop
 
@@ -116,7 +125,7 @@ func executeAwk(ctx context.Context, args []string) error {
 			if progSrc == nil {
 				progSrc = []byte(arg)
 			} else {
-				awkArgs = append(awkArgs, absPath(arg, hc.Dir))
+				awkArgs = append(awkArgs, awkOperand(arg, hc.Dir))
 			}
 		}
 		i++
@@ -128,6 +137,9 @@ func executeAwk(ctx context.Context, args []string) error {
 
 	prog, err := parser.ParseProgram(progSrc, nil)
 	if err != nil {
+		return fmt.Errorf("awk: %w", err)
+	}
+	if err := checkAwkProgram(prog, hc.Dir, readAllowed); err != nil {
 		return fmt.Errorf("awk: %w", err)
 	}
 
@@ -162,6 +174,20 @@ func readAwkFile(path, dir string) ([]byte, error) {
 		return nil, fmt.Errorf("cannot open %s: %w", path, err)
 	}
 	return data, nil
+}
+
+// awkVarOperand matches an operand awk reads as a var=value assignment
+// rather than a file name (goawk's varRegex).
+var awkVarOperand = regexp.MustCompile(`^[_a-zA-Z][_a-zA-Z0-9]*=`)
+
+// awkOperand makes a file operand absolute, since goawk opens it relative to
+// the lite-sandbox process's directory rather than the shell's. "-" (stdin)
+// and var=value assignments are not files and are passed unchanged.
+func awkOperand(arg, dir string) string {
+	if arg == "-" || arg == "" || awkVarOperand.MatchString(arg) {
+		return arg
+	}
+	return absPath(arg, dir)
 }
 
 // absPath returns path unchanged if it is already absolute, otherwise
