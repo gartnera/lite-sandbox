@@ -178,6 +178,14 @@ tools do). An opencode patch is read the way opencode reads it, with each line
 trimmed before it is matched as a file header, so an indented header still
 names a target the hook checks.
 
+Claude Code's `Glob` searches from an absolute pattern's own directory,
+whatever its `path` says, so the hook also checks a pattern that is absolute
+(or starts with `~/`, after the same clean-up) by its leading literal
+directory: the part before the first glob metacharacter (`*`, `?`, `[`, `{`,
+`(` or `\`), or the pattern's parent directory when it has none. `/etc/host*`
+is judged as `/etc` and denied when `/etc` is outside the readable paths, so
+it can't list file names there.
+
 A config request lands either in the agent's project or, with `--global`, in
 the base config. Config commands scope a change to the git root of the working
 directory (in a linked git worktree, the repository's main worktree, whose

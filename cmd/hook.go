@@ -886,6 +886,16 @@ func evaluatePathPolicy(event *hook.Event) *hook.Decision {
 		return evaluatePaths(event, in.Describe(), opencodeMediaOutputs(eventCWD(event), in.WritePaths()), true)
 	}
 
+	// Claude Code's Glob searches from an absolute pattern's own leading
+	// directory, whatever its path says, so that directory is checked too.
+	if g, ok := event.ToolInput.(*hook.GlobInput); ok {
+		if base := globPatternBase(g.Pattern); base != "" && !isClaudeConfigTarget(base, eventCWD(event), false) {
+			if d := evaluatePaths(event, g.Describe(), []string{base}, false); d != nil {
+				return d
+			}
+		}
+	}
+
 	path, write, governed := fsTarget(event)
 	if !governed || path == "" {
 		// Not a filesystem tool we govern, or no explicit path was supplied
@@ -1429,6 +1439,30 @@ func fsTarget(e *hook.Event) (path string, write bool, governed bool) {
 		return in.NotebookPath, true, true
 	}
 	return "", false, false
+}
+
+// globPatternBase returns the directory a Glob pattern searches from when the
+// pattern names one itself: for an absolute pattern (or one starting with ~ or
+// ~/, expanded and trimmed as hook.ClaudeModelPath does, which only makes the
+// check stricter), the literal directory before the first glob metacharacter,
+// or the pattern's parent directory when it has none ("/etc/host*" and
+// "/etc/hosts" both give "/etc"). A relative pattern searches the call's path
+// (or cwd) and gives "". An escape or an extglob group ("@(a|b)") also ends
+// the literal part, so the directory returned is never below the one searched.
+func globPatternBase(pattern string) string {
+	p := hook.ClaudeModelPath(pattern)
+	if !filepath.IsAbs(p) {
+		return ""
+	}
+	if i := strings.IndexAny(p, "*?[{(\\"); i >= 0 {
+		prefix := p[:i]
+		j := strings.LastIndex(prefix, "/")
+		if j <= 0 {
+			return "/"
+		}
+		return prefix[:j]
+	}
+	return filepath.Dir(p)
 }
 
 // sandboxForEvent resolves the working directory an event's paths are relative

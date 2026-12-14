@@ -396,6 +396,14 @@ func TestEvaluatePathPolicyClaudePathCleanup(t *testing.T) {
 		{"read ~/.claude credentials is denied", &hook.ReadInput{FilePath: "~/.claude/.credentials.json"}, hook.ToolRead, true},
 		{"read ~/.claude settings defers", &hook.ReadInput{FilePath: "~/.claude/settings.json"}, hook.ToolRead, false},
 		{"glob in ~ is denied", &hook.GlobInput{Pattern: "**/*", Path: "~/"}, hook.ToolGlob, true},
+		{"glob with an absolute pattern outside is denied", &hook.GlobInput{Pattern: filepath.Join(outside, "host*")}, hook.ToolGlob, true},
+		{"glob with a literal absolute pattern outside is denied", &hook.GlobInput{Pattern: filepath.Join(outside, "hosts")}, hook.ToolGlob, true},
+		{"glob with an absolute pattern outside and a path inside is denied", &hook.GlobInput{Pattern: filepath.Join(outside, "**", "*"), Path: cwd}, hook.ToolGlob, true},
+		{"glob with a ~ pattern is denied", &hook.GlobInput{Pattern: "~/.ssh/*"}, hook.ToolGlob, true},
+		{"glob with a / pattern is denied", &hook.GlobInput{Pattern: "/*"}, hook.ToolGlob, true},
+		{"glob with an absolute pattern inside cwd defers", &hook.GlobInput{Pattern: filepath.Join(cwd, "**", "*.go")}, hook.ToolGlob, false},
+		{"glob with an absolute pattern in ~/.claude defers", &hook.GlobInput{Pattern: "~/.claude/*.json"}, hook.ToolGlob, false},
+		{"glob with a relative pattern defers", &hook.GlobInput{Pattern: "src/**/*.go"}, hook.ToolGlob, false},
 		{"grep in ~/.ssh is denied", &hook.GrepInput{Pattern: "BEGIN", Path: " ~/.ssh"}, hook.ToolGrep, true},
 		{"write to ~/.bashrc is denied", &hook.WriteInput{FilePath: "~/.bashrc"}, hook.ToolWrite, true},
 		{"edit with a leading tab outside is denied", &hook.EditInput{FilePath: "\t" + filepath.Join(outside, "f")}, hook.ToolEdit, true},
@@ -1177,5 +1185,32 @@ func TestRunHookCodexDefersInsteadOfAllowing(t *testing.T) {
 	}
 	if d.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
 		t.Errorf("blocked command: want deny, got %+v", d)
+	}
+}
+
+func TestGlobPatternBase(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	tests := map[string]string{
+		"/etc/host*":     "/etc",
+		"/etc/hosts":     "/etc",
+		"/etc/**/*.conf": "/etc",
+		"/*":             "/",
+		"/e?c/hosts":     "/",
+		"/a/b/{c,d}/e":   "/a/b",
+		"/a/b/[cd]/e":    "/a/b",
+		"/a/b/@(c|d)/e":  "/a/b",
+		`/a/b/\*c/e`:     "/a/b",
+		"~/.ssh/*":       filepath.Join(home, ".ssh"),
+		" /etc/*":        "/etc",
+		"**/*.go":        "",
+		"src/*.go":       "",
+		"~user/x/*":      "",
+		"":               "",
+	}
+	for pattern, want := range tests {
+		if got := globPatternBase(pattern); got != want {
+			t.Errorf("globPatternBase(%q) = %q, want %q", pattern, got, want)
+		}
 	}
 }
