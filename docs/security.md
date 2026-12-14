@@ -179,12 +179,16 @@ trimmed before it is matched as a file header, so an indented header still
 names a target the hook checks.
 
 Claude Code's `Glob` searches from an absolute pattern's own directory,
-whatever its `path` says, so the hook also checks a pattern that is absolute
-(or starts with `~/`, after the same clean-up) by its leading literal
-directory: the part before the first glob metacharacter (`*`, `?`, `[`, `{`,
-`(` or `\`), or the pattern's parent directory when it has none. `/etc/host*`
-is judged as `/etc` and denied when `/etc` is outside the readable paths, so
-it can't list file names there.
+whatever its `path` says, and its permission check looks only at `path`. So
+the hook also checks an absolute pattern's leading literal directory against
+the readable paths, as Claude Code computes it: the text before the last `/`
+ahead of the first `*`, `?`, `[` or `{`, or the pattern's parent directory
+when it has none. `/etc/host*` is judged as `/etc` and denied when `/etc` is
+outside the readable paths, so it can't list file names there. That check has
+no `.claude` deferral, since Claude Code wouldn't prompt for it. Claude Code
+takes the pattern as written, so `~/...` or a pattern with leading white space
+is relative for it; the hook judges those after the clean-up above anyway,
+which is only stricter.
 
 A config request lands either in the agent's project or, with `--global`, in
 the base config. Config commands scope a change to the git root of the working
