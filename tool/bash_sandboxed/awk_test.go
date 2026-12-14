@@ -175,6 +175,100 @@ func TestAwk(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "var=value and - operands",
+			setup: func(t *testing.T, dir string) {
+				os.WriteFile(filepath.Join(dir, "data.txt"), []byte("foo\n"), 0600)
+			},
+			command: `echo bar | awk '{print x, $0}' x=1 data.txt x=2 -`,
+			wantOut: "1 foo\n2 bar",
+		},
+		{
+			name: "getline from absolute literal in boundary",
+			setup: func(t *testing.T, dir string) {
+				os.WriteFile(filepath.Join(dir, "data.txt"), []byte("foo\n"), 0600)
+			},
+			command: `awk "BEGIN{getline l < \"$PWD/data.txt\"; print l}"`,
+			wantOut: "foo",
+		},
+		{
+			name:    "getline from stdin",
+			command: `echo foo | awk 'BEGIN{getline l < "-"; print l}'`,
+			wantOut: "foo",
+		},
+		{
+			name:    "reads ARGV",
+			command: `echo x | awk 'BEGIN{print ARGC, ARGV[0], length(ARGV[0]); delete ARGV[1]}' y`,
+			wantOut: "2 awk 3",
+		},
+		{
+			name:    "ENVIRON holds exported shell variables only",
+			command: `export AWK_EXP=yes; AWK_LOCAL=no; awk 'BEGIN{print ENVIRON["AWK_EXP"] "/" ENVIRON["AWK_LOCAL"] "/"}'`,
+			wantOut: "yes//",
+		},
+		{
+			name: "leaves a shared stdin open",
+			setup: func(t *testing.T, dir string) {
+				os.WriteFile(filepath.Join(dir, "f.txt"), []byte("a\n"), 0600)
+			},
+			command: `{ awk 'NR==1{print "awk:" $0}'; cat; echo done; } < f.txt`,
+			wantOut: "awk:a\ndone",
+		},
+		{
+			name:    "blocks getline from file outside boundary",
+			command: `awk 'BEGIN{while((getline l < "/etc/hosts")>0) n++; print n" lines"}'`,
+			wantErr: true,
+		},
+		{
+			name:    "blocks getline var from parenthesized file outside boundary",
+			command: `awk 'BEGIN{getline l < ("/etc/hosts"); print l}'`,
+			wantErr: true,
+		},
+		{
+			name:    "blocks getline from computed file",
+			command: `awk 'BEGIN{f = "/etc/hosts"; getline l < f; print l}'`,
+			wantErr: true,
+		},
+		{
+			name:    "blocks getline from relative literal",
+			command: `awk 'BEGIN{getline l < "data.txt"; print l}'`,
+			wantErr: true,
+		},
+		{
+			name:    "blocks getline from /dev/stdin",
+			command: `echo x | awk 'BEGIN{getline l < "/dev/stdin"; print l}'`,
+			wantErr: true,
+		},
+		{
+			name:    "blocks ARGV assignment",
+			command: `awk 'BEGIN{ARGV[1] = "/etc/hosts"; ARGC = 2} {print}'`,
+			wantErr: true,
+		},
+		{
+			name:    "blocks ARGV write through a function",
+			command: `awk 'function f(a) { a[1] = "/etc/hosts" } BEGIN{f(ARGV); ARGC = 2} {print}'`,
+			wantErr: true,
+		},
+		{
+			name:    "blocks split into ARGV",
+			command: `awk 'BEGIN{ARGC = split("x /etc/hosts", ARGV)} {print}'`,
+			wantErr: true,
+		},
+		{
+			name:    "blocks sub on ARGV",
+			command: `awk 'BEGIN{sub(/x/, "/etc/hosts", ARGV[1])} {print}' x`,
+			wantErr: true,
+		},
+		{
+			name:    "blocks getline into ARGV",
+			command: `printf '/e%s' tc/hosts | awk 'BEGIN{getline ARGV[1] < "-"; ARGC = 2} {print}'`,
+			wantErr: true,
+		},
+		{
+			name:    "blocks ARGV increment",
+			command: `awk 'BEGIN{ARGV[1]++} {print}' 1`,
+			wantErr: true,
+		},
+		{
 			name:    "blocks unsupported flag",
 			command: `echo x | awk --sandbox-break '{print}'`,
 			wantErr: true,
@@ -204,5 +298,31 @@ func TestAwk(t *testing.T) {
 				tt.check(t, dir)
 			}
 		})
+	}
+}
+
+// TestAwkNoStdinDoesNotReadServerStdin checks that awk run without a stdin
+// reads nothing, rather than the server's own stdin (the MCP transport for a
+// stdio server), and leaves that open.
+func TestAwkNoStdinDoesNotReadServerStdin(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.WriteString("SERVER-STDIN-LINE\n")
+	w.Close()
+	orig := os.Stdin
+	os.Stdin = r
+	t.Cleanup(func() { os.Stdin = orig; r.Close() })
+
+	out, err := executeInDir(t, t.TempDir(), `awk 'BEGIN{r = getline l < "-"; print "r=" r " l=" l}'; awk '{print "main:" $0}'`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.Contains(out, "SERVER-STDIN") || !strings.Contains(out, "r=0 l=") {
+		t.Errorf("awk read the server's stdin: %q", out)
+	}
+	if _, err := r.Stat(); err != nil {
+		t.Errorf("server stdin closed: %v", err)
 	}
 }

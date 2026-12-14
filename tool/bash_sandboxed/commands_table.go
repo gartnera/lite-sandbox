@@ -49,8 +49,8 @@ func commandTable() map[string]commandSpec {
 		"sh":   bash,
 		"awk": {
 			validate: validateAwkArgs, notWrappable: true, revalidatesItself: true, inProcess: true,
-			run: func(ctx context.Context, _ *Sandbox, args []string, x execEnv) (bool, error) {
-				return true, executeAwk(ctx, args, x.sets.read)
+			run: func(ctx context.Context, s *Sandbox, args []string, x execEnv) (bool, error) {
+				return true, executeAwk(ctx, s, args, x.sets.read)
 			},
 		},
 		"source": source,

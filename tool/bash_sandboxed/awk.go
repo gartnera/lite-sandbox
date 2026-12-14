@@ -3,6 +3,7 @@ package bash_sandboxed
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 
 	goawkinterp "github.com/benhoyt/goawk/interp"
 	"github.com/benhoyt/goawk/parser"
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/interp"
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -60,7 +62,7 @@ func validateAwkArgs(s *Sandbox, args []*syntax.Word) error {
 // Input file arguments are already path-validated by the CallHandler before
 // this function is called. The -f program file is read here after the path
 // has been validated by the static validatePaths pass.
-func executeAwk(ctx context.Context, args []string, readAllowed []resolvedAllowedPath) error {
+func executeAwk(ctx context.Context, s *Sandbox, args []string, readAllowed []resolvedAllowedPath) error {
 	hc := interp.HandlerCtx(ctx)
 
 	var progSrc []byte
@@ -139,17 +141,30 @@ func executeAwk(ctx context.Context, args []string, readAllowed []resolvedAllowe
 	if err != nil {
 		return fmt.Errorf("awk: %w", err)
 	}
-	if err := checkAwkProgram(prog, hc.Dir, readAllowed); err != nil {
+	if err := s.report(ctx, layerRuntime, rulePathBoundary, checkAwkProgram(prog, hc.Dir, readAllowed)); err != nil {
 		return fmt.Errorf("awk: %w", err)
 	}
 
+	// goawk reads os.Stdin when Stdin is nil, which here is the server's
+	// own (the MCP transport for a stdio server), and closes its input when
+	// done, which would close a stdin the command shares with the rest of
+	// its pipeline or group. Give it the command's stdin, or nothing, behind
+	// a reader it can't close.
+	var stdin io.Reader = strings.NewReader("")
+	if hc.Stdin != nil {
+		stdin = struct{ io.Reader }{hc.Stdin}
+	}
 	status, err := goawkinterp.ExecProgram(prog, &goawkinterp.Config{
-		Stdin:  hc.Stdin,
-		Output: hc.Stdout,
-		Error:  hc.Stderr,
-		Argv0:  "awk",
-		Args:   awkArgs,
-		Vars:   vars,
+		Stdin: stdin,
+		// ENVIRON holds what an external command would inherit: the shell's
+		// exported variables, not the server's unfiltered environment
+		// (goawk's default).
+		Environ: awkEnviron(hc.Env),
+		Output:  hc.Stdout,
+		Error:   hc.Stderr,
+		Argv0:   "awk",
+		Args:    awkArgs,
+		Vars:    vars,
 		// Block system() and all command pipes (cmd | getline, print | cmd).
 		NoExec: true,
 		// Block awk-level file writes (print > file, print >> file).
@@ -174,6 +189,19 @@ func readAwkFile(path, dir string) ([]byte, error) {
 		return nil, fmt.Errorf("cannot open %s: %w", path, err)
 	}
 	return data, nil
+}
+
+// awkEnviron returns env's exported variables in goawk's interleaved
+// ["name", "value", ...] form.
+func awkEnviron(env expand.Environ) []string {
+	environ := []string{}
+	env.Each(func(name string, vr expand.Variable) bool {
+		if vr.Exported && vr.IsSet() {
+			environ = append(environ, name, vr.String())
+		}
+		return true
+	})
+	return environ
 }
 
 // awkVarOperand matches an operand awk reads as a var=value assignment
