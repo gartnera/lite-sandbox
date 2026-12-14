@@ -13,7 +13,7 @@ import (
 // which is where the kernel resolves them, not from the working directory.
 func TestLnSymlinkTargetFromLinkDir(t *testing.T) {
 	workDir := t.TempDir()
-	for _, d := range []string{"sub/deep", "web/go/haystackgrpc/protos", "haystack"} {
+	for _, d := range []string{"sub/deep", "web/go/haystackgrpc/protos", "haystack", "empty"} {
 		if err := os.MkdirAll(filepath.Join(workDir, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -29,9 +29,6 @@ func TestLnSymlinkTargetFromLinkDir(t *testing.T) {
 		"ln -s ../a.txt sub/link",
 		"ln -s ../../a.txt sub/deep/link",
 		"ln -sf ../../../../haystack web/go/haystackgrpc/protos/haystack",
-		// sub is a directory, so the link is sub/.., named from sub.
-		"ln -s .. sub",
-		"ln -s .. subl",
 		"ln -s ../a.txt -t sub",
 		"ln -s --target-directory=sub ../a.txt",
 		"ln -s ../a.txt ../a.txt sub",
@@ -39,6 +36,7 @@ func TestLnSymlinkTargetFromLinkDir(t *testing.T) {
 		"ln -sr sub/deep sub/link",
 		// The link is only known after expansion: the runtime check has it.
 		`ln -s ../a.txt "$L"`,
+		`ln -s ../a.txt -t "$D"`,
 		"ln a.txt sub/link",
 		"ln -s a.txt",
 	}
@@ -58,9 +56,26 @@ func TestLnSymlinkTargetFromLinkDir(t *testing.T) {
 		{"ln -s ../../x sub/link", "outside allowed directories"},
 		{"ln -s ../../x -t sub", "outside allowed directories"},
 		{"ln -s ../../x a.txt sub", "outside allowed directories"},
-		// With -T, or -n through a symlink, sub is the link, made in ".".
+		// The link may go in sub's parent: it is checked from both.
+		{"ln -s .. sub", "outside allowed directories"},
+		{"ln -s .. subl", "outside allowed directories"},
 		{"ln -sT .. sub", "outside allowed directories"},
 		{"ln -sn .. subl", "outside allowed directories"},
+		// BSD's -F replaces the directory empty with the link.
+		{"ln -sF ../x empty", "outside allowed directories"},
+		// --r abbreviates --relative, not cp's --recursive.
+		{"ln -s --r ../x sub/l", "outside allowed directories"},
+		{"ln -s --rel ../x sub/l", "outside allowed directories"},
+		// An absolute target is checked wherever the link goes.
+		{`ln -s /etc/passwd "$L"`, "outside allowed directories"},
+		{`ln -s /etc/passwd -t "$D"`, "outside allowed directories"},
+		// Under a wrapper, which fills in or appends the link, the target is
+		// also checked from the working directory.
+		{"find . -maxdepth 0 -exec ln -s ../x {}/l ;", "outside allowed directories"},
+		{"find . -maxdepth 0 -exec ln -s ../y sub {} +", "outside allowed directories"},
+		{"xargs ln -s ../z sub", "outside allowed directories"},
+		{"xargs -I{} ln -s ../x {}/l", "outside allowed directories"},
+		{"timeout 5 ln -s ../x sub/l", "outside allowed directories"},
 		{"ln -sr ../x sub/link", "outside allowed directories"},
 		{"ln -s /etc/passwd sub/link", "outside allowed directories"},
 		{"ln -s ../.git/config sub/link", ".git"},
@@ -100,5 +115,29 @@ func TestLnSymlinkTargetRuntime(t *testing.T) {
 	}
 	if err := run(`L=sub/link2; ln -s ../../x "$L"`); err == nil || !strings.Contains(err.Error(), "outside allowed directories") {
 		t.Fatalf("ln -s ../../x sub/link2: expected a boundary error, got %v", err)
+	}
+}
+
+// TestLnSymlinkTargetStaticOnly checks the static-only mode, where no runtime
+// check follows: a target whose link only expansion places is checked from
+// the working directory, and from where the line's earlier commands leave it.
+func TestLnSymlinkTargetStaticOnly(t *testing.T) {
+	workDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workDir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	static := WithStaticOnly(context.Background())
+	for _, cmd := range []string{
+		`ln -s ../../x "$D"/l`,
+		`ln -s ../x "$L"`,
+		"rm -r sub; ln -s ../x sub",
+	} {
+		err := NewSandbox().ValidateCommandContext(static, cmd, workDir, []string{workDir}, []string{workDir})
+		if err == nil || !strings.Contains(err.Error(), "outside allowed directories") {
+			t.Errorf("%s: expected a boundary error, got %v", cmd, err)
+		}
+	}
+	if err := NewSandbox().ValidateCommandContext(static, "ln -s ../a.txt sub/l", workDir, []string{workDir}, []string{workDir}); err != nil {
+		t.Errorf("ln -s ../a.txt sub/l: %v", err)
 	}
 }

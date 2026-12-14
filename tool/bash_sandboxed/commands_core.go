@@ -3,6 +3,7 @@ package bash_sandboxed
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -85,7 +86,7 @@ var (
 		},
 	}
 
-	// cpOpts is cp's, mv's, and ln's table (each has a subset of the flags).
+	// cpOpts is cp's and mv's table (each has a subset of the flags).
 	cpOpts = optSpec{
 		short: "tS",
 		long:  []string{"target-directory", "suffix", "sparse", "no-preserve"},
@@ -102,12 +103,24 @@ var (
 	mvLayout = &argLayout{opts: cpOpts, values: map[string]argRole{"t": roleWrite}, operands: roleWrite}
 	// cpLayout: cp writes its -t directory, or else its last operand.
 	cpLayout = &argLayout{opts: cpOpts, values: map[string]argRole{"t": roleWrite}, adjust: writeLastOperand}
+	// lnOpts is GNU ln's table (BSD ln's options are all single-letter
+	// flags). It is its own, not cp's, so an abbreviation expands as ln
+	// expands it: --r is --relative, where cp's table has --recursive too.
+	lnOpts = optSpec{
+		short: "St",
+		long:  []string{"suffix", "target-directory"},
+		flags: []string{
+			"backup", "directory", "force", "help", "interactive", "logical", "no-dereference",
+			"no-target-directory", "physical", "relative", "symbolic", "verbose", "version",
+		},
+		alias: map[string]string{"suffix": "S", "target-directory": "t"},
+	}
 	// lnLayout is cpLayout, but ln TARGET creates the link in the current
 	// directory. A symbolic link's targets are not opened by ln and are
 	// relative to the directory the link is made in, so those (lnLinkTargets)
 	// are left to checkLnTargets.
 	lnLayout = &argLayout{
-		opts:   cpOpts,
+		opts:   lnOpts,
 		values: map[string]argRole{"t": roleWrite},
 		adjust: func(p parsedArgs, r *argRoles) {
 			if !p.has("t") && len(p.operands) == 1 {
@@ -285,12 +298,15 @@ func lnLinkTargets(p parsedArgs) []int {
 	return p.operands[:len(p.operands)-1]
 }
 
-// lnLinkDirs returns the directories ln makes its links in, relative to the
-// working directory, or "" for one only known after expansion: each -t
-// directory; else the last operand when it is a directory, as it always is
-// after several targets, and with one target when it is an existing
-// directory (one a symlink names counts unless -n, -h or --no-dereference)
-// and -T isn't given; else the last operand's parent.
+// lnLinkDirs returns the directories a relative target of ln -s may be
+// resolved from, relative to the working directory, with "" for one only known
+// after expansion: each -t directory; after several targets, the last
+// operand; after one, the last operand's parent, where the link goes unless
+// that operand is a directory (or BSD's -F replaces the directory with the
+// link), and the operand itself too, unless -T says it is the link, or -n/-h
+// say it is when it is a symlink and it is one. Checking from both, rather
+// than from where the operand points now, keeps the check right whatever an
+// earlier command on the line does to the operand.
 func lnLinkDirs(p parsedArgs, workDir string) []string {
 	if v := p.values("t"); len(v) > 0 {
 		return v
@@ -299,20 +315,20 @@ func lnLinkDirs(p parsedArgs, workDir string) []string {
 	if last == "" || len(p.operands) > 2 {
 		return []string{last}
 	}
-	if !p.has("T", "no-target-directory") {
+	dirs := []string{lnParentDir(last)}
+	if p.has("T", "no-target-directory") {
+		return dirs
+	}
+	if p.has("n", "h", "no-dereference") {
 		abs := last
 		if !filepath.IsAbs(abs) {
 			abs = workDir + string(filepath.Separator) + abs
 		}
-		stat := os.Stat
-		if p.has("n", "h", "no-dereference") {
-			stat = os.Lstat
-		}
-		if fi, err := stat(abs); err == nil && fi.IsDir() {
-			return []string{last}
+		if fi, err := os.Lstat(abs); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return dirs
 		}
 	}
-	return []string{lnParentDir(last)}
+	return append(dirs, last)
 }
 
 // lnParentDir is the directory holding link, taken from its text alone: a
@@ -331,10 +347,14 @@ func lnParentDir(link string) string {
 }
 
 // checkLnTargets checks each symbolic link target lnLinkTargets reports as the
-// path the link will name, resolved from the directory the link is made in
-// (lnLinkDirs), against the set ln's arguments are held to. A target, or a
-// link directory, only known after expansion is left to the runtime check,
-// which sees it expanded.
+// path the link will name, against the set ln's arguments are held to: an
+// absolute one as it is, a relative one from each directory the link may be
+// made in (lnLinkDirs). One whose link directory is only known after
+// expansion is left to the runtime check, which sees it expanded, unless no
+// runtime check sees this command's words (resolvedPathSets.unchecked): then
+// it is checked from the working directory, as the generic pass checks an
+// operand. A wrapped command's targets are always checked from there too,
+// since find, fd, and xargs fill in or append the link.
 func checkLnTargets(args []string, workDir string, sets resolvedPathSets) error {
 	allowed := sets.forCommand("ln")
 	for _, sp := range lnLayout.readings() {
@@ -343,19 +363,26 @@ func checkLnTargets(args []string, workDir string, sets resolvedPathSets) error 
 		if len(targets) == 0 {
 			continue
 		}
-		for _, dir := range lnLinkDirs(p, workDir) {
-			if dir == "" {
+		dirs := lnLinkDirs(p, workDir)
+		if sets.wrapped || (sets.unchecked && slices.Contains(dirs, "")) {
+			dirs = append(dirs, ".")
+		}
+		for _, i := range targets {
+			t := args[i]
+			if t == "" {
 				continue
 			}
-			for _, i := range targets {
-				t := args[i]
-				if t == "" {
+			if filepath.IsAbs(t) {
+				if err := checkBoundary(t, t, workDir, true, allowed); err != nil {
+					return err
+				}
+				continue
+			}
+			for _, dir := range dirs {
+				if dir == "" {
 					continue
 				}
-				path := t
-				if !filepath.IsAbs(t) {
-					path = strings.TrimSuffix(dir, string(filepath.Separator)) + string(filepath.Separator) + t
-				}
+				path := strings.TrimSuffix(dir, string(filepath.Separator)) + string(filepath.Separator) + t
 				if err := checkBoundary(t, path, workDir, true, allowed); err != nil {
 					return err
 				}
