@@ -892,7 +892,16 @@ func evaluatePathPolicy(event *hook.Event) *hook.Decision {
 	// only at the path, so deferring would list the directory unprompted.
 	if g, ok := event.ToolInput.(*hook.GlobInput); ok {
 		if base := globPatternBase(g.Pattern); base != "" {
-			if d := evaluatePaths(event, g.Describe(), []string{base}, false); d != nil {
+			// ripgrep gets the base as written, so the kernel resolves a ".."
+			// after a symlink from the link's target, where the boundary check
+			// cleans it as text first; judge the kernel's reading as well.
+			bases := []string{base}
+			if slices.Contains(strings.Split(base, "/"), "..") {
+				if r, err := filepath.EvalSymlinks(base); err == nil {
+					bases = append(bases, r)
+				}
+			}
+			if d := evaluatePaths(event, g.Describe(), bases, false); d != nil {
 				return d
 			}
 		}

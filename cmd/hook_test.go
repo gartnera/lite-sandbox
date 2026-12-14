@@ -1218,3 +1218,33 @@ func TestGlobPatternBase(t *testing.T) {
 		}
 	}
 }
+
+// TestEvaluatePathPolicyGlobPatternDotDotAfterSymlink checks that an absolute
+// Glob pattern's base is judged as the kernel resolves it: ripgrep gets the
+// base as written, so a ".." after a symlink climbs from the link's target,
+// not from the link's text.
+func TestEvaluatePathPolicyGlobPatternDotDotAfterSymlink(t *testing.T) {
+	isolateConfig(t)
+	cwd := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outer", "inner")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(cwd, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(cwd, "a", "l")); err != nil {
+		t.Fatal(err)
+	}
+	// As text, <cwd>/a/l/.. is <cwd>/a; the kernel reads it as .../outer.
+	pattern := filepath.Join(cwd, "a", "l") + "/../*"
+	got := evaluatePathPolicy(&hook.Event{ToolName: hook.ToolGlob, CWD: cwd, ToolInput: &hook.GlobInput{Pattern: pattern}})
+	if got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
+		t.Fatalf("expected deny for %s, got %+v", pattern, got)
+	}
+	// A ".." that stays inside cwd still defers.
+	pattern = filepath.Join(cwd, "a") + "/../a/*"
+	if got := evaluatePathPolicy(&hook.Event{ToolName: hook.ToolGlob, CWD: cwd, ToolInput: &hook.GlobInput{Pattern: pattern}}); got != nil {
+		t.Fatalf("expected defer for %s, got %s", pattern, got.HookSpecificOutput.PermissionDecisionReason)
+	}
+}

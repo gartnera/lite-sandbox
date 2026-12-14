@@ -184,7 +184,10 @@ the hook also checks an absolute pattern's leading literal directory against
 the readable paths, as Claude Code computes it: the text before the last `/`
 ahead of the first `*`, `?`, `[` or `{`, or the pattern's parent directory
 when it has none. `/etc/host*` is judged as `/etc` and denied when `/etc` is
-outside the readable paths, so it can't list file names there. That check has
+outside the readable paths, so it can't list file names there. Claude Code
+searches the directory as written, so when it has a `..` element the hook
+also judges the kernel's reading (a `..` after a symlink is the parent of the
+link's target), not just the cleaned text. That check has
 no `.claude` deferral, since Claude Code wouldn't prompt for it. Claude Code
 takes the pattern as written, so `~/...` or a pattern with leading white space
 is relative for it; the hook judges those after the clean-up above anyway,
