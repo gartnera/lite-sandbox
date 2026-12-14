@@ -213,6 +213,17 @@ func TestAwk(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "blocks getline from a .. after a symlink out of the boundary",
+			setup: func(t *testing.T, dir string) {
+				outside := t.TempDir()
+				os.Mkdir(filepath.Join(outside, "inner"), 0700)
+				os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret\n"), 0600)
+				os.Symlink(filepath.Join(outside, "inner"), filepath.Join(dir, "link"))
+			},
+			command: `awk "BEGIN{getline l < \"$PWD/link/../secret.txt\"; print l}"`,
+			wantErr: true,
+		},
+		{
 			name:    "blocks unsupported flag",
 			command: `echo x | awk --sandbox-break '{print}'`,
 			wantErr: true,

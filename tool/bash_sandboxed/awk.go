@@ -23,8 +23,10 @@ import (
 //   - getline < FILE only reads a literal path inside the read set, and the
 //     program can't rewrite ARGV (checkAwkProgram)
 //
-// Path validation for -f script files and input file arguments is handled
-// by the standard validatePaths and CallHandler mechanisms.
+// The -f script file and input file arguments are path-checked by the
+// standard validatePaths and CallHandler mechanisms, and again by
+// executeAwk, which holds them to the read set more strictly since awk opens
+// them in process (checkAwkReadPath).
 func validateAwkArgs(s *Sandbox, args []*syntax.Word) error {
 	i := 1 // skip command name
 	for i < len(args) {

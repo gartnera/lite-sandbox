@@ -144,18 +144,22 @@ func (c *awkProgramChecker) checkGetlineFile(file reflect.Value) error {
 // a standard-stream name is refused, since it would be the server's own
 // stream (the MCP transport for a stdio server), not the command's.
 func checkAwkReadPath(orig, path, dir string, readAllowed []resolvedAllowedPath) error {
-	if _, ok := stdStreamFDs[path]; ok {
+	if _, ok := stdStreamFDs[filepath.Clean(path)]; ok {
 		return fmt.Errorf("%q is not supported by awk in the sandbox; use \"-\" for stdin", orig)
 	}
-	resolved := ResolvePath(path, dir)
-	if resolved == os.DevNull {
-		return nil
-	}
-	if !isUnderResolvedAllowedPaths(resolved, readAllowed) {
-		return tagRule(rulePathBoundary, resolved, newBoundaryError("path", orig, path, dir, resolved, false))
-	}
-	if isGitInternalPath(resolved) {
-		return tagRule(rulePathBoundary, resolved, fmt.Errorf("path %q accesses .git directory which is not allowed", orig))
+	// goawk opens the path as written, so the kernel applies a ".." after a
+	// symlink to the link's target: check that reading as well as the
+	// cleaned one (ResolvedForms).
+	for _, resolved := range ResolvedForms(path, dir) {
+		if resolved == os.DevNull {
+			continue
+		}
+		if !isUnderResolvedAllowedPaths(resolved, readAllowed) {
+			return tagRule(rulePathBoundary, resolved, newBoundaryError("path", orig, path, dir, resolved, false))
+		}
+		if isGitInternalPath(resolved) {
+			return tagRule(rulePathBoundary, resolved, fmt.Errorf("path %q accesses .git directory which is not allowed", orig))
+		}
 	}
 	return nil
 }
