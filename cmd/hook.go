@@ -648,26 +648,37 @@ func denyUninspectableGrokInput(event *hook.Event) *hook.Decision {
 // the entries lets the boundary check follow such a link.
 func opencodeMediaOutputs(cwd string, paths []string) []string {
 	out := slices.Clone(paths)
+	sep := string(filepath.Separator)
 	for _, p := range paths {
 		abs := p
 		if !filepath.IsAbs(abs) {
 			if cwd == "" {
 				continue
 			}
-			// As written, not cleaned: after a symlink, a ".." names the
-			// parent of the link's target, which is where the siblings are.
-			abs = cwd + string(filepath.Separator) + abs
+			abs = cwd + sep + abs
 		}
 		dir, base := filepath.Split(abs)
 		stem := strings.TrimSuffix(base, filepath.Ext(base))
-		entries, err := os.ReadDir(dir)
-		if err != nil || stem == "" {
+		if stem == "" {
 			continue
 		}
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), stem) {
-				if q := dir + e.Name(); !slices.Contains(out, q) {
-					out = append(out, q)
+		// The siblings are listed in both readings of a ".." in the
+		// directory: as written, where after a symlink it names the parent
+		// of the link's target, and cleaned, as opencode may open it.
+		dirs := []string{dir}
+		if c := strings.TrimSuffix(filepath.Clean(dir), sep) + sep; c != dir {
+			dirs = append(dirs, c)
+		}
+		for _, d := range dirs {
+			entries, err := os.ReadDir(d)
+			if err != nil {
+				continue
+			}
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), stem) {
+					if q := d + e.Name(); !slices.Contains(out, q) {
+						out = append(out, q)
+					}
 				}
 			}
 		}
