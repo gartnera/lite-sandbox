@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -167,7 +166,7 @@ func PiModelPath(p string) string {
 	out = strings.TrimPrefix(out, "@")
 	if out == "~" || strings.HasPrefix(out, "~/") {
 		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, out[1:])
+			return homePath(home, out[1:])
 		}
 		return out
 	}

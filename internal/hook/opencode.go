@@ -313,7 +313,7 @@ func opencodePaths(p string) []string {
 // opens the real file.
 func OpencodeModelPath(p string) string {
 	if p == "~" || strings.HasPrefix(p, "~/") {
-		return filepath.Join(opencodeHome(), p[1:])
+		return homePath(opencodeHome(), p[1:])
 	}
 	return p
 }

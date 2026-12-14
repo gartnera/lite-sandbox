@@ -173,6 +173,7 @@ func commandTable() map[string]commandSpec {
 			nonPathArgs:              gitGlobalPathArgIndices,
 			writeTargets:             func(args []string, _ map[int]bool) []string { return gitWriteTargets(args) },
 			targetsConfinedElsewhere: true,
+			checkPaths:               checkGitWorkTreeDirs,
 		},
 
 		// Gated by the config (commands.go).

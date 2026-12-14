@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -291,7 +290,7 @@ func GrokModelPath(p string) string {
 	}
 	if out == "~" || strings.HasPrefix(out, "~/") {
 		if home, err := os.UserHomeDir(); err == nil {
-			out = filepath.Join(home, out[1:])
+			out = homePath(home, out[1:])
 		}
 	}
 	return out

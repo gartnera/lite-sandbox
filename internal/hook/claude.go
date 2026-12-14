@@ -21,9 +21,26 @@ func ClaudeModelPath(p string) string {
 		return claudeHomeDir()
 	}
 	if rest, ok := strings.CutPrefix(out, "~/"); ok {
+		// Claude Code's expandPath normalizes the joined path, so its ".."
+		// has one reading here.
 		return filepath.Join(claudeHomeDir(), rest)
 	}
 	return out
+}
+
+// homePath is filepath.Join(home, rest) for the expansion of a ~ path (rest is
+// what follows the ~), except that it keeps rest as written: Join would clean
+// away a ".." in it, which after a symlink names the parent of the link's
+// target, so the boundary checks (bash_sandboxed.ResolvedForms) would see
+// only one of its readings. With no home, it is Join's result.
+func homePath(home, rest string) string {
+	if home == "" {
+		return filepath.Join(home, rest)
+	}
+	if rest = strings.TrimPrefix(rest, string(filepath.Separator)); rest == "" {
+		return home
+	}
+	return strings.TrimSuffix(home, string(filepath.Separator)) + string(filepath.Separator) + rest
 }
 
 // claudeHomeDir is the directory Claude Code expands ~ to: os.homedir() of

@@ -648,24 +648,37 @@ func denyUninspectableGrokInput(event *hook.Event) *hook.Decision {
 // the entries lets the boundary check follow such a link.
 func opencodeMediaOutputs(cwd string, paths []string) []string {
 	out := slices.Clone(paths)
+	sep := string(filepath.Separator)
 	for _, p := range paths {
 		abs := p
 		if !filepath.IsAbs(abs) {
 			if cwd == "" {
 				continue
 			}
-			abs = filepath.Join(cwd, abs)
+			abs = cwd + sep + abs
 		}
 		dir, base := filepath.Split(abs)
 		stem := strings.TrimSuffix(base, filepath.Ext(base))
-		entries, err := os.ReadDir(dir)
-		if err != nil || stem == "" {
+		if stem == "" {
 			continue
 		}
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), stem) {
-				if q := filepath.Join(dir, e.Name()); !slices.Contains(out, q) {
-					out = append(out, q)
+		// The siblings are listed in both readings of a ".." in the
+		// directory: as written, where after a symlink it names the parent
+		// of the link's target, and cleaned, as opencode may open it.
+		dirs := []string{dir}
+		if c := strings.TrimSuffix(filepath.Clean(dir), sep) + sep; c != dir {
+			dirs = append(dirs, c)
+		}
+		for _, d := range dirs {
+			entries, err := os.ReadDir(d)
+			if err != nil {
+				continue
+			}
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), stem) {
+					if q := d + e.Name(); !slices.Contains(out, q) {
+						out = append(out, q)
+					}
 				}
 			}
 		}
@@ -982,6 +995,11 @@ func evaluatePathPolicy(event *hook.Event) *hook.Decision {
 //   - Not through a symlink that doesn't resolve: the checks follow it to its
 //     missing target, but the link can be repointed before Claude Code writes
 //     through it, so an allow is left to Claude Code's own flow.
+//   - Not for a path with a ".." element: after a symlink it names the
+//     parent of the link's target (link/../x is /outside/x when link points
+//     at /outside/inner), and whether Claude Code cleans the path before it
+//     opens it is its own business, so the hook approves only a path both
+//     readings agree on by having none.
 //   - Not for one of Claude Code's protected paths (claudeProtectedPath):
 //     its docs don't say whether a hook's allow lifts the prompt it puts on
 //     those, so the hook stays out of that decision. (The e2e suite's pinned
@@ -1001,7 +1019,7 @@ func fileWriteApproval(event *hook.Event, sb *bash_sandboxed.Sandbox, cwd, path 
 	if mode := cfg.EffectiveMode(); mode != config.ModeAllowlist && mode != config.ModeDenylist {
 		return nil
 	}
-	if !isASCII(path) {
+	if !isASCII(path) || slices.Contains(strings.Split(path, string(filepath.Separator)), "..") {
 		return nil
 	}
 	abs := filepath.Clean(path)
@@ -1060,6 +1078,37 @@ func hasDanglingSymlink(p string) bool {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+// hasDanglingSymlinkAsWritten is hasDanglingSymlink for the kernel's reading
+// of the absolute path p as written, where a ".." after a symlink is the
+// parent of the link's target: the walk follows each symlink before the ".."
+// after it, where hasDanglingSymlink's caller has cleaned the ".." away.
+func hasDanglingSymlinkAsWritten(p string) bool {
+	cur := string(filepath.Separator)
+	for _, part := range strings.Split(p, string(filepath.Separator)) {
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			cur = filepath.Dir(cur) // cur holds no symlink
+			continue
+		}
+		next := filepath.Join(cur, part)
+		fi, err := os.Lstat(next)
+		if err != nil {
+			return false
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			r, err := filepath.EvalSymlinks(next)
+			if err != nil {
+				return true
+			}
+			next = r
+		}
+		cur = next
 	}
 	return false
 }
@@ -1214,18 +1263,28 @@ func isClaudeConfigTarget(path, cwd string, write bool) bool {
 	if cwd == "" && !filepath.IsAbs(path) {
 		return false
 	}
-	resolved := bash_sandboxed.ResolvePath(path, cwd)
-	if !bash_sandboxed.IsClaudeConfigPath(resolved) {
-		return false
-	}
-	if write && bash_sandboxed.IsGitInternalPath(resolved) {
-		return false
+	// Every reading of the path's ".." must land in .claude
+	// (bash_sandboxed.ResolvedForms): .claude/link/../x is the parent of the
+	// link's target to the kernel.
+	forms := bash_sandboxed.ResolvedForms(path, cwd)
+	for _, resolved := range forms {
+		if !bash_sandboxed.IsClaudeConfigPath(resolved) {
+			return false
+		}
+		if write && bash_sandboxed.IsGitInternalPath(resolved) {
+			return false
+		}
 	}
 	cfg, err := config.LoadForDirectory(cwd)
 	if err != nil {
 		return false
 	}
-	return !bash_sandboxed.IsUnderAllowedPaths(resolved, cfg.EffectiveDeniedReadPaths())
+	for _, resolved := range forms {
+		if bash_sandboxed.IsUnderAllowedPaths(resolved, cfg.EffectiveDeniedReadPaths()) {
+			return false
+		}
+	}
+	return true
 }
 
 // evaluateApplyPatch enforces the writable-path boundary on Codex's apply_patch
@@ -1284,10 +1343,11 @@ func danglingSymlinkWriteDenial(cwd, what, path string) *hook.Decision {
 		if cwd == "" {
 			return nil
 		}
-		abs = filepath.Join(cwd, abs)
+		abs = cwd + string(filepath.Separator) + abs
 	}
+	raw := abs
 	abs = filepath.Clean(abs)
-	if !hasDanglingSymlink(abs) {
+	if !hasDanglingSymlink(abs) && !hasDanglingSymlinkAsWritten(raw) {
 		return nil
 	}
 	reason := fmt.Sprintf(
@@ -1312,8 +1372,22 @@ func danglingSymlinkWriteDenial(cwd, what, path string) *hook.Decision {
 // clips a hook's reason to 256 characters before the model sees it: the
 // verdict and the fix come first, the paths last. The audit log always gets
 // the full reason.
+//
+// Every reading of the path's ".." elements is checked
+// (bash_sandboxed.ResolvedForms): a tool may open the path as written, where
+// a ".." after a symlink is the parent of the link's target, or clean it
+// first.
 func boundaryDenial(sb *bash_sandboxed.Sandbox, cwd, what, path string, write, compact bool) *hook.Decision {
-	resolved := bash_sandboxed.ResolvePath(path, cwd)
+	for _, resolved := range bash_sandboxed.ResolvedForms(path, cwd) {
+		if d := resolvedBoundaryDenial(sb, cwd, what, path, resolved, write, compact); d != nil {
+			return d
+		}
+	}
+	return nil
+}
+
+// resolvedBoundaryDenial is boundaryDenial for one resolved form of path.
+func resolvedBoundaryDenial(sb *bash_sandboxed.Sandbox, cwd, what, path, resolved string, write, compact bool) *hook.Decision {
 
 	// Writes into .git are blocked outright (matching the bash sandbox), so an
 	// agent cannot plant a hook or rewrite git internals to escape the sandbox.
