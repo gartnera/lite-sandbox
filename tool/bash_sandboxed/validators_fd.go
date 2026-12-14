@@ -526,7 +526,7 @@ func checkFdPaths(args []string, workDir string, sets resolvedPathSets) error {
 		}
 		sub := fdCommandArgv(words)
 		for _, dir := range dirs {
-			if err := validateCommandPaths(sub[0], sub, dir, sets); err != nil {
+			if err := validateCommandPaths(sub[0], sub, dir, sets.asWrapped()); err != nil {
 				return err
 			}
 		}
