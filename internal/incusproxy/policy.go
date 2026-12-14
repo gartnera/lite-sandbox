@@ -233,9 +233,12 @@ func (p *Policy) checkDisk(name string, dev map[string]string, vm bool) error {
 	if readOnly {
 		allowed, access = p.ReadPaths, "read-only"
 	}
-	resolved := bash_sandboxed.ResolvePath(src, p.WorkDir)
-	if !bash_sandboxed.IsUnderAllowedPaths(resolved, allowed) {
-		return fmt.Errorf("device %q: %s disk source %q resolves to %q which is outside the sandbox boundary", name, access, src, resolved)
+	// Every reading of a ".." in the source (ResolvedForms): after a symlink
+	// it names the parent of the link's target.
+	for _, resolved := range bash_sandboxed.ResolvedForms(src, p.WorkDir) {
+		if !bash_sandboxed.IsUnderAllowedPaths(resolved, allowed) {
+			return fmt.Errorf("device %q: %s disk source %q resolves to %q which is outside the sandbox boundary", name, access, src, resolved)
+		}
 	}
 	if p.AllowPrivileged {
 		return nil

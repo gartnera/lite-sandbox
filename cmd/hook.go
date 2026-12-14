@@ -1071,6 +1071,37 @@ func hasDanglingSymlink(p string) bool {
 	return false
 }
 
+// hasDanglingSymlinkAsWritten is hasDanglingSymlink for the kernel's reading
+// of the absolute path p as written, where a ".." after a symlink is the
+// parent of the link's target: the walk follows each symlink before the ".."
+// after it, where hasDanglingSymlink's caller has cleaned the ".." away.
+func hasDanglingSymlinkAsWritten(p string) bool {
+	cur := string(filepath.Separator)
+	for _, part := range strings.Split(p, string(filepath.Separator)) {
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			cur = filepath.Dir(cur) // cur holds no symlink
+			continue
+		}
+		next := filepath.Join(cur, part)
+		fi, err := os.Lstat(next)
+		if err != nil {
+			return false
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			r, err := filepath.EvalSymlinks(next)
+			if err != nil {
+				return true
+			}
+			next = r
+		}
+		cur = next
+	}
+	return false
+}
+
 // hookWriteDenied reports whether a file-tool write to abs (resolving to
 // resolved) lands where sandboxed commands can't write, so the hook must not
 // approve it: the config's effective write and read deny lists, the paths
@@ -1301,10 +1332,11 @@ func danglingSymlinkWriteDenial(cwd, what, path string) *hook.Decision {
 		if cwd == "" {
 			return nil
 		}
-		abs = filepath.Join(cwd, abs)
+		abs = cwd + string(filepath.Separator) + abs
 	}
+	raw := abs
 	abs = filepath.Clean(abs)
-	if !hasDanglingSymlink(abs) {
+	if !hasDanglingSymlink(abs) && !hasDanglingSymlinkAsWritten(raw) {
 		return nil
 	}
 	reason := fmt.Sprintf(
