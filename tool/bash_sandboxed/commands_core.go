@@ -1,6 +1,10 @@
 package bash_sandboxed
 
-import "path/filepath"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
 
 // The option tables and argument layouts of the coreutils-style commands
 // (see argLayout), as their GNU tools declare them (--help); a BSD tool's
@@ -99,7 +103,9 @@ var (
 	// cpLayout: cp writes its -t directory, or else its last operand.
 	cpLayout = &argLayout{opts: cpOpts, values: map[string]argRole{"t": roleWrite}, adjust: writeLastOperand}
 	// lnLayout is cpLayout, but ln TARGET creates the link in the current
-	// directory.
+	// directory. A symbolic link's targets are not opened by ln and are
+	// relative to the directory the link is made in, so those (lnLinkTargets)
+	// are left to checkLnTargets.
 	lnLayout = &argLayout{
 		opts:   cpOpts,
 		values: map[string]argRole{"t": roleWrite},
@@ -108,6 +114,9 @@ var (
 				r.write(".")
 			}
 			writeLastOperand(p, r)
+			for _, i := range lnLinkTargets(p) {
+				r.set(i, roleNonPath)
+			}
 		},
 	}
 
@@ -255,4 +264,103 @@ func writeLastOperand(p parsedArgs, r *argRoles) {
 	if i, ok := lastOperand(p); ok {
 		r.set(i, roleWrite)
 	}
+}
+
+// lnLinkTargets returns the operands of an ln command line that are symbolic
+// link targets the kernel resolves from another directory than the working
+// directory: with -s, every target when a -t directory or a LINK operand
+// says where the link goes. GNU's -r (--relative) takes them from the working
+// directory instead, and so does ln -s TARGET, which links in it; the generic
+// path check reads those.
+func lnLinkTargets(p parsedArgs) []int {
+	if !p.has("s", "symbolic") || p.has("r", "relative") {
+		return nil
+	}
+	if p.has("t") {
+		return p.operands
+	}
+	if len(p.operands) < 2 {
+		return nil
+	}
+	return p.operands[:len(p.operands)-1]
+}
+
+// lnLinkDirs returns the directories ln makes its links in, relative to the
+// working directory, or "" for one only known after expansion: each -t
+// directory; else the last operand when it is a directory, as it always is
+// after several targets, and with one target when it is an existing
+// directory (one a symlink names counts unless -n, -h or --no-dereference)
+// and -T isn't given; else the last operand's parent.
+func lnLinkDirs(p parsedArgs, workDir string) []string {
+	if v := p.values("t"); len(v) > 0 {
+		return v
+	}
+	last := p.args[p.operands[len(p.operands)-1]]
+	if last == "" || len(p.operands) > 2 {
+		return []string{last}
+	}
+	if !p.has("T", "no-target-directory") {
+		abs := last
+		if !filepath.IsAbs(abs) {
+			abs = workDir + string(filepath.Separator) + abs
+		}
+		stat := os.Stat
+		if p.has("n", "h", "no-dereference") {
+			stat = os.Lstat
+		}
+		if fi, err := stat(abs); err == nil && fi.IsDir() {
+			return []string{last}
+		}
+	}
+	return []string{lnParentDir(last)}
+}
+
+// lnParentDir is the directory holding link, taken from its text alone: a
+// ".." in it is left for the path check to resolve, which filepath.Dir would
+// apply first.
+func lnParentDir(link string) string {
+	trimmed := strings.TrimRight(link, "/")
+	i := strings.LastIndex(trimmed, "/")
+	switch {
+	case trimmed == "" || i == 0:
+		return "/"
+	case i < 0:
+		return "."
+	}
+	return trimmed[:i]
+}
+
+// checkLnTargets checks each symbolic link target lnLinkTargets reports as the
+// path the link will name, resolved from the directory the link is made in
+// (lnLinkDirs), against the set ln's arguments are held to. A target, or a
+// link directory, only known after expansion is left to the runtime check,
+// which sees it expanded.
+func checkLnTargets(args []string, workDir string, sets resolvedPathSets) error {
+	allowed := sets.forCommand("ln")
+	for _, sp := range lnLayout.readings() {
+		p := sp.scan(args)
+		targets := lnLinkTargets(p)
+		if len(targets) == 0 {
+			continue
+		}
+		for _, dir := range lnLinkDirs(p, workDir) {
+			if dir == "" {
+				continue
+			}
+			for _, i := range targets {
+				t := args[i]
+				if t == "" {
+					continue
+				}
+				path := t
+				if !filepath.IsAbs(t) {
+					path = strings.TrimSuffix(dir, string(filepath.Separator)) + string(filepath.Separator) + t
+				}
+				if err := checkBoundary(t, path, workDir, true, allowed); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
