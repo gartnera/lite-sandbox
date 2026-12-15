@@ -379,10 +379,9 @@ func (s *Sandbox) runNestedInterp(ctx context.Context, f *syntax.File, hc interp
 
 	// Build environment from parent context: a nested script is a child
 	// process, so it inherits only the exported variables.
-	// Under env (runWrappedScript), the environment it built; the override
-	// is the script's alone, not its commands'.
+	// Under env (runWrappedScript), that is the environment it built.
 	var env []string
-	scriptBaseEnv(ctx).Each(func(name string, vr expand.Variable) bool {
+	interp.HandlerCtx(ctx).Env.Each(func(name string, vr expand.Variable) bool {
 		if !isExportedEnvVar(vr) {
 			return true
 		}
@@ -424,7 +423,7 @@ func (s *Sandbox) runNestedInterp(ctx context.Context, f *syntax.File, hc interp
 	}
 
 	ctx = withDeclaredFuncs(ctx, collectDeclaredFunctions(f, hc.Dir))
-	return runner.Run(withEnvOverride(ctx, nil), f)
+	return runner.Run(ctx, f)
 }
 
 // shellOptionError is a shell flag the interpreter does not know.
@@ -696,7 +695,9 @@ func (s *Sandbox) checkBuiltin(ctx context.Context, args []string, useOSSandbox 
 		return err
 	}
 	osOnly := osSandboxOnlyCommands[name] && useOSSandbox
-	if !s.commandWhitelisted(name) && !s.extraAllowsArgs(name, args[1:]) && !osOnly && !askApproved {
+	// Only reached for a name the interpreter runs as its builtin (or a
+	// function), so a job-control one reaches only the shell's own jobs.
+	if !s.commandWhitelisted(name) && !s.extraAllowsArgs(name, args[1:]) && !osOnly && !jobControlBuiltins[name] && !askApproved {
 		if err := s.report(ctx, layerRuntime, ruleCommandWhitelist, commandNotAllowed(name)); err != nil {
 			return err
 		}
@@ -780,10 +781,9 @@ func (s *Sandbox) buildSecurityHandlers(readAllowedPaths, writeAllowedPaths []st
 			// run as user code and externals are gated by the ExecHandler.
 			//
 			// Process-control commands get the same OS-sandbox exemption as in
-			// the ExecHandler. The interpreter lists kill as a builtin it does
-			// not implement, so letting it through here surfaces the
-			// interpreter's own "unsupported builtin" error rather than a
-			// misleading "not allowed"; agents fall back to pkill.
+			// the ExecHandler, and the interpreter's job-control builtins (kill,
+			// jobs, disown, umask) are allowed outright: they act only on the
+			// shell's own jobs and state (see jobControlBuiltins).
 			//
 			// `builtin NAME` and `command NAME` run builtin NAME without the
 			// interpreter calling this handler again, so the builtin they

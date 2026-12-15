@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -342,6 +343,11 @@ func TestEvaluatePathPolicyClaudeDir(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "secrets"), filepath.Join(cwd, ".claude")); err != nil {
 		t.Fatal(err)
 	}
+	// A link inside ~/.claude to a directory outside: a ".." after it is
+	// outside too, though the path cleans to one in ~/.claude.
+	if err := os.Symlink(filepath.Join(outside, "secrets"), filepath.Join(home, ".claude", "out")); err != nil {
+		t.Fatal(err)
+	}
 
 	tests := []struct {
 		name     string
@@ -353,6 +359,7 @@ func TestEvaluatePathPolicyClaudeDir(t *testing.T) {
 		{"read ~/.claude settings defers", &hook.ReadInput{FilePath: filepath.Join(home, ".claude", "settings.json")}, hook.ToolRead, false},
 		{"read ~/.claude credentials is denied", &hook.ReadInput{FilePath: filepath.Join(home, ".claude", ".credentials.json")}, hook.ToolRead, true},
 		{"read through a symlink named .claude is denied", &hook.ReadInput{FilePath: filepath.Join(cwd, ".claude", "id_rsa")}, hook.ToolRead, true},
+		{"read of the parent of a link's target under ~/.claude is denied", &hook.ReadInput{FilePath: filepath.Join(home, ".claude", "out") + "/../id_rsa"}, hook.ToolRead, true},
 		{"write into .git under .claude is denied", &hook.WriteInput{FilePath: filepath.Join(outside, ".claude", ".git", "config")}, hook.ToolWrite, true},
 	}
 	for _, tt := range tests {
@@ -396,6 +403,15 @@ func TestEvaluatePathPolicyClaudePathCleanup(t *testing.T) {
 		{"read ~/.claude credentials is denied", &hook.ReadInput{FilePath: "~/.claude/.credentials.json"}, hook.ToolRead, true},
 		{"read ~/.claude settings defers", &hook.ReadInput{FilePath: "~/.claude/settings.json"}, hook.ToolRead, false},
 		{"glob in ~ is denied", &hook.GlobInput{Pattern: "**/*", Path: "~/"}, hook.ToolGlob, true},
+		{"glob with an absolute pattern outside is denied", &hook.GlobInput{Pattern: filepath.Join(outside, "host*")}, hook.ToolGlob, true},
+		{"glob with a literal absolute pattern outside is denied", &hook.GlobInput{Pattern: filepath.Join(outside, "hosts")}, hook.ToolGlob, true},
+		{"glob with an absolute pattern outside and a path inside is denied", &hook.GlobInput{Pattern: filepath.Join(outside, "**", "*"), Path: cwd}, hook.ToolGlob, true},
+		{"glob with a ~ pattern is denied", &hook.GlobInput{Pattern: "~/.ssh/*"}, hook.ToolGlob, true},
+		{"glob with a / pattern is denied", &hook.GlobInput{Pattern: "/*"}, hook.ToolGlob, true},
+		{"glob with an absolute pattern inside cwd defers", &hook.GlobInput{Pattern: filepath.Join(cwd, "**", "*.go")}, hook.ToolGlob, false},
+		{"glob with an absolute pattern in ~/.claude is denied", &hook.GlobInput{Pattern: filepath.Join(home, ".claude", "projects", "*")}, hook.ToolGlob, true},
+		{"glob with a literal absolute pattern ending in / is judged by its parent", &hook.GlobInput{Pattern: cwd + "/"}, hook.ToolGlob, true},
+		{"glob with a relative pattern defers", &hook.GlobInput{Pattern: "src/**/*.go"}, hook.ToolGlob, false},
 		{"grep in ~/.ssh is denied", &hook.GrepInput{Pattern: "BEGIN", Path: " ~/.ssh"}, hook.ToolGrep, true},
 		{"write to ~/.bashrc is denied", &hook.WriteInput{FilePath: "~/.bashrc"}, hook.ToolWrite, true},
 		{"edit with a leading tab outside is denied", &hook.EditInput{FilePath: "\t" + filepath.Join(outside, "f")}, hook.ToolEdit, true},
@@ -989,6 +1005,14 @@ func TestFileWriteApproval(t *testing.T) {
 	if err := os.Symlink(filepath.Join(home, ".config", "nvim"), filepath.Join(cwd, "dangling")); err != nil {
 		t.Fatal(err)
 	}
+	// A repository's symlink to a directory outside the writable paths: a
+	// ".." after it names the parent of its target, outside too.
+	if err := os.MkdirAll(filepath.Join(outside, "inner"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "inner"), filepath.Join(cwd, "up")); err != nil {
+		t.Fatal(err)
+	}
 	// lite-sandbox is on PATH in ~/sbin, after ~/bin: a program planted in
 	// ~/bin would run in its place outside the sandbox.
 	if err := os.WriteFile(filepath.Join(home, "sbin", "lite-sandbox"), []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -1017,6 +1041,12 @@ func TestFileWriteApproval(t *testing.T) {
 	}
 	planWrite := write(filepath.Join(granted, "state.json"))
 	planWrite.PermissionMode = hook.PermissionModePlan
+	// macOS approves the scratchpad, which sandboxed bash writes there too;
+	// Linux gives commands a private /tmp, so it defers.
+	var scratchWant hook.PermissionDecision
+	if runtime.GOOS == "darwin" {
+		scratchWant = hook.DecisionAllow
+	}
 
 	tests := []struct {
 		name  string
@@ -1037,7 +1067,7 @@ func TestFileWriteApproval(t *testing.T) {
 		{"write to a write-denied path case-folded defers", write(filepath.Join(home, "FROZEN", "f")), ""},
 		{"write with a long s past a deny entry defers", write(filepath.Join(home, ".\u017fsh", "authorized_keys")), ""},
 		{"write to a non-ASCII name defers", write(filepath.Join(cwd, "caf\u00e9.txt")), ""},
-		{"write under the scratchpad root defers", write(filepath.Join(claudeScratchpadPath(), "hook-test", "x")), ""},
+		{"write under the scratchpad root", write(filepath.Join(claudeScratchpadPath(), "hook-test", "x")), scratchWant},
 		{"write through a dangling symlink defers", write(filepath.Join(cwd, "dangling", "init.lua")), ""},
 		{"write through a dangling symlink to outside is denied", write(filepath.Join(cwd, "notes.txt")), hook.DecisionDeny},
 		{"write to .pnp.js defers", write(filepath.Join(cwd, ".pnp.js")), ""},
@@ -1047,6 +1077,8 @@ func TestFileWriteApproval(t *testing.T) {
 		{"write into an outside .claude/worktrees is allowed", write(filepath.Join(home, "repo", ".claude", "worktrees", "feat", "a.go")), hook.DecisionAllow},
 		{"write outside the writable paths", write(filepath.Join(outside, "x")), hook.DecisionDeny},
 		{"write into .git", write(filepath.Join(cwd, ".git", "hooks", "pre-commit")), hook.DecisionDeny},
+		{"write to the parent of a symlink's target is denied", write(filepath.Join(cwd, "up") + "/../x"), hook.DecisionDeny},
+		{"write with a .. element inside the project defers", write(cwd + "/sub/../main.go"), ""},
 		{"write in plan mode defers", planWrite, ""},
 		{"write under a write: false path defers", write(filepath.Join(denied, "f")), ""},
 		{"write to a built-in write-denied path defers", write(filepath.Join(home, ".ssh", "config")), ""},
@@ -1177,5 +1209,77 @@ func TestRunHookCodexDefersInsteadOfAllowing(t *testing.T) {
 	}
 	if d.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
 		t.Errorf("blocked command: want deny, got %+v", d)
+	}
+}
+
+func TestGlobPatternBase(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	tests := map[string]string{
+		"/etc/host*":     "/etc",
+		"/etc/hosts":     "/etc",
+		"/etc/**/*.conf": "/etc",
+		"/*":             "/",
+		"/e?c/hosts":     "/",
+		"/a/b/{c,d}/e":   "/a/b",
+		"/a/b/[cd]/e":    "/a/b",
+		"/a/b/(c)/*":     "/a/b/(c)",
+		"/etc/hosts/":    "/etc",
+		"/a/b/../c":      "/a/b/..",
+		"/etc//":         "/",
+		"/":              "/",
+		`/a/b/\*c/e`:     "/a/b",
+		"~/.ssh/*":       filepath.Join(home, ".ssh"),
+		" /etc/*":        "/etc",
+		"**/*.go":        "",
+		"src/*.go":       "",
+		"~user/x/*":      "",
+		"":               "",
+	}
+	for pattern, want := range tests {
+		if got := globPatternBase(pattern); got != want {
+			t.Errorf("globPatternBase(%q) = %q, want %q", pattern, got, want)
+		}
+	}
+}
+
+// TestEvaluatePathPolicyGlobPatternDotDotAfterSymlink checks that an absolute
+// Glob pattern's base is judged as the kernel resolves it: ripgrep gets the
+// base as written, so a ".." after a symlink climbs from the link's target,
+// not from the link's text.
+func TestEvaluatePathPolicyGlobPatternDotDotAfterSymlink(t *testing.T) {
+	isolateConfig(t)
+	cwd := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outer", "inner")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(cwd, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(cwd, "a", "l")); err != nil {
+		t.Fatal(err)
+	}
+	// As text, <cwd>/a/l/.. is <cwd>/a; the kernel reads it as .../outer.
+	pattern := filepath.Join(cwd, "a", "l") + "/../*"
+	got := evaluatePathPolicy(&hook.Event{ToolName: hook.ToolGlob, CWD: cwd, ToolInput: &hook.GlobInput{Pattern: pattern}})
+	if got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
+		t.Fatalf("expected deny for %s, got %+v", pattern, got)
+	}
+	// Without a wildcard the base is the pattern's dirname, uncleaned, and
+	// its ".." is judged the same way.
+	for _, pattern := range []string{
+		filepath.Join(cwd, "a", "l") + "/../hosts",
+		filepath.Join(cwd, "a", "l") + "/../../outer/hosts", // cleaned: <cwd>/outer
+	} {
+		got := evaluatePathPolicy(&hook.Event{ToolName: hook.ToolGlob, CWD: cwd, ToolInput: &hook.GlobInput{Pattern: pattern}})
+		if got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
+			t.Fatalf("expected deny for %s, got %+v", pattern, got)
+		}
+	}
+	// A ".." that stays inside cwd still defers.
+	pattern = filepath.Join(cwd, "a") + "/../a/*"
+	if got := evaluatePathPolicy(&hook.Event{ToolName: hook.ToolGlob, CWD: cwd, ToolInput: &hook.GlobInput{Pattern: pattern}}); got != nil {
+		t.Fatalf("expected defer for %s, got %s", pattern, got.HookSpecificOutput.PermissionDecisionReason)
 	}
 }

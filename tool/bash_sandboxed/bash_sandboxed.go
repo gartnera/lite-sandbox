@@ -1174,7 +1174,12 @@ func (s *Sandbox) validateWithFunctionsCtx(ctx context.Context, f *syntax.File, 
 					// OS sandbox is active, where they are contained to sandbox-spawned
 					// processes.
 					osOnly := osSandboxOnlyCommands[cmdName] && s.osSandboxEnabled()
-					if !s.commandWhitelisted(cmdName) && !inExtra && !declaredFuncs[cmdName] && !osOnly && !askApproved {
+					// Named directly, a job-control builtin runs as the
+					// interpreter's, which only reaches the shell's own jobs.
+					// Not under --bash-ast-hook-mode: there the real bash runs
+					// it, whose kill signals any process.
+					jobBuiltin := jobControlBuiltins[cmdName] && !staticOnly(ctx)
+					if !s.commandWhitelisted(cmdName) && !inExtra && !declaredFuncs[cmdName] && !osOnly && !jobBuiltin && !askApproved {
 						// Whitelist and local-binary gates: allowlist-only rules, so
 						// in denylist/open mode this records the finding and moves on.
 						var gateErr error

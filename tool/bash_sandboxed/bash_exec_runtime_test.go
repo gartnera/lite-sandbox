@@ -36,26 +36,49 @@ func runCallHandlerOnly(t *testing.T, s *Sandbox, useOSSandbox bool, command str
 	return stderr.String(), err
 }
 
-// The interpreter reports kill as a builtin it does not implement, so the
-// CallHandler's builtin whitelist sees it before anything else. Without the OS
-// sandbox it must stay rejected as "not allowed"; with it, the CallHandler must
-// let it through so the interpreter's own "unsupported builtin" error is what
-// the agent sees (and can fall back to pkill from). The static-only
+// TestRuntime_JobControlBuiltins: the interpreter's kill, jobs, disown, and
+// umask pass the CallHandler with or without the OS sandbox, and kill reaches
+// only the shell's own jobs: a PID that is not one of them is "no such job",
+// never a signal to another process. The static-only
 // TestValidate_ProcessControlGatedOnOSSandbox cannot observe either.
-func TestRuntime_KillGatedOnOSSandbox(t *testing.T) {
-	if !interp.IsBuiltin("kill") {
-		t.Skip("interp does not report kill as a builtin; the CallHandler never sees it")
-	}
-	stderr, err := runCallHandlerOnly(t, newTestSandbox(), false, "kill -0 1")
-	if err == nil || !strings.Contains(err.Error(), `command "kill" is not allowed`) {
-		t.Errorf("without OS sandbox: expected kill to be rejected as not allowed, got err=%v stderr=%q", err, stderr)
-	}
+func TestRuntime_JobControlBuiltins(t *testing.T) {
+	for _, useOSSandbox := range []bool{false, true} {
+		stderr, err := runCallHandlerOnly(t, newTestSandbox(), useOSSandbox, "kill -0 1")
+		if err != nil && strings.Contains(err.Error(), "is not allowed") {
+			t.Fatalf("osSandbox=%v: kill must not be rejected by the whitelist, got: %v", useOSSandbox, err)
+		}
+		if !strings.Contains(stderr, "no such job") {
+			t.Errorf("osSandbox=%v: expected kill of a foreign PID to be \"no such job\", got err=%v stderr=%q", useOSSandbox, err, stderr)
+		}
 
-	stderr, err = runCallHandlerOnly(t, newTestSandbox(), true, "kill -0 1")
-	if err != nil && strings.Contains(err.Error(), "is not allowed") {
-		t.Fatalf("with OS sandbox: kill must not be rejected by the whitelist, got: %v", err)
+		// A dynamic name reaches the builtin only through the CallHandler.
+		stderr, err = runCallHandlerOnly(t, newTestSandbox(), useOSSandbox, `k=kill; j=jobs; d=disown; u=umask
+{ while :; do :; done; } & $j; $k %1; wait; echo "status=$?"; $d -a; $u 077; $u`)
+		if err != nil {
+			t.Fatalf("osSandbox=%v: job-control builtins: err=%v stderr=%q", useOSSandbox, err, stderr)
+		}
 	}
-	if !strings.Contains(stderr, "unsupported builtin") {
-		t.Errorf("with OS sandbox: expected the interpreter's unsupported-builtin error, got err=%v stderr=%q", err, stderr)
+}
+
+// TestRuntime_KillStopsOwnJob: kill %N cancels the shell's own background
+// job, and wait reports it as killed by the signal.
+func TestRuntime_KillStopsOwnJob(t *testing.T) {
+	f, err := ParseBash(`{ while :; do :; done; } & kill -9 %1; wait %1; echo "status=$?"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	var out bytes.Buffer
+	opts := []interp.RunnerOption{interp.Dir(dir), interp.StdIO(nil, &out, &out)}
+	opts = append(opts, newTestSandbox().buildSecurityHandlers([]string{dir}, []string{dir}, false)...)
+	r, err := interp.New(opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background(), f); err != nil {
+		t.Fatalf("run: %v (output %q)", err, out.String())
+	}
+	if got := out.String(); got != "status=137\n" {
+		t.Errorf("output = %q, want status=137", got)
 	}
 }

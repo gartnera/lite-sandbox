@@ -303,7 +303,7 @@ func checkFindPaths(args []string, workDir string, sets resolvedPathSets) error 
 		}
 		sub := args[a.start:a.end]
 		if a.flag != "-execdir" && a.flag != "-okdir" {
-			if err := validateCommandPaths(sub[0], sub, workDir, sets); err != nil {
+			if err := validateCommandPaths(sub[0], sub, workDir, sets.asWrapped()); err != nil {
 				return fmt.Errorf("find %s: %w", a.flag, err)
 			}
 			continue
@@ -334,7 +334,7 @@ func checkFindPaths(args []string, workDir string, sets resolvedPathSets) error 
 				return fmt.Errorf("find %s: word %q has a .. element, which climbs from the directory of each file found, not one the checks see; use -exec", a.flag, w)
 			}
 		}
-		if err := validateCommandPaths(masked[0], masked, findExecdirDir, sets); err != nil {
+		if err := validateCommandPaths(masked[0], masked, findExecdirDir, sets.asWrapped()); err != nil {
 			return fmt.Errorf("find %s runs its command from the directory of each file found, where a relative path cannot be checked (use -exec): %w", a.flag, err)
 		}
 	}

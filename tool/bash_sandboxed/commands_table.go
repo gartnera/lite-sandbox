@@ -49,8 +49,8 @@ func commandTable() map[string]commandSpec {
 		"sh":   bash,
 		"awk": {
 			validate: validateAwkArgs, notWrappable: true, revalidatesItself: true, inProcess: true,
-			run: func(ctx context.Context, _ *Sandbox, args []string, _ execEnv) (bool, error) {
-				return true, executeAwk(ctx, args)
+			run: func(ctx context.Context, s *Sandbox, args []string, x execEnv) (bool, error) {
+				return true, executeAwk(ctx, s, args, x.sets.read)
 			},
 		},
 		"source": source,
@@ -114,7 +114,7 @@ func commandTable() map[string]commandSpec {
 		"fallocate": {writes: true, args: writesOperands(optSpec{short: "lo", long: []string{"length", "offset"}})},
 		"mv":        {writes: true, args: mvLayout},
 		"cp":        {writes: true, args: cpLayout},
-		"ln":        {writes: true, args: lnLayout},
+		"ln":        {writes: true, args: lnLayout, checkPaths: checkLnTargets},
 		"link":      {writes: true, args: &argLayout{lead: 1, operands: roleWrite}},
 		"chmod":     {writes: true, args: chmodLayout},
 		"chown":     {writes: true, args: chownLayout},
@@ -173,6 +173,7 @@ func commandTable() map[string]commandSpec {
 			nonPathArgs:              gitGlobalPathArgIndices,
 			writeTargets:             func(args []string, _ map[int]bool) []string { return gitWriteTargets(args) },
 			targetsConfinedElsewhere: true,
+			checkPaths:               checkGitWorkTreeDirs,
 		},
 
 		// Gated by the config (commands.go).

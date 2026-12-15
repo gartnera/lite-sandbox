@@ -335,12 +335,30 @@ var allowedCommands = map[string]bool{
 // start a background server and then stop it (e.g. `srv & ...; pkill -f srv`)
 // without being able to reach host processes.
 //
-// Note: since mvdan.cc/sh v3.13 the interpreter claims kill as a builtin but
-// does not implement it, so `kill` fails with "unsupported builtin" and never
-// reaches the worker; pkill is the working form.
+// A plain `kill` is the interpreter's builtin (see jobControlBuiltins), so
+// the kill entry here only covers the external program, which the
+// interpreter never runs by that name itself.
 var osSandboxOnlyCommands = map[string]bool{
 	"kill":  true,
 	"pkill": true,
+}
+
+// jobControlBuiltins are the interpreter's job-control builtins, allowed with
+// or without the OS sandbox when the interpreter runs them as builtins. They
+// act only on the shell's own state: kill, wait, jobs, and disown resolve
+// their operands (%N, or the PID $! reported) to the shell's own background
+// jobs, and kill stops one by cancelling it, which ends the commands it runs;
+// a PID that is not one of those jobs is "no such job", never a signal to
+// another process. umask sets the mode the shell's own redirections create
+// files with (chmod is allowed anyway). Under a wrapper (`env kill`, `xargs
+// kill`) the name would run the host program instead, so they are not on the
+// whitelist: the wrapped form stays refused, and the external kill stays
+// osSandboxOnlyCommands' to allow.
+var jobControlBuiltins = map[string]bool{
+	"kill":   true,
+	"jobs":   true,
+	"disown": true,
+	"umask":  true,
 }
 
 func validateGitCommand(s *Sandbox, args []*syntax.Word) error {
