@@ -900,6 +900,27 @@ func evaluatePathPolicy(event *hook.Event) *hook.Decision {
 		return evaluatePaths(event, in.Describe(), opencodeMediaOutputs(eventCWD(event), in.WritePaths()), true)
 	}
 
+	// Claude Code's Glob searches from an absolute pattern's own leading
+	// directory, whatever its path says, so that directory is checked too.
+	// There is no .claude deferral here: Claude Code's permission check looks
+	// only at the path, so deferring would list the directory unprompted.
+	if g, ok := event.ToolInput.(*hook.GlobInput); ok {
+		if base := globPatternBase(g.Pattern); base != "" {
+			// ripgrep gets the base as written, so the kernel resolves a ".."
+			// after a symlink from the link's target, where the boundary check
+			// cleans it as text first; judge the kernel's reading as well.
+			bases := []string{base}
+			if slices.Contains(strings.Split(base, "/"), "..") {
+				if r, err := filepath.EvalSymlinks(base); err == nil {
+					bases = append(bases, r)
+				}
+			}
+			if d := evaluatePaths(event, g.Describe(), bases, false); d != nil {
+				return d
+			}
+		}
+	}
+
 	path, write, governed := fsTarget(event)
 	if !governed || path == "" {
 		// Not a filesystem tool we govern, or no explicit path was supplied
@@ -1510,6 +1531,38 @@ func fsTarget(e *hook.Event) (path string, write bool, governed bool) {
 		return in.NotebookPath, true, true
 	}
 	return "", false, false
+}
+
+// globPatternBase returns the directory Claude Code's Glob searches from when
+// the pattern names one itself, or "" for a relative pattern (which searches
+// the call's path or cwd). Claude Code splits an absolute pattern at its first
+// `*`, `?`, `[` or `{` and searches from the text before the last / ahead of
+// it, or, with none of those, from node's path.dirname of the pattern
+// ("/etc/host*" and "/etc/hosts" both give "/etc", "/etc/hosts/" gives "/etc"
+// too). Claude Code takes the pattern as written; the hook also cleans it as
+// hook.ClaudeModelPath does (trim, leading ~ expanded), which can only judge a
+// pattern Claude Code treats as relative more strictly.
+func globPatternBase(pattern string) string {
+	p := hook.ClaudeModelPath(pattern)
+	if !filepath.IsAbs(p) {
+		return ""
+	}
+	if i := strings.IndexAny(p, "*?[{"); i >= 0 {
+		prefix := p[:i]
+		j := strings.LastIndex(prefix, "/")
+		if j <= 0 {
+			return "/"
+		}
+		return prefix[:j]
+	}
+	// node's dirname: trailing separators are ignored and nothing is cleaned,
+	// so a ".." stays for the caller's check (filepath.Dir would clean it).
+	trimmed := strings.TrimRight(p, "/")
+	j := strings.LastIndex(trimmed, "/")
+	if j <= 0 {
+		return "/"
+	}
+	return trimmed[:j]
 }
 
 // sandboxForEvent resolves the working directory an event's paths are relative

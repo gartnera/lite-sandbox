@@ -403,6 +403,15 @@ func TestEvaluatePathPolicyClaudePathCleanup(t *testing.T) {
 		{"read ~/.claude credentials is denied", &hook.ReadInput{FilePath: "~/.claude/.credentials.json"}, hook.ToolRead, true},
 		{"read ~/.claude settings defers", &hook.ReadInput{FilePath: "~/.claude/settings.json"}, hook.ToolRead, false},
 		{"glob in ~ is denied", &hook.GlobInput{Pattern: "**/*", Path: "~/"}, hook.ToolGlob, true},
+		{"glob with an absolute pattern outside is denied", &hook.GlobInput{Pattern: filepath.Join(outside, "host*")}, hook.ToolGlob, true},
+		{"glob with a literal absolute pattern outside is denied", &hook.GlobInput{Pattern: filepath.Join(outside, "hosts")}, hook.ToolGlob, true},
+		{"glob with an absolute pattern outside and a path inside is denied", &hook.GlobInput{Pattern: filepath.Join(outside, "**", "*"), Path: cwd}, hook.ToolGlob, true},
+		{"glob with a ~ pattern is denied", &hook.GlobInput{Pattern: "~/.ssh/*"}, hook.ToolGlob, true},
+		{"glob with a / pattern is denied", &hook.GlobInput{Pattern: "/*"}, hook.ToolGlob, true},
+		{"glob with an absolute pattern inside cwd defers", &hook.GlobInput{Pattern: filepath.Join(cwd, "**", "*.go")}, hook.ToolGlob, false},
+		{"glob with an absolute pattern in ~/.claude is denied", &hook.GlobInput{Pattern: filepath.Join(home, ".claude", "projects", "*")}, hook.ToolGlob, true},
+		{"glob with a literal absolute pattern ending in / is judged by its parent", &hook.GlobInput{Pattern: cwd + "/"}, hook.ToolGlob, true},
+		{"glob with a relative pattern defers", &hook.GlobInput{Pattern: "src/**/*.go"}, hook.ToolGlob, false},
 		{"grep in ~/.ssh is denied", &hook.GrepInput{Pattern: "BEGIN", Path: " ~/.ssh"}, hook.ToolGrep, true},
 		{"write to ~/.bashrc is denied", &hook.WriteInput{FilePath: "~/.bashrc"}, hook.ToolWrite, true},
 		{"edit with a leading tab outside is denied", &hook.EditInput{FilePath: "\t" + filepath.Join(outside, "f")}, hook.ToolEdit, true},
@@ -1200,5 +1209,77 @@ func TestRunHookCodexDefersInsteadOfAllowing(t *testing.T) {
 	}
 	if d.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
 		t.Errorf("blocked command: want deny, got %+v", d)
+	}
+}
+
+func TestGlobPatternBase(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	tests := map[string]string{
+		"/etc/host*":     "/etc",
+		"/etc/hosts":     "/etc",
+		"/etc/**/*.conf": "/etc",
+		"/*":             "/",
+		"/e?c/hosts":     "/",
+		"/a/b/{c,d}/e":   "/a/b",
+		"/a/b/[cd]/e":    "/a/b",
+		"/a/b/(c)/*":     "/a/b/(c)",
+		"/etc/hosts/":    "/etc",
+		"/a/b/../c":      "/a/b/..",
+		"/etc//":         "/",
+		"/":              "/",
+		`/a/b/\*c/e`:     "/a/b",
+		"~/.ssh/*":       filepath.Join(home, ".ssh"),
+		" /etc/*":        "/etc",
+		"**/*.go":        "",
+		"src/*.go":       "",
+		"~user/x/*":      "",
+		"":               "",
+	}
+	for pattern, want := range tests {
+		if got := globPatternBase(pattern); got != want {
+			t.Errorf("globPatternBase(%q) = %q, want %q", pattern, got, want)
+		}
+	}
+}
+
+// TestEvaluatePathPolicyGlobPatternDotDotAfterSymlink checks that an absolute
+// Glob pattern's base is judged as the kernel resolves it: ripgrep gets the
+// base as written, so a ".." after a symlink climbs from the link's target,
+// not from the link's text.
+func TestEvaluatePathPolicyGlobPatternDotDotAfterSymlink(t *testing.T) {
+	isolateConfig(t)
+	cwd := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outer", "inner")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(cwd, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(cwd, "a", "l")); err != nil {
+		t.Fatal(err)
+	}
+	// As text, <cwd>/a/l/.. is <cwd>/a; the kernel reads it as .../outer.
+	pattern := filepath.Join(cwd, "a", "l") + "/../*"
+	got := evaluatePathPolicy(&hook.Event{ToolName: hook.ToolGlob, CWD: cwd, ToolInput: &hook.GlobInput{Pattern: pattern}})
+	if got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
+		t.Fatalf("expected deny for %s, got %+v", pattern, got)
+	}
+	// Without a wildcard the base is the pattern's dirname, uncleaned, and
+	// its ".." is judged the same way.
+	for _, pattern := range []string{
+		filepath.Join(cwd, "a", "l") + "/../hosts",
+		filepath.Join(cwd, "a", "l") + "/../../outer/hosts", // cleaned: <cwd>/outer
+	} {
+		got := evaluatePathPolicy(&hook.Event{ToolName: hook.ToolGlob, CWD: cwd, ToolInput: &hook.GlobInput{Pattern: pattern}})
+		if got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
+			t.Fatalf("expected deny for %s, got %+v", pattern, got)
+		}
+	}
+	// A ".." that stays inside cwd still defers.
+	pattern = filepath.Join(cwd, "a") + "/../a/*"
+	if got := evaluatePathPolicy(&hook.Event{ToolName: hook.ToolGlob, CWD: cwd, ToolInput: &hook.GlobInput{Pattern: pattern}}); got != nil {
+		t.Fatalf("expected defer for %s, got %s", pattern, got.HookSpecificOutput.PermissionDecisionReason)
 	}
 }
