@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -982,11 +983,12 @@ func evaluatePathPolicy(event *hook.Event) *hook.Decision {
 //   - Not for a path sandboxed commands may not write or read
 //     (hookWriteDenied): the config's deny lists, built-ins included, the
 //     paths granted only to some commands, and the programs the host runs.
-//   - Only under the project, a `paths` write grant, or the worktree parent:
-//     not under the temp and scratchpad roots the boundary also admits. On
-//     Linux the OS sandbox gives commands a private /tmp, so bash never
-//     writes the host's, and /tmp/claude-<uid> is a name in a shared
-//     directory that another user could have planted as a symlink.
+//   - Only under the project, a `paths` write grant, the worktree parent,
+//     or (on macOS) the Claude Code scratchpad root: not under the per-user
+//     temp dir the boundary also admits, and not under the scratchpad on
+//     Linux, where the OS sandbox gives commands a private /tmp, so bash
+//     never writes the host's. The scratchpad root is taken to be the
+//     user's own directory (Claude Code creates it per uid).
 //   - Only for a path of ASCII characters, as given and resolved. A
 //     case-insensitive file system folds more than ASCII case (ſ for s),
 //     and non-ASCII spellings can differ in Unicode normalization, so the
@@ -1034,6 +1036,11 @@ func fileWriteApproval(event *hook.Event, sb *bash_sandboxed.Sandbox, cwd, path 
 	approvable := append([]string{cwd}, sb.ConfigWritePaths()...)
 	if parent := sb.WorktreeParentPath(cwd); parent != "" {
 		approvable = append(approvable, parent)
+	}
+	// macOS's OS sandbox leaves /private/tmp writable, so sandboxed bash
+	// already writes the scratchpad there; on Linux it has its own /tmp.
+	if runtime.GOOS == "darwin" {
+		approvable = append(approvable, claudeScratchpadPath())
 	}
 	if !bash_sandboxed.IsUnderAllowedPaths(resolved, approvable) {
 		return nil

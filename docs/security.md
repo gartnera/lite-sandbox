@@ -140,11 +140,13 @@ hook allow) when:
 - an existing component of the path is a symlink that doesn't resolve: the
   checks follow it to its missing target, but the link could be repointed
   before Claude Code writes through it;
-- the target lies outside the project, the `paths` write grants and the
-  worktree parent, and is writable only through the temp and scratchpad
-  roots the boundary also admits (`/tmp/claude-<uid>`, a per-user `$TMPDIR`).
-  On Linux the OS sandbox gives commands a private `/tmp`, so they never write
-  the host's, and `/tmp/claude-<uid>` is a name in a shared directory;
+- the target lies outside the project, the `paths` write grants, the
+  worktree parent and (on macOS) the Claude Code scratchpad root
+  (`/tmp/claude-<uid>`), and is writable only through the temp roots the
+  boundary also admits (a per-user `$TMPDIR`, or the scratchpad on Linux).
+  macOS's OS sandbox leaves `/private/tmp` writable, so sandboxed commands
+  already write the scratchpad there; on Linux the OS sandbox gives commands a
+  private `/tmp`, so they never write the host's;
 - the target, as written or after following symlinks and ignoring ASCII case, is
   somewhere sandboxed commands can't write: under one of the config's
   effective deny lists (a `write: false` or `read: false` entry, or a built-in

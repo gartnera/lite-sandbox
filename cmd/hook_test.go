@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -1031,6 +1032,12 @@ func TestFileWriteApproval(t *testing.T) {
 	}
 	planWrite := write(filepath.Join(granted, "state.json"))
 	planWrite.PermissionMode = hook.PermissionModePlan
+	// macOS approves the scratchpad, which sandboxed bash writes there too;
+	// Linux gives commands a private /tmp, so it defers.
+	var scratchWant hook.PermissionDecision
+	if runtime.GOOS == "darwin" {
+		scratchWant = hook.DecisionAllow
+	}
 
 	tests := []struct {
 		name  string
@@ -1051,7 +1058,7 @@ func TestFileWriteApproval(t *testing.T) {
 		{"write to a write-denied path case-folded defers", write(filepath.Join(home, "FROZEN", "f")), ""},
 		{"write with a long s past a deny entry defers", write(filepath.Join(home, ".\u017fsh", "authorized_keys")), ""},
 		{"write to a non-ASCII name defers", write(filepath.Join(cwd, "caf\u00e9.txt")), ""},
-		{"write under the scratchpad root defers", write(filepath.Join(claudeScratchpadPath(), "hook-test", "x")), ""},
+		{"write under the scratchpad root", write(filepath.Join(claudeScratchpadPath(), "hook-test", "x")), scratchWant},
 		{"write through a dangling symlink defers", write(filepath.Join(cwd, "dangling", "init.lua")), ""},
 		{"write through a dangling symlink to outside is denied", write(filepath.Join(cwd, "notes.txt")), hook.DecisionDeny},
 		{"write to .pnp.js defers", write(filepath.Join(cwd, ".pnp.js")), ""},
