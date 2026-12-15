@@ -697,7 +697,7 @@ func gitWriteTargets(args []string) []string {
 					return nil // non-literal; re-checked after expansion
 				}
 				if a == "-C" {
-					base = filepath.Join(base, args[i+1])
+					base = joinPath(base, args[i+1])
 				} else {
 					workTree = args[i+1]
 				}
@@ -712,16 +712,16 @@ func gitWriteTargets(args []string) []string {
 			return nil
 		}
 		if workTree != "" && !filepath.IsAbs(workTree) {
-			workTree = filepath.Join(base, workTree)
+			workTree = joinPath(base, workTree)
 		}
 		var out []string
 		for _, t := range gitSubcommandWriteTargets(args[i:]) {
 			if t == "" || t == "-" {
 				continue
 			}
-			out = append(out, filepath.Join(base, t))
+			out = append(out, joinPath(base, t))
 			if workTree != "" && !filepath.IsAbs(t) {
-				out = append(out, filepath.Join(workTree, t))
+				out = append(out, joinPath(workTree, t))
 			}
 		}
 		return out
@@ -833,4 +833,51 @@ func gitSubcommandWriteTargets(args []string) []string {
 		}
 	}
 	return out
+}
+
+// checkGitWorkTreeDirs refuses a global -C or --work-tree that resolves into
+// .git, in every reading of its ".." (ResolvedForms): checkGitGlobalWorkTree
+// reads the words as written, so a symlink to .git/hooks, or a ".." after a
+// symlink into .git, would get past it and let git check hooks out there. A
+// relative --work-tree is resolved from the -C directories before it, and each
+// -C from the ones before it, as git does. A word only known after expansion
+// stops the walk; the runtime check sees it expanded.
+func checkGitWorkTreeDirs(args []string, workDir string, _ resolvedPathSets) error {
+	base := ""
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		opt, val := a, ""
+		switch {
+		case strings.HasPrefix(a, "--work-tree="):
+			opt, val = "--work-tree", strings.TrimPrefix(a, "--work-tree=")
+		case a == "-C" || a == "--work-tree":
+			if i+1 >= len(args) {
+				return nil
+			}
+			i++
+			val = args[i]
+		case strings.HasPrefix(a, "-C") && a != "-C":
+			opt, val = "-C", a[2:]
+		case gitGlobalValueFlags[a]:
+			i++
+			continue
+		case strings.HasPrefix(a, "-"):
+			continue
+		default:
+			return nil // the subcommand
+		}
+		if val == "" {
+			return nil
+		}
+		dir := joinPath(base, val)
+		if opt == "-C" {
+			base = dir
+		}
+		for _, r := range ResolvedForms(dir, workDir) {
+			if isGitInternalPath(r) {
+				return tagRule(rulePathBoundary, r, fmt.Errorf("git option %q with %q is not allowed: it resolves to %q, inside .git, where git could write hooks", opt, val, r))
+			}
+		}
+	}
+	return nil
 }

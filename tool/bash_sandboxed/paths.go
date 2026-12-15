@@ -79,7 +79,11 @@ func validatePathsResolved(f *syntax.File, workDir string, sets resolvedPathSets
 		cmdName := callExpr.Args[0].Lit()
 		args, err := staticPathArgs(callExpr.Args, strict)
 		if err == nil {
-			err = validateCommandPaths(cmdName, args, workDir, sets)
+			s := sets
+			if strict {
+				s = s.asUnchecked()
+			}
+			err = validateCommandPaths(cmdName, args, workDir, s)
 		}
 		if err != nil {
 			validationErr = err
@@ -140,7 +144,7 @@ func validateCommandPaths(cmdName string, args []string, workDir string, sets re
 	}
 	if spec.unwrap != nil {
 		if inner := unwrapWrapperArgs(args); len(inner) > 0 {
-			return validateCommandPaths(inner[0], inner, workDir, sets)
+			return validateCommandPaths(inner[0], inner, workDir, sets.asWrapped())
 		}
 	}
 	return nil
@@ -251,18 +255,19 @@ func checkPathBoundary(orig, path, workDir string, isWrite bool, allowed []resol
 // nothing and writing it discards, so it exposes nothing (e.g. `diff /dev/null
 // new.txt`, `cp /dev/null empty.txt`).
 func checkBoundary(orig, path, workDir string, isWrite bool, allowed []resolvedAllowedPath) error {
-	resolved := ResolvePath(path, workDir)
-	if resolved == os.DevNull {
-		return nil
-	}
-	if !isWrite && filepath.IsAbs(path) && !pathExistsLocally(resolved) {
-		return nil
-	}
-	if !isUnderResolvedAllowedPaths(resolved, allowed) {
-		return tagRule(rulePathBoundary, resolved, newBoundaryError("path", orig, path, workDir, resolved, isWrite))
-	}
-	if isGitInternalPath(resolved) {
-		return tagRule(rulePathBoundary, resolved, fmt.Errorf("path %q accesses .git directory which is not allowed", orig))
+	for _, resolved := range ResolvedForms(path, workDir) {
+		if resolved == os.DevNull {
+			continue
+		}
+		if !isWrite && filepath.IsAbs(path) && !pathExistsLocally(resolved) {
+			continue
+		}
+		if !isUnderResolvedAllowedPaths(resolved, allowed) {
+			return tagRule(rulePathBoundary, resolved, newBoundaryError("path", orig, path, workDir, resolved, isWrite))
+		}
+		if isGitInternalPath(resolved) {
+			return tagRule(rulePathBoundary, resolved, fmt.Errorf("path %q accesses .git directory which is not allowed", orig))
+		}
 	}
 	return nil
 }
@@ -325,14 +330,15 @@ func validateRedirectPathsResolved(f *syntax.File, workDir string, sets resolved
 			if isStdStreamRedirect(lit, r.Op != syntax.RdrIn) {
 				continue
 			}
-			resolved := ResolvePath(lit, workDir)
-			if !isUnderResolvedAllowedPaths(resolved, allowedPaths) {
-				validationErr = tagRule(rulePathBoundary, resolved, newBoundaryError("redirect path", lit, lit, workDir, resolved, r.Op != syntax.RdrIn))
-				return false
-			}
-			if isGitInternalPath(resolved) {
-				validationErr = tagRule(rulePathBoundary, resolved, fmt.Errorf("redirect path %q accesses .git directory which is not allowed", lit))
-				return false
+			for _, resolved := range ResolvedForms(lit, workDir) {
+				if !isUnderResolvedAllowedPaths(resolved, allowedPaths) {
+					validationErr = tagRule(rulePathBoundary, resolved, newBoundaryError("redirect path", lit, lit, workDir, resolved, r.Op != syntax.RdrIn))
+					return false
+				}
+				if isGitInternalPath(resolved) {
+					validationErr = tagRule(rulePathBoundary, resolved, fmt.Errorf("redirect path %q accesses .git directory which is not allowed", lit))
+					return false
+				}
 			}
 			if r.Op != syntax.RdrIn {
 				if err := checkAgentConfigWrite(lit, lit, workDir); err != nil {
@@ -405,7 +411,13 @@ func extractPathFromFlag(flag string) string {
 // ResolvePath resolves a potentially relative path to an absolute path,
 // following symlinks the way the kernel does when the path is opened for
 // writing: a symlink whose target doesn't exist yet is followed to that
-// target, since creating the path creates the target.
+// target, since creating the path creates the target. Its ".." elements are
+// applied to the path as written, before any symlink is followed, which is
+// how a program that cleans a path before opening it reads it (the
+// interpreter's cd and its redirects of a relative path, monty, git's
+// pathspecs). The kernel, handed the path as written, follows a symlink
+// before the ".." after it; a boundary check covers both readings with
+// ResolvedForms.
 func ResolvePath(path, workDir string) string {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(workDir, path)
@@ -421,6 +433,56 @@ func ResolvePath(path, workDir string) string {
 	// Path doesn't fully exist; resolve its existing components, following
 	// dangling symlinks, and keep the missing rest as written.
 	return resolveExistingPrefix(path)
+}
+
+// ResolvedForms returns the absolute paths path, relative to workDir, can
+// name with symlinks followed: ResolvePath's, with its ".." elements applied
+// before any symlink is followed, and, when it differs, the kernel's reading
+// of the path as written, where a ".." after a symlink is the parent of the
+// link's target (with link -> /outside/inner, link/../x is /outside/x, not
+// ./x). Which one a command opens depends on the program that opens it (an
+// external command gets the path as written; the interpreter cleans a
+// relative redirect target first), so a boundary check must hold for every
+// form. The workDir a relative path is joined to counts too: the kernel
+// resolves ../x from the physical working directory.
+func ResolvedForms(path, workDir string) []string {
+	lexical := ResolvePath(path, workDir)
+	abs := joinPath(workDir, path)
+	if !filepath.IsAbs(abs) || !slices.Contains(splitPathComponents(abs), "..") {
+		return []string{lexical}
+	}
+	// resolveExistingPrefix applies each ".." to the path resolved so far,
+	// which holds no symlink, so the parent it takes is the physical one.
+	if physical := resolveExistingPrefix(abs); physical != lexical {
+		return []string{lexical, physical}
+	}
+	return []string{lexical}
+}
+
+// joinPath joins p to the directory base it is relative to (an absolute p
+// stands alone) for a check that resolves the result: unlike filepath.Join it
+// keeps p's ".." elements as written, so ResolvedForms still sees the reading
+// the kernel gives them.
+func joinPath(base, p string) string {
+	if filepath.IsAbs(p) || base == "" {
+		return p
+	}
+	return strings.TrimSuffix(base, string(filepath.Separator)) + string(filepath.Separator) + p
+}
+
+// textDir is filepath.Dir for a path a check will resolve: everything before
+// its last separator (so "a/b/" is "a/b"), taken from the text alone, so a
+// ".." in it is left for ResolvedForms, where filepath.Dir would clean it
+// away.
+func textDir(p string) string {
+	i := strings.LastIndex(p, string(filepath.Separator))
+	switch {
+	case i < 0:
+		return "."
+	case i == 0:
+		return string(filepath.Separator)
+	}
+	return p[:i]
 }
 
 // maxSymlinkFollows bounds how many symlinks resolveExistingPrefix follows, so
@@ -597,6 +659,28 @@ func resolveAllowedPaths(allowedPaths []string) []resolvedAllowedPath {
 type resolvedPathSets struct {
 	read  []resolvedAllowedPath
 	write []resolvedAllowedPath
+	// unchecked: no runtime check sees the expanded words of the command
+	// being checked, so a check that leaves a word only known after expansion
+	// to it (checkLnTargets) must not: the static-only mode (WithStaticOnly),
+	// or a wrapped command (see wrapped).
+	unchecked bool
+	// wrapped: the command is one a wrapper runs (timeout, xargs, find -exec,
+	// fd -x, ...), which never passes back through the interpreter, and whose
+	// words find, fd, and xargs fill in or extend, so even its literal words
+	// may not be the ones it runs with.
+	wrapped bool
+}
+
+// asUnchecked returns p marked unchecked (see resolvedPathSets.unchecked).
+func (p resolvedPathSets) asUnchecked() resolvedPathSets {
+	p.unchecked = true
+	return p
+}
+
+// asWrapped returns p marked wrapped, and so unchecked.
+func (p resolvedPathSets) asWrapped() resolvedPathSets {
+	p.unchecked, p.wrapped = true, true
+	return p
 }
 
 // resolvePathSets resolves both allowed-path sets once.
