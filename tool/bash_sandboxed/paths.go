@@ -79,7 +79,11 @@ func validatePathsResolved(f *syntax.File, workDir string, sets resolvedPathSets
 		cmdName := callExpr.Args[0].Lit()
 		args, err := staticPathArgs(callExpr.Args, strict)
 		if err == nil {
-			err = validateCommandPaths(cmdName, args, workDir, sets)
+			s := sets
+			if strict {
+				s = s.asUnchecked()
+			}
+			err = validateCommandPaths(cmdName, args, workDir, s)
 		}
 		if err != nil {
 			validationErr = err
@@ -140,7 +144,7 @@ func validateCommandPaths(cmdName string, args []string, workDir string, sets re
 	}
 	if spec.unwrap != nil {
 		if inner := unwrapWrapperArgs(args); len(inner) > 0 {
-			return validateCommandPaths(inner[0], inner, workDir, sets)
+			return validateCommandPaths(inner[0], inner, workDir, sets.asWrapped())
 		}
 	}
 	return nil
@@ -655,6 +659,28 @@ func resolveAllowedPaths(allowedPaths []string) []resolvedAllowedPath {
 type resolvedPathSets struct {
 	read  []resolvedAllowedPath
 	write []resolvedAllowedPath
+	// unchecked: no runtime check sees the expanded words of the command
+	// being checked, so a check that leaves a word only known after expansion
+	// to it (checkLnTargets) must not: the static-only mode (WithStaticOnly),
+	// or a wrapped command (see wrapped).
+	unchecked bool
+	// wrapped: the command is one a wrapper runs (timeout, xargs, find -exec,
+	// fd -x, ...), which never passes back through the interpreter, and whose
+	// words find, fd, and xargs fill in or extend, so even its literal words
+	// may not be the ones it runs with.
+	wrapped bool
+}
+
+// asUnchecked returns p marked unchecked (see resolvedPathSets.unchecked).
+func (p resolvedPathSets) asUnchecked() resolvedPathSets {
+	p.unchecked = true
+	return p
+}
+
+// asWrapped returns p marked wrapped, and so unchecked.
+func (p resolvedPathSets) asWrapped() resolvedPathSets {
+	p.unchecked, p.wrapped = true, true
+	return p
 }
 
 // resolvePathSets resolves both allowed-path sets once.

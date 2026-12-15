@@ -114,7 +114,7 @@ func commandTable() map[string]commandSpec {
 		"fallocate": {writes: true, args: writesOperands(optSpec{short: "lo", long: []string{"length", "offset"}})},
 		"mv":        {writes: true, args: mvLayout},
 		"cp":        {writes: true, args: cpLayout},
-		"ln":        {writes: true, args: lnLayout},
+		"ln":        {writes: true, args: lnLayout, checkPaths: checkLnTargets},
 		"link":      {writes: true, args: &argLayout{lead: 1, operands: roleWrite}},
 		"chmod":     {writes: true, args: chmodLayout},
 		"chown":     {writes: true, args: chownLayout},
