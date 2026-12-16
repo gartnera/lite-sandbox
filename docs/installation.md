@@ -128,7 +128,7 @@ Codex runs only the hooks you've trusted in its `/hooks` screen, and it records 
 Crush has no flag or variable that adds configuration, only `CRUSH_GLOBAL_CONFIG`, which moves its whole global config directory. `launch crush` points it at a stand-in directory, `<cache>/lite-sandbox/launch/crush/<id>` (`<cache>` is `~/.cache` on Linux, `~/Library/Caches` on macOS). There's one per config directory and lite-sandbox binary, since Crush reloads its `crushrc` while it runs, and launch rewrites it on every launch:
 
 - `crush.json` is a symlink to your global `crush.json`, if you have one.
-- `crushrc` sources your global `crushrc`, if you have one, in a subshell from your config directory, so it runs as it would without the launch and an `exit` in it can't skip what follows. Then it adds the sandbox's MCP server, `permissions deny bash`, and `permissions allow` for the sandbox tools, as `install crush` writes them. Last, it sets the global context paths to your `CRUSH.md`, the `AGENTS.md` beside your config directory (Crush's defaults), and the usage directive. These are added to any `global_context_paths` you set yourself, so if you dropped one of the defaults, it comes back for launched sessions.
+- `crushrc` sources your global `crushrc`, if you have one, in a subshell from your config directory, so it runs as it would without the launch and an `exit` in it can't skip what follows. Then it adds the sandbox's MCP server, `permissions deny bash terminal`, and `permissions allow` for the sandbox tools, as `install crush` writes them. Last, it sets the global context paths to your `CRUSH.md`, the `AGENTS.md` beside your config directory (Crush's defaults), and the usage directive. These are added to any `global_context_paths` you set yourself, so if you dropped one of the defaults, it comes back for launched sessions.
 
 Crush's data directory, skills, and commands don't depend on `CRUSH_GLOBAL_CONFIG`, and project configs still load. `launch crush` needs crush v0.88.0 or newer, since older versions don't read `crushrc`.
 
@@ -403,12 +403,12 @@ lite-sandbox install crush
 This edits Crush's **global** config in `~/.config/crush` (honoring `$XDG_CONFIG_HOME` and `$CRUSH_GLOBAL_CONFIG`):
 
 1. Registers the MCP server as `lite-sandbox` (stdio, `lite-sandbox serve-mcp`). Crush names MCP tools `mcp__<server>__<tool>`, so the sandbox shell appears as `mcp__lite-sandbox__bash` (before Crush v0.105.0 the names were `mcp_<server>_<tool>`, and the shell `mcp_lite-sandbox_bash`).
-2. Removes the built-in `bash` tool from the model's tool list with `permissions deny bash` (Crush's `options.disabled_tools`), and auto-allows the sandbox's tools (`bash`, `kill_shell`, and `list_shells`, each under both spellings of its Crush name, so the rules hold whichever Crush release reads them) with `permissions allow` (`permissions.allowed_tools`) so they never prompt
+2. Removes the built-in shells from the model's tool list with `permissions deny bash terminal` (Crush's `options.disabled_tools`): `bash`, and `terminal`, the interactive shell Crush v1.0.0 added to its TUI, which runs commands in a real shell outside the sandbox (older Crush ignores the unknown name). It also auto-allows the sandbox's tools (`bash`, `kill_shell`, and `list_shells`, each under both spellings of its Crush name, so the rules hold whichever Crush release reads them) with `permissions allow` (`permissions.allowed_tools`) so they never prompt
 3. Adds a usage directive to `CRUSH.md`, the global context file Crush loads into every session. It names the tool both ways, and replaces the directive an install before the rename wrote
 
 Crush reads and merges two global config files: `crushrc` (Crush's current Bash-based format, introduced in v0.88.0) takes precedence over the deprecated `crush.json`. The installer edits whichever exists, `crushrc` if both do. If neither exists it creates a `crushrc`, or a `crush.json` if `crush --version` reports a release older than v0.88.0. In a `crushrc`, the settings go in a marked managed block at the end of the file, so `mcp add` overrides any earlier definition of the same server. In `crush.json`, the `mcp.lite-sandbox`, `options.disabled_tools`, and `permissions.allowed_tools` entries are edited in place. All other content is preserved and re-running is idempotent.
 
-Crush's [hooks](https://github.com/charmbracelet/crush/tree/main/docs/hooks) use Claude Code's protocol, but its built-in tools have different names (`bash`, `view`, `edit`, …) from the ones `lite-sandbox hook` governs, so the hook-based modes don't apply: `--with-tool-hook` does nothing for Crush and `--bash-ast-hook-mode` skips it. Removing the built-in `bash` tool is a stronger block than a hook anyway, since the model never sees it. Reads and writes made *through the sandboxed shell* are confined at runtime.
+Crush's [hooks](https://github.com/charmbracelet/crush/tree/main/docs/hooks) use Claude Code's protocol, but its built-in tools have different names (`bash`, `view`, `edit`, …) from the ones `lite-sandbox hook` governs, so the hook-based modes don't apply: `--with-tool-hook` does nothing for Crush and `--bash-ast-hook-mode` skips it. Removing the built-in shells is a stronger block than a hook anyway, since the model never sees it. Reads and writes made *through the sandboxed shell* are confined at runtime.
 
 ### Manual Crush setup
 
@@ -416,7 +416,7 @@ Add this to `~/.config/crush/crushrc` (replace the path with your built binary):
 
 ```bash
 mcp add lite-sandbox --type stdio --command /path/to/lite-sandbox --args serve-mcp
-permissions deny bash
+permissions deny bash terminal
 permissions allow mcp__lite-sandbox__bash mcp__lite-sandbox__kill_shell mcp__lite-sandbox__list_shells
 ```
 
@@ -435,7 +435,7 @@ Or, for the legacy JSON config (`~/.config/crush/crush.json`, required on Crush 
     }
   },
   "options": {
-    "disabled_tools": ["bash"]
+    "disabled_tools": ["bash", "terminal"]
   },
   "permissions": {
     "allowed_tools": [

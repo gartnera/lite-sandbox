@@ -20,7 +20,7 @@ func TestConfigureCrushRCNewFile(t *testing.T) {
 	for _, want := range []string{
 		crushBlockStart,
 		"mcp add lite-sandbox --type stdio --command /usr/local/bin/lite-sandbox --args serve-mcp\n",
-		"permissions deny bash\n",
+		"permissions deny bash terminal\n",
 		"permissions allow mcp_lite-sandbox_bash mcp_lite-sandbox_kill_shell mcp_lite-sandbox_list_shells " +
 			"mcp__lite-sandbox__bash mcp__lite-sandbox__kill_shell mcp__lite-sandbox__list_shells\n",
 		crushBlockEnd,
@@ -79,7 +79,7 @@ func TestConfigureCrushRCPreservesExistingAndIsIdempotent(t *testing.T) {
 	if got := strings.Count(content, crushBlockStart); got != 1 {
 		t.Errorf("expected exactly one managed block, got %d:\n%s", got, content)
 	}
-	if got := strings.Count(content, "permissions deny bash"); got != 1 {
+	if got := strings.Count(content, "permissions deny bash terminal"); got != 1 {
 		t.Errorf("expected one deny line, got %d:\n%s", got, content)
 	}
 	// The block must come last so `mcp add` overrides any earlier definition.
@@ -137,8 +137,8 @@ func TestConfigureCrushJSONNewFile(t *testing.T) {
 		t.Errorf("unexpected server config: %+v", server)
 	}
 
-	if got := rawStrings(t, cfg, "options", "disabled_tools"); len(got) != 1 || got[0] != "bash" {
-		t.Errorf("built-in bash not disabled, got %v", got)
+	if got := rawStrings(t, cfg, "options", "disabled_tools"); strings.Join(got, ",") != "bash,terminal" {
+		t.Errorf("built-in bash and terminal not disabled, got %v", got)
 	}
 	if got := rawStrings(t, cfg, "permissions", "allowed_tools"); strings.Join(got, ",") != strings.Join(crushToolPermissions, ",") {
 		t.Errorf("sandbox tools not auto-allowed, got %v", got)
@@ -191,7 +191,7 @@ func TestConfigureCrushJSONPreservesExistingAndIsIdempotent(t *testing.T) {
 	if string(opts["debug"]) != "true" {
 		t.Errorf("existing option lost, got %s", opts["debug"])
 	}
-	if got := rawStrings(t, cfg, "options", "disabled_tools"); strings.Join(got, ",") != "sourcegraph,bash" {
+	if got := rawStrings(t, cfg, "options", "disabled_tools"); strings.Join(got, ",") != "sourcegraph,bash,terminal" {
 		t.Errorf("disabled_tools not extended exactly once, got %v", got)
 	}
 	want := "view,mcp_lite-sandbox_bash,mcp_lite-sandbox_kill_shell,mcp_lite-sandbox_list_shells," +
