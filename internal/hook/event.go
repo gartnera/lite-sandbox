@@ -63,12 +63,15 @@ type Event struct {
 	// Codex never send it, so it identifies an event from Grok (see FromGrok).
 	GrokEventName string `json:"hookEventName,omitempty"`
 
-	// TurnID and Model are Codex-specific extensions of the protocol, sent on
-	// every Codex PreToolUse event; Claude Code sends neither on PreToolUse
-	// (only SessionStart may carry model). They identify an event from Codex
-	// (see FromCodex).
+	// TurnID is a Codex-specific extension of the protocol: every Codex
+	// release with PreToolUse hooks (0.117.0 on) requires it on PreToolUse
+	// and PermissionRequest events, and Claude Code never sends it. It
+	// identifies an event from Codex (see FromCodex).
 	TurnID string `json:"turn_id,omitempty"`
-	Model  string `json:"model,omitempty"`
+	// Model is the session's model. Codex sends it on every event, and
+	// Claude Code on tool and permission events since 2.1.345, so it does
+	// not tell the two apart.
+	Model string `json:"model,omitempty"`
 
 	// PiEvent marks an event lite-sandbox's pi extension forwarded from one of
 	// pi's tool_call events ("tool_call"; see FromPi). pi's tool names are
@@ -107,9 +110,10 @@ type Event struct {
 // apart first.
 func (e *Event) FromGrok() bool { return e.GrokEventName != "" && !e.FromAntigravity() }
 
-// FromCodex reports whether the event was sent by Codex, by the fields only
-// Codex adds to the shared protocol.
-func (e *Event) FromCodex() bool { return e.TurnID != "" || e.Model != "" }
+// FromCodex reports whether the event was sent by Codex, by the turn_id only
+// Codex adds to the shared protocol. model is no evidence: Claude Code sends
+// it too since 2.1.345.
+func (e *Event) FromCodex() bool { return e.TurnID != "" }
 
 // CanAsk reports whether the agent that sent the event puts an "ask"
 // decision to the user. Claude Code does. Codex parses "ask" but does not

@@ -273,7 +273,7 @@ which a non-interactive `opencode run` rejects unless it runs with `--auto`.
 Codex, opencode v1, Crush, Grok Build and Antigravity CLI can't ask, so for them a
 prompted command is refused, as if denied. Codex in particular parses an
 `ask` but doesn't support it, running the tool call anyway, so the hook tells
-its events apart by the `turn_id` and `model` fields Codex adds and never
+its events apart by the `turn_id` field Codex adds and never
 answers `ask` to them. In a non-interactive `claude -p` run nobody can answer the prompt, so
 Claude Code denies the call.
 
