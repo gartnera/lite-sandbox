@@ -39,7 +39,9 @@ its own background `Bash` commands do. Claude Code only uses MCP tasks in some
 sessions (the interactive CLI, and Agent SDK sessions with
 `CLAUDE_AUTO_BACKGROUND_TASKS=1`, among other conditions; see its
 [MCP docs](https://code.claude.com/docs/en/mcp#mcp-tasks-that-run-on-the-server)).
-It never uses them for calls from subagents or one-shot `claude -p` runs.
+It never uses them for one-shot `claude -p` runs, and uses them for calls
+from subagents only in forks and in the VS Code and Claude Desktop apps
+(2.1.347 or later). `CLAUDE_CODE_DISABLE_MCP_TASKS=1` turns them off.
 Those calls, and every other agent's, get the shell id reply. A subagent shares
 its session's tool list, though, so in a session that runs tasks it is not
 offered `list_shells` or `kill_shell`. It can still read its background

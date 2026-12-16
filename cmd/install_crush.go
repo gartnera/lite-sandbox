@@ -28,6 +28,13 @@ const crushServerName = "lite-sandbox"
 // matches no tool. Keep in sync with the tools registered in newMCPServer.
 var crushToolPermissions = crushToolNames("bash", "kill_shell", "list_shells")
 
+// crushDeniedTools are Crush's built-in tools that run shell commands outside
+// the sandbox, hidden from the agent with `permissions deny`
+// (options.disabled_tools): bash, and terminal, the interactive PTY shell
+// Crush v1.0.0 added for its TUI. Crush ignores names it doesn't know, so
+// denying terminal is harmless on older releases.
+var crushDeniedTools = []string{"bash", "terminal"}
+
 // crushToolNames returns the Crush names of the sandbox's MCP tools, the
 // pre-v0.105.0 spellings first.
 func crushToolNames(tools ...string) []string {
@@ -101,8 +108,8 @@ func detectCrush() bool {
 //
 //   - register the MCP server (`lite-sandbox serve-mcp`, stdio) under the
 //     name lite-sandbox;
-//   - hide the built-in bash tool from the agent (Crush's `permissions deny
-//     bash`, i.e. options.disabled_tools — the analogue of the Claude
+//   - hide the built-in shells (bash, and since v1.0.0 terminal) from the
+//     agent (Crush's `permissions deny`, i.e. options.disabled_tools — the analogue of the Claude
 //     installer's Bash permission deny) and auto-allow the sandbox's tools via
 //     permissions.allowed_tools so they never prompt;
 //   - append a usage directive to the global CRUSH.md, which Crush loads into
@@ -162,7 +169,7 @@ func runInstallCrush(binPath string) error {
 	if err != nil {
 		return fmt.Errorf("failed to configure Crush: %w", err)
 	}
-	fmt.Printf("✓ Added MCP server, disabled the built-in bash tool, and auto-allowed the sandbox tools in %s\n", configPath)
+	fmt.Printf("✓ Added MCP server, disabled the built-in bash and terminal tools, and auto-allowed the sandbox tools in %s\n", configPath)
 
 	if err := configureCrushCRUSHMD(crushDir); err != nil {
 		return fmt.Errorf("failed to configure CRUSH.md: %w", err)
@@ -238,7 +245,7 @@ func configureCrushRC(rcPath, binPath string) error {
 }
 
 // crushRCRules returns the crushrc builtins that wire Crush to the sandbox:
-// the MCP server, the built-in bash denied, and the sandbox tools allowed.
+// the MCP server, the built-in shells denied, and the sandbox tools allowed.
 // Shared by `install crush` and `launch crush`.
 func crushRCRules(binPath string) (string, error) {
 	quoted, err := syntax.Quote(binPath, syntax.LangBash)
@@ -246,9 +253,9 @@ func crushRCRules(binPath string) (string, error) {
 		return "", fmt.Errorf("cannot quote binary path %q for crushrc: %w", binPath, err)
 	}
 	return "mcp add " + crushServerName + " --type stdio --command " + quoted + " --args serve-mcp\n" +
-		// Hide the built-in shell so Crush must use the sandbox (this is
-		// options.disabled_tools; the tool disappears from the agent entirely).
-		"permissions deny bash\n" +
+		// Hide the built-in shells so Crush must use the sandbox (this is
+		// options.disabled_tools; the tools disappear from the agent entirely).
+		"permissions deny " + strings.Join(crushDeniedTools, " ") + "\n" +
 		// Auto-allow the sandbox's own tools so they never prompt, mirroring
 		// the Claude installer's allow entries.
 		"permissions allow " + strings.Join(crushToolPermissions, " ") + "\n", nil
@@ -263,7 +270,7 @@ type crushMCPStdio struct {
 }
 
 // configureCrushJSON applies the same configuration as configureCrushRC to the
-// legacy crush.json: mcp.lite-sandbox, "bash" in options.disabled_tools, and
+// legacy crush.json: mcp.lite-sandbox, the built-in shells in options.disabled_tools, and
 // the sandbox tools in permissions.allowed_tools. All other keys — and unknown
 // fields inside mcp/options/permissions — are preserved by round-tripping them
 // as raw JSON. Idempotent: re-running rewrites the same entries in place. Crush
@@ -301,12 +308,12 @@ func configureCrushJSON(configPath, binPath string) error {
 		return err
 	}
 
-	// options.disabled_tools += "bash": hide the built-in shell from the agent.
+	// options.disabled_tools += the built-in shells: hide them from the agent.
 	opts, err := rawObject(cfg, "options", configPath)
 	if err != nil {
 		return err
 	}
-	if err := appendRawStrings(opts, "disabled_tools", []string{"bash"}, configPath); err != nil {
+	if err := appendRawStrings(opts, "disabled_tools", crushDeniedTools, configPath); err != nil {
 		return err
 	}
 	if cfg["options"], err = json.Marshal(opts); err != nil {
