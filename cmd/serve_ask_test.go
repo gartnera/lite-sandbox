@@ -154,10 +154,15 @@ func TestValidateBuiltinBashAsk(t *testing.T) {
 	if d := validateBuiltinBash(claude); decisionOf(d) != hook.DecisionAsk {
 		t.Errorf("Claude Code: decision = %+v, want ask", d)
 	}
+	// Claude Code sends model too since 2.1.345; it doesn't make the event Codex's.
+	withModel := &hook.Event{ToolName: hook.ToolBash, CWD: dir, Model: "claude-opus-5-5", ToolInput: &hook.BashInput{Command: "rm f"}}
+	if d := validateBuiltinBash(withModel); decisionOf(d) != hook.DecisionAsk {
+		t.Errorf("Claude Code with model: decision = %+v, want ask", d)
+	}
 	for name, ev := range map[string]*hook.Event{
-		"codex turn_id": {ToolName: hook.ToolBash, CWD: dir, TurnID: "t1", ToolInput: &hook.BashInput{Command: "rm f"}},
-		"codex model":   {ToolName: hook.ToolBash, CWD: dir, Model: "gpt-5", ToolInput: &hook.BashInput{Command: "rm f"}},
-		"grok":          {ToolName: hook.ToolBash, CWD: dir, GrokEventName: "pre_tool_use", ToolInput: &hook.BashInput{Command: "rm f"}},
+		"codex turn_id":           {ToolName: hook.ToolBash, CWD: dir, TurnID: "t1", ToolInput: &hook.BashInput{Command: "rm f"}},
+		"codex turn_id and model": {ToolName: hook.ToolBash, CWD: dir, TurnID: "t1", Model: "gpt-5", ToolInput: &hook.BashInput{Command: "rm f"}},
+		"grok":                    {ToolName: hook.ToolBash, CWD: dir, GrokEventName: "pre_tool_use", ToolInput: &hook.BashInput{Command: "rm f"}},
 	} {
 		if d := validateBuiltinBash(ev); decisionOf(d) != hook.DecisionDeny {
 			t.Errorf("%s: decision = %+v, want deny", name, d)

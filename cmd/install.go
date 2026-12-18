@@ -72,8 +72,8 @@ Per agent:
              adds a usage directive to ~/.config/opencode/AGENTS.md; writes
              opencode v2's config format when ` + "`opencode --version`" + ` reports v2
              (or the config already uses it), else v1's, which v2 also reads
-  crush    — registers the MCP server, hides the built-in bash tool
-             (permissions deny bash), and auto-allows the sandbox tools in
+  crush    — registers the MCP server, hides the built-in bash and terminal
+             tools (permissions deny bash terminal), and auto-allows the sandbox tools in
              ~/.config/crush/crushrc (or the legacy crush.json, whichever
              exists; honoring CRUSH_GLOBAL_CONFIG / XDG_CONFIG_HOME), and adds
              a usage directive to ~/.config/crush/CRUSH.md

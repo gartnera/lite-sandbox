@@ -248,14 +248,16 @@ func TestMediaInputTilde(t *testing.T) {
 	}
 }
 
-// TestAgentDetection: Codex is told apart by the turn_id and model fields it
-// adds to the protocol, and only Claude Code is trusted to ask.
+// TestAgentDetection: Codex is told apart by the turn_id it adds to the
+// protocol, not by model, which Claude Code sends too, and only Claude Code
+// is trusted to ask.
 func TestAgentDetection(t *testing.T) {
 	for _, tc := range []struct {
 		name, body    string
 		codex, canAsk bool
 	}{
 		{"claude", `{"hook_event_name": "PreToolUse", "session_id": "s", "permission_mode": "default", "tool_name": "Bash", "tool_use_id": "toolu_1", "tool_input": {"command": "ls"}}`, false, true},
+		{"claude 2.1.345+ with model", `{"session_id": "s", "cwd": "/p", "prompt_id": "p1", "permission_mode": "default", "effort": {"level": "medium"}, "model": "claude-opus-5-5", "context_window": {"context_window_size": 1000000}, "hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {"file_path": "/p/a", "content": "x"}, "tool_use_id": "toolu_1"}`, false, true},
 		{"codex", `{"hook_event_name": "PreToolUse", "session_id": "s", "model": "gpt-5.5", "turn_id": "t1", "permission_mode": "default", "tool_name": "Bash", "tool_use_id": "call_1", "tool_input": {"command": "ls"}}`, true, false},
 		{"grok", `{"hook_event_name": "PreToolUse", "hookEventName": "pre_tool_use", "tool_name": "run_terminal_command", "tool_input": {"command": "ls"}}`, false, false},
 	} {
