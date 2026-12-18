@@ -100,7 +100,7 @@ func (h SSHHost) MarshalYAML() (any, error) {
 	return sshHostFields(h), nil
 }
 
-// MergeKey makes the entry a keyedEntry: a merge: true override restates a
+// MergeKey makes the entry a keyedEntry: a merge: true scope restates a
 // base entry by naming the same host.
 func (h SSHHost) MergeKey() string { return normalizeSSHHost(h.Host) }
 

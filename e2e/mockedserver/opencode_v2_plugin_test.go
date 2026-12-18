@@ -38,7 +38,7 @@ func opencodeV2CodeModeCall(t *testing.T, command string) mockmodel.ToolCall {
 //     request fails and the config is left alone;
 //   - approved: `opencode run --auto` allows each prompt once, as a user
 //     would, and the MCP server runs the request on the ticket the hook
-//     recorded: the project's override now allows make.
+//     recorded: the project's scope now allows make.
 func TestOpencodeV2Plugin(t *testing.T) {
 	requireE2E(t)
 
@@ -100,13 +100,13 @@ func TestOpencodeV2Plugin(t *testing.T) {
 			}
 
 			if approve {
-				assertResult(t, results, 4, "Scoped to")
+				assertResult(t, results, 4, "Saved to the scope for")
 				if !allowsMake(t, configPath, project) {
 					data, _ := os.ReadFile(configPath)
 					t.Errorf("the approved request did not allow make for %s; config:\n%s", project, data)
 				}
 			} else {
-				if strings.Contains(results[4], "Scoped to") {
+				if strings.Contains(results[4], "Saved to the scope for") {
 					t.Errorf("the config request ran without approval: %q", results[4])
 				}
 				if allowsMake(t, configPath, project) {
