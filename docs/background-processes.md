@@ -14,6 +14,10 @@ the file the command's output is written to. The tools involved:
   output file.
 - **`kill_shell`** (`shell_id`): stops a running background process.
 
+To make an agent whose client runs these as MCP tasks (below) run anything
+slower than 10 seconds in the background, enable
+[`background_long_tasks`](configuration.md#background-long-tasks).
+
 **MCP tasks.** A client that declares the MCP tasks extension
 (`io.modelcontextprotocol/tasks`, on protocol revision 2026-07-28) gets
 background commands as tasks instead. The command is validated and started
