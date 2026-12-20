@@ -50,6 +50,18 @@ func TestParseConfigRequest(t *testing.T) {
 		{args: []string{"--log-level", "edit", "commands", "allow", "make"}},
 		{args: []string{"commands", "allow", "edit"}},
 		{args: nil, wantErr: "not a config setting"},
+		// --save keeps a change approved for the session: only as the last
+		// argument, given once, and in its plain spelling.
+		{args: []string{"commands", "allow", "make", "--save"}, want: configrequest.Scope{Save: true}},
+		{args: []string{"paths", "allow", "/tmp/x", "--write", "--global", "--save"}, want: configrequest.Scope{PathsAllow: true, Write: true, Global: true, Save: true}},
+		{args: []string{"commands", "allow", "--save", "make"}, wantErr: "last argument"},
+		{args: []string{"commands", "allow", "make", "--save=true"}, wantErr: "last argument"},
+		{args: []string{"commands", "allow", "make", "--save", "--save"}, wantErr: "last argument"},
+		{args: []string{"commands", "allow", "make", "--save=false", "--save"}, wantErr: "last argument"},
+		// A --save another flag takes as its value is not the flag.
+		{args: []string{"paths", "allow", "/tmp/x", "--commands", "--save"}, wantErr: "last argument"},
+		// After `--`, it is an operand.
+		{args: []string{"commands", "allow", "--", "--save"}, wantErr: "last argument"},
 		// Arguments the approval prompt cannot show faithfully.
 		{args: []string{"commands", "allow", "x\n✓ this project  ✗ global"}, wantErr: "control"},
 		// Help is whatever cobra parses as its help flag: it then prints usage

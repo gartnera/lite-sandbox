@@ -25,10 +25,13 @@ const configRequest = "lite-sandbox config commands allow make"
 //   - approved: the approver (see serveApprover), passed as
 //     --permission-prompt-tool, answers the prompt as the user would. It is
 //     asked about the command the agent ran, and the MCP server, holding the
-//     ticket the hook recorded, runs it: the project's override now allows
-//     make.
+//     ticket the hook recorded, applies it for its session only: the config
+//     file is left alone.
 //
-// Each run then runs an ordinary command, which must still go through. Both
+// Each run then runs an ordinary command, which must still go through, and
+// repeats the request with --save. Declined, the hook refuses the save, which
+// needs the request approved first. Approved, the save runs without another
+// prompt: the project's override in the config file now allows make. Both
 // are run with lite-sandbox set up by `install claude`'s plugins and by its
 // settings-file install (--plugin=false), whose MCP server and hooks go by
 // other names.
@@ -52,6 +55,7 @@ func testClaudeCodeConfigRequest(t *testing.T, tool string, plugin bool) {
 	calls := []mockmodel.ToolCall{
 		{Name: tool, Arguments: map[string]string{"command": configRequest}},
 		{Name: tool, Arguments: map[string]string{"command": allowedCommand}},
+		{Name: tool, Arguments: map[string]string{"command": configRequest + " --save"}},
 	}
 
 	t.Run("declined", func(t *testing.T) {
@@ -66,10 +70,11 @@ func testClaudeCodeConfigRequest(t *testing.T, tool string, plugin bool) {
 		if strings.Contains(results[0], "Scoped to") {
 			t.Errorf("the config request ran without approval: %q", results[0])
 		}
+		assertResult(t, results, 1, allowedOutput)
+		assertResult(t, results, 2, "Run `"+configRequest+"` first")
 		if allowsMake(t, run.configPath, run.project) {
 			t.Error("the config allows make although the request was never approved")
 		}
-		assertResult(t, results, 1, allowedOutput)
 	})
 
 	t.Run("approved", func(t *testing.T) {
@@ -80,7 +85,8 @@ func testClaudeCodeConfigRequest(t *testing.T, tool string, plugin bool) {
 		}
 
 		// One permission prompt was raised, for the sandbox's bash tool and
-		// the command the agent ran; the ordinary command needed none.
+		// the command the agent ran; the ordinary command and the --save
+		// needed none.
 		data, err := os.ReadFile(run.promptLog)
 		if err != nil {
 			t.Fatalf("no permission prompt was raised: %v", err)
@@ -102,14 +108,16 @@ func testClaudeCodeConfigRequest(t *testing.T, tool string, plugin bool) {
 			t.Errorf("prompt for %s %q, want %s %q", prompt.ToolName, prompt.Input.Command, tool, configRequest)
 		}
 
-		// The server ran it, scoped to the project, and the next command
-		// still runs.
-		assertResult(t, results, 0, "Scoped to")
+		// The server applied it for the session, scoped to the project, and
+		// the next command still runs. The --save wrote it to the config
+		// file.
+		assertResult(t, results, 0, "Applied for this session only")
+		assertResult(t, results, 1, allowedOutput)
+		assertResult(t, results, 2, "Saved to the config file")
 		if !allowsMake(t, run.configPath, run.project) {
 			data, _ := os.ReadFile(run.configPath)
-			t.Errorf("the approved request did not allow make for %s; config:\n%s", run.project, data)
+			t.Errorf("the saved request did not allow make for %s; config:\n%s", run.project, data)
 		}
-		assertResult(t, results, 1, allowedOutput)
 	})
 }
 

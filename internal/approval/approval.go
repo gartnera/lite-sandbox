@@ -134,7 +134,10 @@ func Consume(cwd string, subject Subject) error {
 
 // pruneExpired removes tickets past their TTL, which are left behind by calls
 // the user declined.
-func pruneExpired(dir string) {
+func pruneExpired(dir string) { pruneOlder(dir, TicketTTL) }
+
+// pruneOlder removes the entries of dir older than ttl.
+func pruneOlder(dir string, ttl time.Duration) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -144,7 +147,7 @@ func pruneExpired(dir string) {
 		if err != nil {
 			continue
 		}
-		if time.Since(info.ModTime()) > TicketTTL {
+		if time.Since(info.ModTime()) > ttl {
 			os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
@@ -155,4 +158,74 @@ func pruneExpired(dir string) {
 // string exactly as the tool received it.
 func CommandSubject(command string) Subject {
 	return Subject{"command", command}
+}
+
+// GrantTTL bounds how long a grant (see Grant) lets the hook pre-approve the
+// call it names. A grant is removed when the server that recorded it exits;
+// the TTL only clears the grants of a server that did not exit cleanly.
+const GrantTTL = 24 * time.Hour
+
+// grantDir is the directory grants are kept in, beside the tickets' (and so
+// under the same cache directory the sandbox may not write).
+func grantDir() (string, error) {
+	dir, err := Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(dir), "grants"), nil
+}
+
+// Grant records that the user approved subject made from cwd. Unlike a
+// ticket it is not consumed: it tells the hook, which runs in a process of
+// its own, that a later call naming the same subject was approved before and
+// need not be put to the user again. The MCP server records one when it runs
+// a call it took a ticket for, and removes it (Revoke) when it exits. A grant
+// is only the hook's hint: the server still decides from its own memory of
+// what it ran.
+func Grant(cwd string, subject Subject, display string) error {
+	dir, err := grantDir()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	pruneOlder(dir, GrantTTL)
+	p := filepath.Join(dir, key(cwd, subject))
+	tmp, err := os.CreateTemp(dir, ".grant-*")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.WriteString(display + "\n")
+	if cerr := tmp.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		os.Remove(tmp.Name())
+		return werr
+	}
+	if err := os.Rename(tmp.Name(), p); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return nil
+}
+
+// Granted reports whether a live grant names subject made from cwd.
+func Granted(cwd string, subject Subject) bool {
+	dir, err := grantDir()
+	if err != nil {
+		return false
+	}
+	info, err := os.Lstat(filepath.Join(dir, key(cwd, subject)))
+	return err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) <= GrantTTL
+}
+
+// Revoke removes the grant for subject made from cwd, if there is one.
+func Revoke(cwd string, subject Subject) {
+	dir, err := grantDir()
+	if err != nil {
+		return
+	}
+	os.Remove(filepath.Join(dir, key(cwd, subject)))
 }
