@@ -55,7 +55,14 @@ type serveOptions struct {
 	// in its plugin directory (see startedInPluginRoot). runServe sets it;
 	// with it nil, the server's working directory is the workspace.
 	workspace *rootsWorkspace
+	// session holds the config requests approved while the server runs,
+	// which apply on top of the config file until it exits or the agent
+	// saves them (see configSession). newMCPServer sets one when it is nil.
+	session *configSession
 }
+
+// configSession returns the server's config request session.
+func (o serveOptions) configSession() *configSession { return o.session }
 
 var serveFlags serveOptions
 
@@ -278,6 +285,9 @@ func describeLongTasks(sandbox *bash_sandboxed.Sandbox) server.ToolFilterFunc {
 }
 
 func newMCPServer(sandbox *bash_sandboxed.Sandbox, opts serveOptions) *server.MCPServer {
+	if opts.session == nil {
+		opts.session = newConfigSession()
+	}
 	s := server.NewMCPServer(
 		"lite-sandbox",
 		"0.1.0",
@@ -739,7 +749,9 @@ func runServe(opts serveOptions) error {
 	defer cancel()
 	defer sandbox.Close() // Clean up worker pool on exit
 
-	ws := &serveWorkspace{ctx: ctx, sandbox: sandbox}
+	opts.session = newConfigSession()
+	defer opts.session.close()
+	ws := &serveWorkspace{ctx: ctx, sandbox: sandbox, session: opts.session}
 	defer ws.close()
 	opts.reload = ws.reload
 
@@ -769,6 +781,9 @@ func runServe(opts serveOptions) error {
 type serveWorkspace struct {
 	ctx     context.Context
 	sandbox *bash_sandboxed.Sandbox
+	// session's temporary config requests are applied on top of every
+	// config the workspace loads.
+	session *configSession
 
 	mu       sync.Mutex
 	cleanups []func()
@@ -835,9 +850,15 @@ func (w *serveWorkspace) start(dir string) error {
 	// applyConfig brings the running server in line with a reloaded config,
 	// for the file watcher and for a config request alike.
 	applyConfig := func(newCfg *config.Config) {
-		// The raw config file: resolve it for dir and merge it into its one
-		// paths and commands lists once, so the sandbox and IMDS below both see
-		// the effective config.
+		// The raw config file: apply the session's temporary config requests
+		// to it, then resolve it for dir and merge it into its one paths and
+		// commands lists once, so the sandbox and IMDS below both see the
+		// effective config.
+		if overlaid, err := w.session.overlay(w.ctx, newCfg); err != nil {
+			slog.Error("failed to apply this session's config requests; using the config file alone", "error", err)
+		} else {
+			newCfg = overlaid
+		}
 		newCfg = newCfg.ForDirectory(dir).Effective()
 		sandbox.UpdateConfig(newCfg, dir)
 		slog.Info("reloaded config", "profiles", profileNames(newCfg), "allowed_commands", newCfg.ExtraCommandList(), "unsandboxed_commands", newCfg.UnsandboxedCommandList(), "denied_commands", newCfg.EffectiveDeniedCommands())

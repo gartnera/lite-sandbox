@@ -3,6 +3,8 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/spf13/cobra"
@@ -30,7 +32,9 @@ var configRequestParseMu sync.Mutex
 // subcommand marked readOnlyAnnotation. Any other request must have displayable
 // arguments (Request.Validate) and may not use --dir (a request lands in the
 // project or, with --global, the base config) or a command that edits the
-// config file as a whole rather than a setting for a directory.
+// config file as a whole rather than a setting for a directory. --save
+// (configrequest.SaveFlag) is accepted only as the last argument, given once;
+// Request.SplitSave gives the request without it.
 //
 // The flag values are read and then reset, so parsing leaves no state behind
 // in the long-lived server or in tests.
@@ -75,13 +79,23 @@ func parseConfigRequest(req configrequest.Request) (configrequest.Scope, error) 
 	if flags.Changed("dir") {
 		return configrequest.Scope{}, errors.New("`--dir` is not allowed: a config change the agent requests applies to this project, or to every directory with --global; leave out --dir")
 	}
-	scope := configrequest.Scope{Global: configGlobal}
+	base, trailing := req.SplitSave()
+	if configSave != trailing || slices.ContainsFunc(base.Args, isSaveFlag) {
+		return configrequest.Scope{}, fmt.Errorf("`%s` must be the last argument, given once: repeat the request you were approved for with %s appended", configrequest.SaveFlag, configrequest.SaveFlag)
+	}
+	scope := configrequest.Scope{Global: configGlobal, Save: configSave}
 	if cmd == configPathsAllowCmd {
 		scope.PathsAllow = true
 		scope.Write = pathsAllowWrite
 		scope.Internal = pathsAllowInternal || len(pathsAllowCommands) > 0
 	}
 	return scope, nil
+}
+
+// isSaveFlag reports whether arg spells the --save flag, with or without a
+// value.
+func isSaveFlag(arg string) bool {
+	return arg == configrequest.SaveFlag || strings.HasPrefix(arg, configrequest.SaveFlag+"=")
 }
 
 func hasAncestor(cmd, ancestor *cobra.Command) bool {
