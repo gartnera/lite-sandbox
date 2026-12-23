@@ -138,6 +138,25 @@ func TestGrokHookFileTools(t *testing.T) {
 	}
 }
 
+// TestGrokHookDeleteSymlink: Delete unlinks the entry it names, so a link
+// outside the writable paths is refused even when its target is inside them.
+func TestGrokHookDeleteSymlink(t *testing.T) {
+	isolateConfig(t)
+	cwd := t.TempDir()
+	outside := t.TempDir()
+	writeFile(t, filepath.Join(cwd, "bashrc"), "x")
+	link := filepath.Join(outside, ".bashrc")
+	if err := os.Symlink(filepath.Join(cwd, "bashrc"), link); err != nil {
+		t.Fatal(err)
+	}
+	if got := runGrokHook(t, cwd, hook.GrokToolDelete, map[string]any{"path": link}, false); got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
+		t.Errorf("Delete of an outside link to a project file: expected deny, got %+v", got)
+	}
+	if got := runGrokHook(t, cwd, hook.GrokToolDelete, map[string]any{"path": "bashrc"}, false); got != nil {
+		t.Errorf("Delete of a project file: expected defer, got %+v", got)
+	}
+}
+
 // TestGrokHookResolvedPath: on the daemon route a file tool's event carries
 // resolvedPath, the path the tool opens, which is checked alongside the
 // arguments, so a path under a key the hook doesn't model is still caught.

@@ -189,7 +189,9 @@ Unicode tables, is denied), and a `file://` URL is parsed as pi parses it, backs
 embedded tabs included.
 On Grok Build's daemon route, the event's `resolvedPath` (the path
 the tool opens) is checked as well, and a Grok file read, write or `Delete`
-that names no path the hook can read is denied. An opencode patch is read the way opencode reads it, with each line
+that names no path the hook can read is denied. Grok's `Delete` is also held to
+the writable paths for the directory holding the entry, since it unlinks a
+symlink rather than its target. An opencode patch is read the way opencode reads it, with each line
 trimmed before it is matched as a file header, so an indented header still
 names a target the hook checks.
 

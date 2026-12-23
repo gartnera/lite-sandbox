@@ -891,7 +891,19 @@ func evaluatePathPolicy(event *hook.Event) *hook.Decision {
 	// open (see PathToolInput.Paths), and the path the daemon route says it
 	// opens.
 	if pt, ok := event.ToolInput.(*hook.PathToolInput); ok {
-		return evaluatePaths(event, pt.Describe(), pt.PathsWith(event.ResolvedPath), pt.Write())
+		paths := pt.PathsWith(event.ResolvedPath)
+		if pt.Tool() == hook.GrokToolDelete {
+			// Delete removes the directory entry itself, not what a symlink
+			// there points to, so the directory holding it must be writable:
+			// ~/.bashrc -> <project>/bashrc resolves in bounds but is unlinked
+			// from $HOME.
+			for _, p := range paths {
+				if dir := filepath.Dir(p); !slices.Contains(paths, dir) {
+					paths = append(paths, dir)
+				}
+			}
+		}
+		return evaluatePaths(event, pt.Describe(), paths, pt.Write())
 	}
 	// Grok Build's image and video tools read the local files they reference.
 	if mi, ok := event.ToolInput.(*hook.MediaInput); ok {
