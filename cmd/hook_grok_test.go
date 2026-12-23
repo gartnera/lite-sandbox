@@ -118,6 +118,8 @@ func TestGrokHookFileTools(t *testing.T) {
 		{"Cursor-preset Write outside", hook.ToolWrite, map[string]any{"path": filepath.Join(outside, "x"), "contents": "x"}, true},
 		{"Cursor-preset Write inside", hook.ToolWrite, map[string]any{"path": "x.txt", "contents": "x"}, false},
 		{"Cursor-preset Read outside", hook.ToolRead, map[string]any{"path": filepath.Join(outside, "secret")}, true},
+		{"read_file with no path", hook.GrokToolReadFile, map[string]any{"file": filepath.Join(outside, "secret")}, true},
+		{"list_dir with no path", hook.GrokToolListDir, map[string]any{}, false},
 		{"apply_patch outside", hook.ToolApplyPatch, map[string]any{"patch": "*** Begin Patch\n*** Add File: " + filepath.Join(outside, "x") + "\n+x\n*** End Patch\n"}, true},
 	}
 	for _, tt := range tests {

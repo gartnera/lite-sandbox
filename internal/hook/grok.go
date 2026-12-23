@@ -190,6 +190,13 @@ func (p *PathToolInput) Tool() string { return p.tool }
 // searching it).
 func (p *PathToolInput) Write() bool { return p.write }
 
+// NeedsPath reports whether the tool always acts on a named file: every write
+// and the single-file reads. The searches (grep, glob, list_dir) default to
+// the workspace when given no path.
+func (p *PathToolInput) NeedsPath() bool {
+	return p.write || slices.Contains([]string{GrokToolReadFile, GrokToolHashlineRead, GrokToolRead, ToolRead}, p.tool)
+}
+
 func (p *PathToolInput) UnmarshalJSON(b []byte) error {
 	fields, err := exactFields(b)
 	if err != nil {

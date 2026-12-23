@@ -614,9 +614,9 @@ func askReason(prompted []string) string {
 // value of the wrong type). With no command or path to check, deferring would
 // let a large write outside the project, or a command in
 // --bash-ast-hook-mode, through unchecked — Grok's own argument parsing is
-// lenient enough that the call may still run. A write or delete that names
-// no path the hook reads (a key it doesn't model, and no resolvedPath) is
-// denied the same way, since unlike a search it has no harmless default.
+// lenient enough that the call may still run. A read, write or delete that
+// names no path the hook reads (a key it doesn't model, and no resolvedPath)
+// is denied the same way, since unlike a search it has no harmless default.
 // This is the one case the hook fails closed, and only where the mode
 // enforces the checks.
 func denyUninspectableGrokInput(event *hook.Event) *hook.Decision {
@@ -624,7 +624,7 @@ func denyUninspectableGrokInput(event *hook.Event) *hook.Decision {
 		return nil
 	}
 	pt, isPath := event.ToolInput.(*hook.PathToolInput)
-	noWritePath := isPath && pt.Write() && len(pt.PathsWith(event.ResolvedPath)) == 0
+	noWritePath := isPath && pt.NeedsPath() && len(pt.PathsWith(event.ResolvedPath)) == 0
 	if !event.ToolInputTruncated && event.ToolInput != nil && !noWritePath {
 		return nil
 	}
