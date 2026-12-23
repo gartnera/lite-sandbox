@@ -223,11 +223,15 @@ func runAntigravityConfigured(t *testing.T, project string, calls []mockmodel.To
 	// installer merges its permission rules into the same settings.json.
 	// accept-edits keeps Auto mode's model-reviewed command checks out of
 	// the run, and trusting the project skips the workspace trust prompt.
+	// `agy -p` otherwise spawns a detached background updater that outlives
+	// it and writes under $HOME/.gemini/antigravity-cli/updater, racing the
+	// TempDir cleanup; agy honors only the value "true" here.
 	home := t.TempDir()
 	logFile := filepath.Join(t.TempDir(), "agy.log")
 	environ := env(home,
 		"GEMINI_API_KEY=mock-key",
 		"GOOGLE_GEMINI_BASE_URL="+model.URL,
+		"AGY_CLI_DISABLE_AUTO_UPDATE=true",
 	)
 	settings, err := json.Marshal(map[string]any{
 		"modelProvider":      "gemini",
