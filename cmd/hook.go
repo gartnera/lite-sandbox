@@ -885,7 +885,14 @@ func evaluatePathPolicy(event *hook.Event) *hook.Decision {
 	}
 	// pi's file tools.
 	if pt, ok := event.ToolInput.(*hook.PiPathInput); ok {
-		return evaluatePaths(event, pt.Describe(), pt.Paths(), pt.Write())
+		if pt.SpellingUnknown() {
+			reason := fmt.Sprintf("Blocked by lite-sandbox: %s\nThe path has characters pi may read as another file's name "+
+				"(too many combining marks, or ones newer than lite-sandbox knows), so it can't be checked.", pt.Describe())
+			if auditHookFinding(eventCWD(event), pt.Describe(), pt.Path, reason) {
+				return hook.NewDecision(hook.DecisionDeny, reason)
+			}
+		}
+		return evaluatePaths(event, pt.Describe(), pt.Paths(eventCWD(event)), pt.Write())
 	}
 	// opencode's file tools, patch, and media generation tools.
 	switch in := event.ToolInput.(type) {
