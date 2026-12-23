@@ -24,6 +24,7 @@ const (
 	GrokToolRunTerminalCmd     = "run_terminal_cmd"
 	GrokToolBash               = "bash" // opencode toolset
 	GrokToolMonitor            = "monitor"
+	GrokToolShell              = "Shell" // daemon route, Cursor preset
 
 	// Read-family tools.
 	GrokToolReadFile     = "read_file"
@@ -42,6 +43,15 @@ const (
 	GrokToolEdit          = "edit"  // opencode toolset
 	GrokToolWrite         = "write" // opencode toolset
 
+	// Daemon-route (--leader, features.shared_daemon) and Cursor-preset
+	// (agent_type = "cursor") names. Delete has no internal name: its hook
+	// events carry "Delete" on every route. StrReplace and EditNotebook name
+	// the edit tool, whose daemon events usually say search_replace, but a
+	// hook may still see these names.
+	GrokToolDelete       = "Delete"
+	GrokToolStrReplace   = "StrReplace"
+	GrokToolEditNotebook = "EditNotebook"
+
 	// Media tools. Their image references may be local file paths, which Grok
 	// reads and uploads to xAI's image and video APIs — a read like any other.
 	GrokToolImageEdit        = "image_edit"
@@ -53,13 +63,16 @@ const (
 // names above. None collides with a Claude Code tool name (Claude's are
 // capitalized), so they can share the one factory table.
 var (
-	grokShellTools = []string{GrokToolRunTerminalCommand, GrokToolRunTerminalCmd, GrokToolBash, GrokToolMonitor}
+	grokShellTools = []string{GrokToolRunTerminalCommand, GrokToolRunTerminalCmd, GrokToolBash, GrokToolMonitor, GrokToolShell}
 	grokReadTools  = []string{
 		GrokToolReadFile, GrokToolHashlineRead, GrokToolRead,
 		GrokToolGrep, GrokToolHashlineGrep, GrokToolGrepFiles,
 		GrokToolListDir, GrokToolGlob,
 	}
-	grokWriteTools = []string{GrokToolSearchReplace, GrokToolHashlineEdit, GrokToolEdit, GrokToolWrite}
+	grokWriteTools = []string{
+		GrokToolSearchReplace, GrokToolHashlineEdit, GrokToolEdit, GrokToolWrite,
+		GrokToolDelete, GrokToolStrReplace, GrokToolEditNotebook,
+	}
 	grokMediaTools = []string{GrokToolImageEdit, GrokToolImageToVideo, GrokToolReferenceToVideo}
 )
 
@@ -67,9 +80,20 @@ var (
 // Build: every shell and filesystem tool above. A plain `|`-list is an exact
 // match in Grok (not a regex), so e.g. "read" does not also fire on read_file.
 var GrokHookMatcher = strings.Join(
-	slices.Concat(grokShellTools, grokReadTools, grokWriteTools, grokMediaTools, []string{ToolApplyPatch}),
+	slices.Concat(grokShellTools, grokReadTools, grokWriteTools, grokMediaTools, []string{ToolApplyPatch},
+		[]string{ToolRead, ToolWrite}),
 	"|",
 )
+
+// grokToolInputFactories decode the tools whose Grok name is also a Claude
+// Code tool name. Under Grok's Cursor preset, Read and Write reach hooks with
+// the file in "path" (Write's text in "contents"), which Claude's ReadInput
+// and WriteInput would decode as no path at all. A Grok event never carries
+// Claude's argument shapes, and PathToolInput reads Claude's file_path too.
+var grokToolInputFactories = map[string]func() ToolInput{
+	ToolRead:  func() ToolInput { return &PathToolInput{tool: ToolRead} },
+	ToolWrite: func() ToolInput { return &PathToolInput{tool: ToolWrite, write: true} },
+}
 
 func init() {
 	for _, name := range grokShellTools {
@@ -91,7 +115,7 @@ func init() {
 func IsGrokTool(name string) bool {
 	return slices.Contains(grokShellTools, name) || slices.Contains(grokReadTools, name) ||
 		slices.Contains(grokWriteTools, name) || slices.Contains(grokMediaTools, name) ||
-		name == ToolApplyPatch
+		name == ToolApplyPatch || grokToolInputFactories[name] != nil
 }
 
 // ShellInput is implemented by every shell tool's input — Claude Code's Bash
@@ -118,6 +142,9 @@ func IsShellTool(name string) bool {
 type GrokShellInput struct {
 	tool    string
 	Command string
+	// WorkingDirectory is the daemon route Shell tool's working_directory:
+	// the command runs there, not in the event's cwd.
+	WorkingDirectory string
 }
 
 func (g *GrokShellInput) Tool() string         { return g.tool }
@@ -131,14 +158,18 @@ func (g *GrokShellInput) UnmarshalJSON(b []byte) error {
 	if err != nil {
 		return err
 	}
-	return fields.str("command", &g.Command)
+	if err := fields.str("command", &g.Command); err != nil {
+		return err
+	}
+	return fields.str("working_directory", &g.WorkingDirectory)
 }
 
 // grokPathKeys are the spellings Grok's toolsets use for a file tool's
 // target: target_file (read_file), file_path (search_replace, write, codex
-// read_file), filePath (opencode read/edit), path (grep, glob), and
-// target_directory / dir_path (list_dir, codex list_dir).
-var grokPathKeys = []string{"target_file", "file_path", "filePath", "path", "target_directory", "dir_path"}
+// read_file), filePath (opencode read/edit), path (grep, glob, and the
+// Cursor preset's Read, Write, StrReplace and Delete), target_directory /
+// dir_path (list_dir, codex list_dir), and target_notebook (EditNotebook).
+var grokPathKeys = []string{"target_file", "file_path", "filePath", "path", "target_directory", "dir_path", "target_notebook"}
 
 // PathToolInput is the argument shape of a Grok filesystem tool. Every
 // spelling in grokPathKeys is decoded and checked: which one the tool
@@ -192,6 +223,17 @@ func (p *PathToolInput) Target() string {
 // spelling that only looks in bounds before Grok normalizes it.
 func (p *PathToolInput) Paths() []string {
 	return withModelPaths(p.Targets)
+}
+
+// PathsWith returns Paths plus resolved, the absolute path Grok's daemon
+// route reports the tool opens (Event.ResolvedPath), when set. It covers an
+// argument key PathToolInput doesn't model.
+func (p *PathToolInput) PathsWith(resolved string) []string {
+	paths := p.Paths()
+	if resolved != "" && !slices.Contains(paths, resolved) {
+		paths = append(paths, resolved)
+	}
+	return paths
 }
 
 func (p *PathToolInput) Describe() string {

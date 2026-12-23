@@ -145,7 +145,8 @@ func TestPathToolInputPaths(t *testing.T) {
 
 func TestGrokHookMatcher(t *testing.T) {
 	names := strings.Split(GrokHookMatcher, "|")
-	for _, want := range []string{GrokToolRunTerminalCommand, GrokToolMonitor, GrokToolReadFile, GrokToolGrep, GrokToolListDir, GrokToolSearchReplace, GrokToolWrite, ToolApplyPatch} {
+	for _, want := range []string{GrokToolRunTerminalCommand, GrokToolMonitor, GrokToolReadFile, GrokToolGrep, GrokToolListDir, GrokToolSearchReplace, GrokToolWrite, ToolApplyPatch,
+		GrokToolShell, GrokToolDelete, GrokToolStrReplace, GrokToolEditNotebook, ToolRead, ToolWrite} {
 		if !slices.Contains(names, want) {
 			t.Errorf("GrokHookMatcher %q lacks %q", GrokHookMatcher, want)
 		}
@@ -160,6 +161,56 @@ func TestGrokHookMatcher(t *testing.T) {
 		if _, ok := toolInputFactories[n]; !ok {
 			t.Errorf("matched tool %q has no input factory", n)
 		}
+		if !IsGrokTool(n) {
+			t.Errorf("matched tool %q is not IsGrokTool", n)
+		}
+	}
+}
+
+// TestParseGrokClaudeNamedTools: Grok's Cursor preset sends Read and Write
+// with the file in "path". A Grok event decodes them with Grok's path keys;
+// a Claude Code event keeps Claude's shapes.
+func TestParseGrokClaudeNamedTools(t *testing.T) {
+	for _, tc := range []struct {
+		tool, input string
+		write       bool
+	}{
+		{ToolWrite, `{"path": "/etc/x", "contents": "hi"}`, true},
+		{ToolRead, `{"path": "/etc/x"}`, false},
+		{GrokToolDelete, `{"path": "/etc/x"}`, true},
+		{GrokToolStrReplace, `{"path": "/etc/x", "old_string": "a", "new_string": "b"}`, true},
+		{GrokToolEditNotebook, `{"target_notebook": "/etc/x", "cell_idx": 0, "is_new_cell": false}`, true},
+	} {
+		e, err := ParseEvent(strings.NewReader(grokEnvelope(tc.tool, tc.input)))
+		if err != nil {
+			t.Fatalf("%s: ParseEvent: %v", tc.tool, err)
+		}
+		in, ok := e.ToolInput.(*PathToolInput)
+		if !ok || in.Target() != "/etc/x" || in.Write() != tc.write {
+			t.Errorf("%s: ToolInput = %#v, want a PathToolInput for /etc/x (write %v)", tc.tool, e.ToolInput, tc.write)
+		}
+	}
+	e, err := ParseEvent(strings.NewReader(`{"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {"file_path": "/etc/x", "content": "hi"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in, ok := e.ToolInput.(*WriteInput); !ok || in.FilePath != "/etc/x" {
+		t.Errorf("Claude Code Write: ToolInput = %#v, want *WriteInput", e.ToolInput)
+	}
+}
+
+func TestParseGrokResolvedPath(t *testing.T) {
+	env := strings.Replace(grokEnvelope(GrokToolDelete, `{"path": "x"}`), `"toolInputTruncated": false`,
+		`"toolInputTruncated": false, "resolvedPath": "/work/project/x"`, 1)
+	e, err := ParseEvent(strings.NewReader(env))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ResolvedPath != "/work/project/x" {
+		t.Errorf("ResolvedPath = %q", e.ResolvedPath)
+	}
+	if got := e.ToolInput.(*PathToolInput).PathsWith(e.ResolvedPath); !slices.Equal(got, []string{"x", "/work/project/x"}) {
+		t.Errorf("PathsWith = %q", got)
 	}
 }
 
