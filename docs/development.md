@@ -32,9 +32,11 @@ commits, rebases, runs a code review, then a separate security review when
 the diff touches the sandbox's security boundary, triages the findings, and
 opens a PR with one `release:*` label. It enables auto-merge as soon as the
 PR is open, so the checks `main` requires gate the merge, and it keeps fixing CI failures and merge conflicts until the PR
-merges. It reports unrelated, non-blocking problems as GitHub issues rather
-than fixing them in the PR, searching existing issues and PRs first so it
-reuses an issue instead of filing a duplicate. Start it with `/autodev <request>`, or include the
+merges. It fixes pre-existing problems it finds in the same PR, each in its
+own commit, when the requested change needs them to be coherent, when they
+block it, or when the fix is under 40 lines. It reports the rest as GitHub
+issues, searching existing issues and PRs first so it reuses an issue instead
+of filing a duplicate. Start it with `/autodev <request>`, or include the
 word "autodev" in a prompt.
 
 ### Adding or changing a command
