@@ -486,14 +486,21 @@ func StartWorker(ctx context.Context, opts WorkerOptions) (*Worker, error) {
 		return nil, fmt.Errorf("failed to create stdout pipe: %w", err)
 	}
 
-	if err := cmd.Start(); err != nil {
+	// Started and registered under workerStarts, so a reader holding it
+	// (WithWorkerPIDs) never sees the worker's process unregistered.
+	workerStarts.Lock()
+	err = cmd.Start()
+	if err == nil {
+		liveWorkers.Store(cmd.Process.Pid, struct{}{})
+	}
+	workerStarts.Unlock()
+	if err != nil {
 		stdin.Close()
 		stdout.Close()
 		return nil, fmt.Errorf("failed to start sandbox: %w", err)
 	}
 
 	slog.InfoContext(ctx, "started sandbox worker", "platform", runtime.GOOS, "pid", cmd.Process.Pid)
-	liveWorkers.Store(cmd.Process.Pid, struct{}{})
 
 	bufStdout := bufio.NewReader(stdout)
 
@@ -1158,15 +1165,21 @@ func (w *Worker) Pid() int {
 	return w.cmd.Process.Pid
 }
 
-// WorkerPIDs returns the PIDs (as Pid reports them) of every worker this
-// process has started and not yet closed.
-func WorkerPIDs() []int {
-	var out []int
+// workerStarts is held while a worker is started and registered.
+var workerStarts sync.RWMutex
+
+// WithWorkerPIDs calls f with the PIDs (as Pid reports them) of every worker
+// this process has started and not yet closed, holding off new workers until
+// f returns, so a process table f reads holds no worker it is not told of.
+func WithWorkerPIDs(f func(pids []int) error) error {
+	workerStarts.RLock()
+	defer workerStarts.RUnlock()
+	var pids []int
 	liveWorkers.Range(func(k, _ any) bool {
-		out = append(out, k.(int))
+		pids = append(pids, k.(int))
 		return true
 	})
-	return out
+	return f(pids)
 }
 
 // IsDead returns true if the worker is known to be dead.

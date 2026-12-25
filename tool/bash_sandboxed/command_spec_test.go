@@ -16,6 +16,7 @@ func TestCommandSpecsReachable(t *testing.T) {
 			len(config.ProfilesForCommand(name)) > 0,
 			sectionCommand(name),
 			processSignalCommands[name], // allowed by name, run in-process (signal_cmds.go)
+			jobControlBuiltins[name],    // the interpreter's builtins
 			name == "time":              // a shell keyword; registered only to refuse it under a wrapper
 		default:
 			t.Errorf("command %q is registered but no whitelist, profile, or config section can allow it", name)

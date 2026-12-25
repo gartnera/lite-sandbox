@@ -68,6 +68,18 @@ func Read(root int) (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
+	t, err := build(all, root)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range t.Procs {
+		loadDetails(p)
+	}
+	return t, nil
+}
+
+// build makes the tree of root from a process table.
+func build(all []*Proc, root int) (*Tree, error) {
 	byPID := make(map[int]*Proc, len(all))
 	children := make(map[int][]int)
 	for _, p := range all {
@@ -91,13 +103,17 @@ func Read(root int) (*Tree, error) {
 			if _, seen := t.Procs[c]; seen {
 				continue
 			}
+			// The table is read one process at a time, so a parent that
+			// exited during the read may have had its PID taken by a
+			// process of this tree: a child never starts before its real
+			// parent, so one that seems to is not this tree's.
+			if byPID[c].Start < byPID[pid].Start {
+				continue
+			}
 			t.Procs[c] = byPID[c]
 			t.Children[pid] = append(t.Children[pid], c)
 			queue = append(queue, c)
 		}
-	}
-	for _, p := range t.Procs {
-		loadDetails(p)
 	}
 	return t, nil
 }

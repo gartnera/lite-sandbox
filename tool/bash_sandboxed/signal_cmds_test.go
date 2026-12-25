@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -32,6 +33,10 @@ func TestParseKillArgs(t *testing.T) {
 		{[]string{"--", "-123"}, syscall.SIGTERM, []string{"-123"}, false},
 		{[]string{"-9", "--", "-123"}, syscall.SIGKILL, []string{"-123"}, false},
 		{[]string{"-9", "-123"}, syscall.SIGKILL, []string{"-123"}, false},
+		{[]string{"-s", "9", "-s", "15", "123"}, syscall.SIGTERM, []string{"123"}, false},
+		{[]string{"-sKILL", "123"}, syscall.SIGKILL, []string{"123"}, false},
+		{[]string{"-n9", "123"}, syscall.SIGKILL, []string{"123"}, false},
+		{[]string{"-USR1", "-TERM", "123"}, syscall.SIGUSR1, []string{"-TERM", "123"}, false},
 		{[]string{"-NOPE", "123"}, 0, nil, true},
 		{[]string{"-l"}, 0, nil, true},
 	}
@@ -160,6 +165,33 @@ wait %1; echo "job=$?"; wait; pgrep -x lsbx-kill-a || echo gone`)
 	for _, want := range []string{"kill=0", "job=137", "gone"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("mixed: output %q lacks %q", out, want)
+		}
+	}
+
+	// As in bash: success if any operand was signaled; a job can't be sent a
+	// signal the interpreter's builtin doesn't know.
+	out, err = runIn(t, s, dir, `{ while :; do :; done; } &
+./lsbx-kill-a 30 & sleep 0.2
+kill 2147483000 "$(pgrep -x lsbx-kill-a)"; echo "any=$?"
+kill -USR1 %1 2147483000; echo "usr1=$?"
+kill -9 %1; wait`)
+	if err != nil {
+		t.Fatalf("err=%v out=%q", err, out)
+	}
+	for _, want := range []string{"(2147483000) - No such process", "any=0", "can only be sent", "usr1=1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status: output %q lacks %q", out, want)
+		}
+	}
+
+	// A function named kill is called, as in bash, unless builtin skips it.
+	out, err = runIn(t, s, dir, `kill() { echo "myfunc $*"; }; kill 2147483000; builtin kill 2147483000; echo "builtin=$?"`)
+	if err != nil {
+		t.Fatalf("err=%v out=%q", err, out)
+	}
+	for _, want := range []string{"myfunc 2147483000", "No such process", "builtin=1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("function: output %q lacks %q", out, want)
 		}
 	}
 
@@ -314,6 +346,12 @@ pgrep -x lsbx-os-kill || echo gone`)
 		if !strings.Contains(out, want) {
 			t.Errorf("group: output %q lacks %q", out, want)
 		}
+	}
+
+	// A host PID, outside the namespace, reads as no process at all.
+	out, err = runIn(t, s, dir, "kill -0 "+strconv.Itoa(os.Getpid()))
+	if runtime.GOOS == "linux" && (err == nil || !strings.Contains(out, "No such process")) {
+		t.Errorf("host PID under the namespace: err=%v out=%q", err, out)
 	}
 
 	// setsid -f forks: the program's parent exits and it is reparented.

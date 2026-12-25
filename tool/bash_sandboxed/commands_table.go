@@ -70,7 +70,10 @@ func commandTable() map[string]commandSpec {
 		// started (signal_cmds.go); under a wrapper the host's would run,
 		// able to signal any process (notWrappable). Their patterns and
 		// names are not paths.
-		"pkill":   {run: runPkill, nonPathArgs: allArgsNonPaths, notWrappable: true, inProcess: true},
+		"pkill": {run: runPkill, nonPathArgs: allArgsNonPaths, notWrappable: true, inProcess: true},
+		// kill is the interpreter's builtin (runKill for process IDs); a
+		// wrapper would run the host's.
+		"kill":    {notWrappable: true},
 		"killall": {run: runKillall, nonPathArgs: allArgsNonPaths, notWrappable: true, inProcess: true},
 
 		// Command wrappers (wrappers.go).

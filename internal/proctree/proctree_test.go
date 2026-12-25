@@ -66,3 +66,24 @@ func TestReadMissingRoot(t *testing.T) {
 		t.Errorf("Read(missing) = %v, want ESRCH", err)
 	}
 }
+
+// TestBuildSkipsRecycledParent: a process that started before its supposed
+// parent was the child of an earlier holder of that PID, which exited while
+// the table was read, so it is not in the tree.
+func TestBuildSkipsRecycledParent(t *testing.T) {
+	all := []*Proc{
+		{PID: 10, PPID: 1, Start: 100},
+		{PID: 11, PPID: 10, Start: 150}, // a real child
+		{PID: 20, PPID: 10, Start: 50},  // the child of a former PID 10
+		{PID: 21, PPID: 20, Start: 160}, // below it, not in the tree either
+		{PID: 12, PPID: 11, Start: 150}, // same start as its parent: kept
+	}
+	tree, err := build(all, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tree.Subtree(10)
+	if len(got) != 3 || got[0] != 10 || got[1] != 11 || got[2] != 12 {
+		t.Errorf("Subtree(10) = %v, want [10 11 12]", got)
+	}
+}

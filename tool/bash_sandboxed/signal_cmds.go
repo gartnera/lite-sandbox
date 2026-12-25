@@ -117,6 +117,9 @@ type procView struct {
 	// shared marks the processes in the shared worker, whose PIDs are read
 	// first when one is in both views (see byPID).
 	shared map[int]bool
+	// nsView: the shared worker numbers its processes in a PID namespace of
+	// its own (Linux), which hides every other process from its commands.
+	nsView bool
 }
 
 // readProcView snapshots the processes below this one and decides which the
@@ -127,7 +130,14 @@ type procView struct {
 // any other worker (a scoped grant's, another session's), it is everything:
 // those run commands with a credential the agent's own commands don't get.
 func (s *Sandbox) readProcView() (*procView, error) {
-	t, err := proctree.Read(os.Getpid())
+	var t *proctree.Tree
+	var workers []int
+	err := os_sandbox.WithWorkerPIDs(func(pids []int) error {
+		var err error
+		workers = pids
+		t, err = proctree.Read(os.Getpid())
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +150,7 @@ func (s *Sandbox) readProcView() (*procView, error) {
 
 	v := &procView{tree: t, allowed: map[int]bool{}, pid: map[int]int{}, pgid: map[int]int{}, shared: map[int]bool{}}
 	handled := map[int]bool{t.Root.PID: true}
-	for _, w := range os_sandbox.WorkerPIDs() {
+	for _, w := range workers {
 		sub := t.Subtree(w)
 		for _, pid := range sub {
 			handled[pid] = true
@@ -156,6 +166,7 @@ func (s *Sandbox) readProcView() (*procView, error) {
 		// it is not this process's own (Linux: bwrap's PID namespace).
 		level := len(worker.NSpid)
 		inNS := level > len(t.Root.NSpid)
+		v.nsView = v.nsView || inNS
 		noNSInfo := runtime.GOOS == "linux" && len(t.Root.NSpid) == 0
 		for _, pid := range sub {
 			p := t.Procs[pid]
@@ -182,13 +193,19 @@ func (s *Sandbox) readProcView() (*procView, error) {
 			}
 		}
 	}
+	self, _ := os.Executable()
 	for pid, p := range t.Procs {
 		if handled[pid] {
 			continue
 		}
-		v.allowed[pid] = true
 		v.pid[pid] = pid
 		v.pgid[pid] = p.PGID
+		// lite-sandbox's own helpers (an approved `lite-sandbox config`
+		// change) are not the agent's to stop.
+		if self != "" && proctree.ExePath(pid) == self {
+			continue
+		}
+		v.allowed[pid] = true
 	}
 	return v, nil
 }
@@ -326,10 +343,12 @@ func (v *procView) killOperand(n int, sig syscall.Signal) error {
 
 // missing is the error for a PID (or negated group ID) no signalable process
 // has: one that exists elsewhere is not the sandbox's, otherwise there is no
-// such process.
+// such process. Under a PID namespace, where the sandbox's commands cannot
+// see other processes, it is always "no such process", so kill cannot tell
+// them which host PIDs exist.
 func (v *procView) missing(n int) error {
-	if n != int(int32(n)) {
-		return syscall.ESRCH // kill(2) would read it truncated
+	if v.nsView || n != int(int32(n)) {
+		return syscall.ESRCH // n != int32(n): kill(2) would read it truncated
 	}
 	if err := syscall.Kill(n, 0); err == nil || errors.Is(err, syscall.EPERM) {
 		return errNotSandboxProcess
@@ -347,37 +366,58 @@ type killArgs struct {
 // interpreter's builtin (kill -l, and lines it reports the error of).
 var errKillDelegate = errors.New("left to the builtin")
 
-// parseKillArgs reads kill's arguments (after the name): one signal option
-// (-SIG, -s SIG, -n NUM), then operands, after an optional "--".
+// parseKillArgs reads kill's arguments (after the name) the way bash's
+// builtin does: -s SIG and -n NUM (also attached, -sKILL and -n9), as often
+// as given, the last winning; one -SIG; then operands, after an optional
+// "--" (a later -NUM is a process group).
 func parseKillArgs(args []string) (killArgs, error) {
 	ka := killArgs{sig: syscall.SIGTERM}
+	sawSignal := false
+	setSig := func(spec string) error {
+		sig, ok := parseSignalSpec(spec)
+		if !ok {
+			return fmt.Errorf("%s: invalid signal specification", spec)
+		}
+		ka.sig, sawSignal = sig, true
+		return nil
+	}
 	i := 0
-	if i < len(args) && len(args[i]) > 1 && args[i][0] == '-' && args[i] != "--" {
-		a := args[i]
-		var spec string
-		switch a {
-		case "-l", "-L":
+loop:
+	for i < len(args) {
+		w := args[i]
+		var err error
+		switch {
+		case w == "-l" || w == "-L":
 			return ka, errKillDelegate
-		case "-s", "-n":
+		case w == "-s" || w == "-n":
 			if i+1 >= len(args) {
 				return ka, errKillDelegate
 			}
-			spec, i = args[i+1], i+2
+			err, i = setSig(args[i+1]), i+2
+		case len(w) > 2 && w[:2] == "-s" && isASCIILetter(w[2]),
+			len(w) > 2 && w[:2] == "-n" && w[2] >= '0' && w[2] <= '9':
+			err, i = setSig(w[2:]), i+1
+		case w == "--":
+			i++
+			break loop
+		case len(w) > 1 && w[0] == '-' && !sawSignal:
+			err, i = setSig(w[1:]), i+1
 		default:
-			spec, i = a[1:], i+1
+			break loop
 		}
-		sig, ok := parseSignalSpec(spec)
-		if !ok {
-			return ka, fmt.Errorf("%s: invalid signal specification", spec)
+		if err != nil {
+			return ka, err
 		}
-		ka.sig = sig
-	}
-	if i < len(args) && args[i] == "--" {
-		i++
 	}
 	ka.ops = args[i:]
 	return ka, nil
 }
+
+func isASCIILetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+// builtinJobSignals are the signals the interpreter's kill builtin can send
+// a job (it cancels the job with any of them).
+var builtinJobSignals = map[syscall.Signal]bool{0: true, 1: true, 2: true, 3: true, 6: true, 9: true, 14: true, 15: true}
 
 // isJobOperand reports whether a kill operand names one of the
 // interpreter's jobs: a job spec (%1, %+, %cmd) or what $! expanded to (g1;
@@ -412,7 +452,8 @@ func killBuiltinTakesPIDs(args []string) bool {
 
 // runKill runs a kill whose operands include process IDs (args[0] is
 // killSentinel): it signals those itself, and hands the job operands to the
-// interpreter's builtin.
+// interpreter's builtin. As in bash, it succeeds if any operand was
+// signaled.
 func (s *Sandbox) runKill(ctx context.Context, args []string) error {
 	hc := interp.HandlerCtx(ctx)
 	ka, err := parseKillArgs(args[1:])
@@ -420,7 +461,7 @@ func (s *Sandbox) runKill(ctx context.Context, args []string) error {
 		fmt.Fprintf(hc.Stderr, "kill: %v\n", err)
 		return interp.ExitStatus(1)
 	}
-	status := 0
+	succeeded := false
 	var jobs []string
 	var view *procView
 	for _, op := range ka.ops {
@@ -431,7 +472,6 @@ func (s *Sandbox) runKill(ctx context.Context, args []string) error {
 		n, err := strconv.Atoi(op)
 		if err != nil {
 			fmt.Fprintf(hc.Stderr, "kill: %s: arguments must be process or job IDs\n", op)
-			status = 1
 			continue
 		}
 		if view == nil {
@@ -442,16 +482,24 @@ func (s *Sandbox) runKill(ctx context.Context, args []string) error {
 		}
 		if err := view.killOperand(n, ka.sig); err != nil {
 			fmt.Fprintf(hc.Stderr, "kill: (%d) - %s\n", n, errnoText(err))
-			status = 1
+		} else {
+			succeeded = true
 		}
 	}
-	if len(jobs) > 0 {
-		if err := hc.Builtin(ctx, append([]string{"kill", "-n", strconv.Itoa(int(ka.sig))}, jobs...)); err != nil {
-			status = 1
+	switch {
+	case len(jobs) == 0:
+	case !builtinJobSignals[ka.sig]:
+		for _, op := range jobs {
+			fmt.Fprintf(hc.Stderr, "kill: %s: a shell job can only be sent HUP, INT, QUIT, ABRT, KILL, ALRM, or TERM\n", op)
+		}
+	default:
+		// The builtin fails if any job is not found; the others it stopped.
+		if hc.Builtin(ctx, append([]string{"kill", "-n", strconv.Itoa(int(ka.sig))}, jobs...)) == nil {
+			succeeded = true
 		}
 	}
-	if status != 0 {
-		return interp.ExitStatus(status)
+	if !succeeded {
+		return interp.ExitStatus(1)
 	}
 	return nil
 }

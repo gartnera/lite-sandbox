@@ -34,6 +34,13 @@ func withDeclaredFuncs(ctx context.Context, funcs map[string]bool) context.Conte
 	return context.WithValue(ctx, declaredFuncsKey, funcs)
 }
 
+// declaresFunc reports whether the running script declares a function named
+// name (see withDeclaredFuncs).
+func declaresFunc(ctx context.Context, name string) bool {
+	funcs, _ := ctx.Value(declaredFuncsKey).(map[string]bool)
+	return funcs[name]
+}
+
 // validateEvalText validates the script an eval is about to run: its
 // arguments joined by spaces, parsed and checked as the static pass checks a
 // command line, before the interpreter's eval builtin parses and runs the
@@ -805,7 +812,9 @@ func (s *Sandbox) buildSecurityHandlers(readAllowedPaths, writeAllowedPaths []st
 				// a process ID runs as runKill instead, through the
 				// ExecHandler, which signals the sandbox's own processes
 				// and still runs the builtin for any job operands.
-				if inner := invokedBuiltin(args); len(inner) > 0 && inner[0] == "kill" && killBuiltinTakesPIDs(inner) {
+				// A function named kill comes first, as in bash, unless
+				// `builtin kill` or `command kill` skips it.
+				if inner := invokedBuiltin(args); len(inner) > 0 && inner[0] == "kill" && killBuiltinTakesPIDs(inner) && (len(args) != len(inner) || !declaresFunc(ctx, "kill")) {
 					return append([]string{killSentinel}, inner[1:]...), nil
 				}
 			}
