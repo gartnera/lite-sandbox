@@ -518,14 +518,11 @@ func (s *Sandbox) execArgv(ctx context.Context, args []string, useOSSandbox bool
 	}
 	// Runtime command whitelist check — catches blocked commands
 	// introduced via source/. or other dynamic execution paths.
-	// Process-control commands (kill, pkill) are permitted only when
-	// the OS sandbox is active, where they are contained.
-	osOnly := osSandboxOnlyCommands[cmdName] && useOSSandbox
 	// pkill and killall run in-process (their commandSpec's run), over the
 	// sandbox's own processes, with or without the OS sandbox.
 	signalCmd := processSignalCommands[cmdName]
 	bareScript := s.bareAllowsScript(cmdName, interp.HandlerCtx(ctx).Dir)
-	if !s.commandWhitelisted(cmdName) && !s.extraAllowsArgs(cmdName, args[1:]) && !bareScript && !osOnly && !signalCmd && !askApproved {
+	if !s.commandWhitelisted(cmdName) && !s.extraAllowsArgs(cmdName, args[1:]) && !bareScript && !signalCmd && !askApproved {
 		// Whitelist and local-binary gates are allowlist-only rules: in
 		// denylist/open mode the finding is audited and the command runs.
 		var gateErr error
@@ -702,10 +699,9 @@ func (s *Sandbox) checkBuiltin(ctx context.Context, args []string, useOSSandbox 
 	if err := s.report(ctx, layerRuntime, ruleCommandAsk, askErr); err != nil {
 		return err
 	}
-	osOnly := osSandboxOnlyCommands[name] && useOSSandbox
 	// Only reached for a name the interpreter runs as its builtin (or a
 	// function), so a job-control one reaches only the shell's own jobs.
-	if !s.commandWhitelisted(name) && !s.extraAllowsArgs(name, args[1:]) && !osOnly && !jobControlBuiltins[name] && !askApproved {
+	if !s.commandWhitelisted(name) && !s.extraAllowsArgs(name, args[1:]) && !jobControlBuiltins[name] && !askApproved {
 		if err := s.report(ctx, layerRuntime, ruleCommandWhitelist, commandNotAllowed(name)); err != nil {
 			return err
 		}
@@ -788,10 +784,10 @@ func (s *Sandbox) buildSecurityHandlers(readAllowedPaths, writeAllowedPaths []st
 			// and externals (IsBuiltin == false) are left untouched: functions
 			// run as user code and externals are gated by the ExecHandler.
 			//
-			// Process-control commands get the same OS-sandbox exemption as in
-			// the ExecHandler, and the interpreter's job-control builtins (kill,
-			// jobs, disown, umask) are allowed outright: they act only on the
-			// shell's own jobs and state (see jobControlBuiltins).
+			// The interpreter's job-control builtins (kill, jobs, disown,
+			// umask) are allowed outright: they act only on the shell's own
+			// jobs and state, or the sandbox's own processes (see
+			// jobControlBuiltins).
 			//
 			// `builtin NAME` and `command NAME` run builtin NAME without the
 			// interpreter calling this handler again, so the builtin they

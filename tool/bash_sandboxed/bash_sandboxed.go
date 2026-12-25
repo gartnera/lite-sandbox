@@ -1177,10 +1177,6 @@ func (s *Sandbox) validateWithFunctionsCtx(ctx context.Context, f *syntax.File, 
 					// first non-flag argument matches the restriction.
 					inExtra := extra[cmdName] && (bare[cmdName] || extraSubCommandMatches(extraSub, cmdName, n.Args)) ||
 						s.bareAllowsScript(cmdName, workDir)
-					// Process-control commands (kill, pkill) are allowed only when the
-					// OS sandbox is active, where they are contained to sandbox-spawned
-					// processes.
-					osOnly := osSandboxOnlyCommands[cmdName] && s.osSandboxEnabled()
 					// Named directly, a job-control builtin runs as the
 					// interpreter's, which only reaches the shell's own jobs.
 					// Not under --bash-ast-hook-mode: there the real bash runs
@@ -1190,7 +1186,7 @@ func (s *Sandbox) validateWithFunctionsCtx(ctx context.Context, f *syntax.File, 
 					// over the sandbox's own processes (signal_cmds.go);
 					// under --bash-ast-hook-mode the host's would run.
 					signalCmd := processSignalCommands[cmdName] && !staticOnly(ctx)
-					if !s.commandWhitelisted(cmdName) && !inExtra && !declaredFuncs[cmdName] && !osOnly && !jobBuiltin && !signalCmd && !askApproved {
+					if !s.commandWhitelisted(cmdName) && !inExtra && !declaredFuncs[cmdName] && !jobBuiltin && !signalCmd && !askApproved {
 						// Whitelist and local-binary gates: allowlist-only rules, so
 						// in denylist/open mode this records the finding and moves on.
 						var gateErr error

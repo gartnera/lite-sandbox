@@ -627,8 +627,9 @@ esac
 // operands the sandbox signals the same way (see TestKill_SandboxProcess).
 // Under a wrapper the host's programs would run, able to signal anything, so
 // the wrapped forms are refused. Where the real bash runs the command
-// (--bash-ast-hook-mode) none of this is the sandbox's: kill is held to the
-// whitelist, and pkill and killall to the OS sandbox.
+// (--bash-ast-hook-mode) none of this is the sandbox's: the host's kill,
+// pkill, and killall would run, outside the OS sandbox's worker too, so they
+// are held to the whitelist like any other command.
 func TestValidate_ProcessControl(t *testing.T) {
 	validate := func(s *Sandbox, cmd string) error {
 		t.Helper()
@@ -666,13 +667,14 @@ func TestValidate_ProcessControl(t *testing.T) {
 	}
 
 	t.Run("bash ast hook mode", func(t *testing.T) {
-		s := newTestSandbox()
 		dir := t.TempDir()
 		static := WithStaticOnly(context.Background())
-		for _, cmd := range []string{"kill 1234", "sleep 1 & kill $!", "jobs", "umask 000", "pkill x", "killall x"} {
-			err := s.ValidateCommandContext(static, cmd, dir, []string{dir}, []string{dir})
-			if err == nil || !strings.Contains(err.Error(), "is not allowed") {
-				t.Errorf("expected %q to be refused where the real bash runs it, got: %v", cmd, err)
+		for _, s := range []*Sandbox{newTestSandbox(), newTestSandboxWithOSSandbox()} {
+			for _, cmd := range []string{"kill 1234", "kill 1", "sleep 1 & kill $!", "jobs", "umask 000", "pkill x", "pkill -9 sshd", "killall x"} {
+				err := s.ValidateCommandContext(static, cmd, dir, []string{dir}, []string{dir})
+				if err == nil || !strings.Contains(err.Error(), "is not allowed") {
+					t.Errorf("osSandbox=%v: expected %q to be refused where the real bash runs it, got: %v", s.osSandboxEnabled(), cmd, err)
+				}
 			}
 		}
 	})

@@ -326,24 +326,6 @@ var allowedCommands = map[string]bool{
 	"xargs": true,
 }
 
-// osSandboxOnlyCommands are process-control commands that, under
-// --bash-ast-hook-mode (where the real bash runs the command line, and with
-// it the host's pkill), are permitted only when the OS sandbox is enabled,
-// which contains them: on Linux the worker runs in its own PID namespace, and
-// on macOS the seatbelt profile denies signaling any process outside the
-// worker's process group. The sandbox's own interpreter runs pkill and
-// killall in-process instead, confined to the processes it started with or
-// without the OS sandbox (processSignalCommands, signal_cmds.go).
-//
-// A plain `kill` is the interpreter's builtin (see jobControlBuiltins), so
-// the kill entry here only covers the external program, which the
-// interpreter never runs by that name itself.
-var osSandboxOnlyCommands = map[string]bool{
-	"kill":    true,
-	"pkill":   true,
-	"killall": true,
-}
-
 // jobControlBuiltins are the interpreter's job-control builtins, allowed with
 // or without the OS sandbox when the interpreter runs them as builtins. They
 // act only on the shell's own state, or the sandbox's own processes: jobs,
@@ -354,7 +336,8 @@ var osSandboxOnlyCommands = map[string]bool{
 // started. umask sets the mode the shell's own redirections create files
 // with (chmod is allowed anyway). Under a wrapper (`env kill`, `xargs kill`)
 // the name would run the host program instead, so they are not on the
-// whitelist: the wrapped form stays refused.
+// whitelist: the wrapped form stays refused. Under --bash-ast-hook-mode the
+// real bash runs them, so none is exempt there (see the static walk).
 var jobControlBuiltins = map[string]bool{
 	"kill":   true,
 	"jobs":   true,
