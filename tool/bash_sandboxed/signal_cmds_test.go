@@ -109,16 +109,19 @@ func TestExtractSignalArg(t *testing.T) {
 }
 
 // signalTestSandbox returns a sandbox that may run programs from the working
-// directory, and a working directory holding a copy of sleep named name, so a
+// directory, and a working directory holding a sleeping program named name, so a
 // test can tell its own process from every other sleep (pkill and killall
 // would otherwise match those of tests running in parallel).
 func signalTestSandbox(t *testing.T, name string, osSandbox bool) (*Sandbox, string) {
 	t.Helper()
-	sleep, err := exec.LookPath("sleep")
+	// The test binary itself, which sleeps under this name (TestMain): a
+	// copy of sleep can't be renamed where it is a multi-call coreutils
+	// binary, which picks the program it runs from its own name.
+	self, err := os.Executable()
 	if err != nil {
-		t.Skip("no sleep binary")
+		t.Fatal(err)
 	}
-	data, err := os.ReadFile(sleep)
+	data, err := os.ReadFile(self)
 	if err != nil {
 		t.Fatal(err)
 	}
