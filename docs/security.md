@@ -180,7 +180,13 @@ the project. The boundary check also looks at the path as written, and the
 `.claude` deferral looks only at the cleaned path. Grok Build's, pi's,
 Antigravity's and opencode v2's paths get the equivalent clean-up for those agents (for
 opencode, a leading `~` or `~/` expanded to the home directory, as its file
-tools do). An opencode patch is read the way opencode reads it, with each line
+tools do). For pi, whose reading of a path differs between versions and which
+tries other spellings of a file that doesn't exist (a plain space for a
+Unicode one, a curly apostrophe for a straight one), each reading, and each
+other spelling that exists, is checked (a name whose spellings can't be told,
+with over 30 combining marks in a row or characters newer than lite-sandbox's
+Unicode tables, is denied), and a `file://` URL is parsed as pi parses it, backslashes and
+embedded tabs included. An opencode patch is read the way opencode reads it, with each line
 trimmed before it is matched as a file header, so an indented header still
 names a target the hook checks.
 

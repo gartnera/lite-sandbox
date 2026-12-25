@@ -80,13 +80,26 @@ var backgroundControlTools = map[string]bool{"kill_shell": true, "list_shells": 
 // result of its MCP task carries; the rest stays in its output file.
 const taskOutputTailBytes = 8 << 10
 
-// clientRunsTasks reports whether the request comes from a client that
-// declared the MCP tasks extension (io.modelcontextprotocol/tasks) in this
-// request's capabilities. Such a client gets background commands as MCP
-// tasks: it follows them, is told when they finish, and stops them itself.
+// claudeCodeClientName is the clientInfo name Claude Code sends, in every app
+// that embeds it.
+const claudeCodeClientName = "claude-code"
+
+// clientRunsTasks reports whether the request comes from a client that gets
+// background commands as MCP tasks: one that declared the tasks extension
+// (io.modelcontextprotocol/tasks) in this request's capabilities, and that is
+// known to hand control back to the agent while a task runs, tell it when the
+// task finishes, and let it stop the task.
+//
+// The extension says nothing about that second part, and only Claude Code is
+// known to do it. Codex (0.180.0) declares the extension too, but waits for
+// the task inside the tool call, so a background command would block the
+// agent until it exits (a dev server, forever). Clients other than Claude Code
+// therefore get the shell id reply and the control tools, which work
+// everywhere.
 func clientRunsTasks(ctx context.Context) bool {
 	info := server.RequestProtocolInfoFromContext(ctx)
-	return info != nil && info.Modern && info.ClientCapabilities.HasExtension(mcp.ExtensionTasks)
+	return info != nil && info.Modern && info.ClientCapabilities.HasExtension(mcp.ExtensionTasks) &&
+		info.ClientInfo != nil && info.ClientInfo.Name == claudeCodeClientName
 }
 
 // agentTaskMetaKey is the _meta key of Claude Code's agent-task metadata. Its
@@ -281,8 +294,8 @@ func newMCPServer(sandbox *bash_sandboxed.Sandbox, opts serveOptions) *server.MC
 	s := server.NewMCPServer(
 		"lite-sandbox",
 		"0.1.0",
-		// Background commands run as MCP tasks for clients that declare the
-		// tasks extension; every other call is answered directly.
+		// Background commands run as MCP tasks for the clients
+		// clientRunsTasks names; every other call is answered directly.
 		server.WithTaskCapabilities(false, true, true),
 		server.WithTasksExtension(),
 		server.WithTaskStart(opts.startBackgroundTask(sandbox)),

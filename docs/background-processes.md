@@ -18,9 +18,12 @@ To make an agent whose client runs these as MCP tasks (below) run anything
 slower than 10 seconds in the background, enable
 [`background_long_tasks`](configuration.md#background-long-tasks).
 
-**MCP tasks.** A client that declares the MCP tasks extension
-(`io.modelcontextprotocol/tasks`, on protocol revision 2026-07-28) gets
-background commands as tasks instead. The command is validated and started
+**MCP tasks.** Claude Code, when it declares the MCP tasks extension
+(`io.modelcontextprotocol/tasks`, on protocol revision 2026-07-28), gets
+background commands as tasks instead. No other client does, even one that
+declares the extension: Codex (0.180.0 or later) declares it but waits for a
+task inside the tool call, so a background command would block the agent until
+it exits. The command is validated and started
 before its task is created, so a command the sandbox refuses is answered at
 once with the error, as a plain result, and no task is created. A command that
 starts gets a task handle whose status message (`Running. Output file:

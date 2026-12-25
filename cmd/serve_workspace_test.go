@@ -66,11 +66,15 @@ func (s *rootsTestServer) callBash(args map[string]any, roots []string) map[stri
 	if s.tasks {
 		caps["extensions"] = map[string]any{"io.modelcontextprotocol/tasks": map[string]any{}}
 	}
+	client := "antigravity-client"
+	if s.tasks {
+		client = claudeCodeClientName // only Claude Code runs tasks
+	}
 	params := map[string]any{"name": "bash", "arguments": args}
 	if !s.legacy {
 		params["_meta"] = map[string]any{
 			"io.modelcontextprotocol/protocolVersion":    "2026-07-28",
-			"io.modelcontextprotocol/clientInfo":         map[string]any{"name": "antigravity-client", "version": "v1.0.0"},
+			"io.modelcontextprotocol/clientInfo":         map[string]any{"name": client, "version": "v1.0.0"},
 			"io.modelcontextprotocol/clientCapabilities": caps,
 		}
 	}
