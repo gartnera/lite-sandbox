@@ -11,16 +11,16 @@ package mockedserver
 // opencode` and `launch opencode` detect it.
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -83,6 +83,7 @@ func assertOpencodeV2Conversation(t *testing.T, output string, model *mockmodel.
 // service).
 func TestOpencodeV2(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 
 	calls := opencodeV2Calls(t)
 	model := startModel(t, calls)
@@ -110,6 +111,7 @@ func TestOpencodeV2(t *testing.T) {
 // read) until the sandbox has connected, and the Code Mode calls follow.
 func TestOpencodeV2Launch(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 
 	project := newProject(t)
 	calls := append([]mockmodel.ToolCall{{Name: "read", Arguments: map[string]string{"path": project}}}, opencodeV2Calls(t)...)
@@ -141,30 +143,52 @@ const opencodeV2CodeModeBash = `tools["lite-sandbox"].bash`
 // startOpencodeServer starts `opencode serve` (v2) in dir and returns its URL
 // once `opencode mcp list` reports the lite-sandbox server connected. The
 // server and its children (serve-mcp) are killed when the test ends.
+//
+// The server picks its own port (--port 0) and the URL is read from its
+// output: picking a free port here and handing it over would leave a window in
+// which a test running in parallel could take it.
 func startOpencodeServer(t *testing.T, dir string, environ []string) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	var logs lockedBuffer
+	cmd := exec.Command(bins.opencodeV2, "serve", "--hostname", "127.0.0.1", "--port", "0")
+	cmd.Dir = dir
+	cmd.Env = environ
+	cmd.Stderr = &logs
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := l.Addr().(*net.TCPAddr).Port
-	l.Close()
-	url := fmt.Sprintf("http://127.0.0.1:%d", port)
-
-	var logs bytes.Buffer
-	cmd := exec.Command(bins.opencodeV2, "serve", "--hostname", "127.0.0.1", "--port", strconv.Itoa(port))
-	cmd.Dir = dir
-	cmd.Env = environ
-	cmd.Stdout, cmd.Stderr = &logs, &logs
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 10 * time.Second
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	listening := make(chan string, 1)
+	go func() {
+		scanner := bufio.NewScanner(stdout)
+		for scanner.Scan() {
+			line := scanner.Text()
+			logs.Write([]byte(line + "\n"))
+			if _, url, ok := strings.Cut(line, "server listening on "); ok {
+				select {
+				case listening <- strings.TrimSpace(url):
+				default:
+				}
+			}
+		}
+	}()
 	t.Cleanup(func() {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
 		t.Logf("opencode serve:\n%s", logs.String())
 	})
+
+	var url string
+	select {
+	case url = <-listening:
+	case <-time.After(agentTimeout):
+		t.Fatalf("opencode serve never reported its address; output:\n%s", logs.String())
+	}
 
 	deadline := time.Now().Add(agentTimeout)
 	var last string
@@ -207,4 +231,22 @@ func assertOpencodeConfigFormat(t *testing.T, configDir string, v2 bool) {
 	if got := v2Servers && cfg.Permissions != nil && !v1Server && cfg.Permission == nil; got != v2 {
 		t.Errorf("install wrote the wrong opencode config format (want v2: %v):\n%s", v2, data)
 	}
+}
+
+// lockedBuffer is a bytes.Buffer safe for concurrent writes and reads.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

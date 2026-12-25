@@ -26,10 +26,12 @@ const codexSandboxTool = "mcp__lite_sandbox__bash"
 //   - a hook that can't start: the shell call is refused, not run.
 func TestCodex(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	shell := func(command string) mockmodel.ToolCall {
 		return mockmodel.ToolCall{Name: "exec_command", Arguments: map[string]any{"cmd": command}}
 	}
 	t.Run("default", func(t *testing.T) {
+		t.Parallel()
 		calls := append([]mockmodel.ToolCall{shell("echo built-in-shell")}, sandboxCalls(codexSandboxTool)...)
 		model := runCodex(t, calls)
 		assertConversation(t, model.output, model.Server, calls, codexSandboxTool, true)
@@ -37,12 +39,14 @@ func TestCodex(t *testing.T) {
 		assertDirective(t, model.Server, "`lite-sandbox` MCP server")
 	})
 	t.Run("bash-ast-hook-mode", func(t *testing.T) {
+		t.Parallel()
 		calls := []mockmodel.ToolCall{shell(blockedCommand), shell(allowedCommand)}
 		model := runCodex(t, calls, "--bash-ast-hook-mode")
 		assertConversation(t, model.output, model.Server, calls, codexSandboxTool, false)
 		assertResult(t, lastResults(t, model.Server), 0, hookRejectedCommand)
 	})
 	t.Run("hook fails closed", func(t *testing.T) {
+		t.Parallel()
 		// The hook is all that keeps the built-in shell from running (Codex has
 		// no permission deny), so it is registered with onFailure = "block".
 		// Point it at a binary that doesn't exist: the shell call must be
@@ -164,6 +168,7 @@ const codexKnownModel = "gpt-5.5"
 //     place.
 func TestCodexLaunch(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	shell := func(command string) mockmodel.ToolCall {
 		return mockmodel.ToolCall{Name: "exec_command", Arguments: map[string]any{"cmd": command}}
 	}
@@ -190,6 +195,7 @@ func TestCodexLaunch(t *testing.T) {
 	}
 
 	t.Run("default", func(t *testing.T) {
+		t.Parallel()
 		const inside = "written-by-codex.txt"
 		calls := append([]mockmodel.ToolCall{addFile(outsidePath), addFile(inside)}, sandboxCalls(codexSandboxTool)...)
 		run, project := launch(t, calls)
@@ -211,6 +217,7 @@ func TestCodexLaunch(t *testing.T) {
 		assertDirective(t, run.Server, "built-in shell tool is disabled for this session")
 	})
 	t.Run("no-tool-hook", func(t *testing.T) {
+		t.Parallel()
 		calls := sandboxCalls(codexSandboxTool)
 		run, _ := launch(t, calls, "--with-tool-hook=false")
 		tools := assertConversation(t, run.output, run.Server, calls, codexSandboxTool, true)
@@ -222,6 +229,7 @@ func TestCodexLaunch(t *testing.T) {
 		}
 	})
 	t.Run("bash-ast-hook-mode", func(t *testing.T) {
+		t.Parallel()
 		calls := []mockmodel.ToolCall{shell(blockedCommand), shell(allowedCommand)}
 		run, _ := launch(t, calls, "--bash-ast-hook-mode")
 		assertConversation(t, run.output, run.Server, calls, codexSandboxTool, false)

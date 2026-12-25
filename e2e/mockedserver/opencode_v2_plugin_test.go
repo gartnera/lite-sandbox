@@ -41,6 +41,7 @@ func opencodeV2CodeModeCall(t *testing.T, command string) mockmodel.ToolCall {
 //     recorded: the project's override now allows make.
 func TestOpencodeV2Plugin(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 
 	for _, approve := range []bool{false, true} {
 		name := "declined"
@@ -48,6 +49,7 @@ func TestOpencodeV2Plugin(t *testing.T) {
 			name = "approved"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			project := newProject(t)
 			outside := outsideDir(t)
 			secret := filepath.Join(outside, "secret.txt")

@@ -52,15 +52,22 @@ func TestWrappedShellScriptRunsInInterpreter(t *testing.T) {
 			s.updateConfig(&config.Config{ExtraCommands: allow}, dir)
 			return s
 		},
+		// Built without newModeSandbox, whose audit log is set through the
+		// environment, so the cases can run in parallel.
 		"denylist": func(t *testing.T, dir string) *Sandbox {
-			s, _ := newModeSandbox(t, config.ModeDenylist, dir)
+			s := NewSandbox()
+			s.updateConfig(&config.Config{Mode: string(config.ModeDenylist)}, dir)
+			t.Cleanup(func() { s.Close() })
 			return s
 		},
 	}
+	t.Parallel()
 	for mode, newSandbox := range sandboxes {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			for _, tt := range cases {
 				t.Run(tt.command, func(t *testing.T) {
+					t.Parallel()
 					dir := t.TempDir()
 					for name, body := range scripts {
 						if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0755); err != nil {

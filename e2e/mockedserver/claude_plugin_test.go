@@ -32,6 +32,7 @@ const claudePluginSandboxTool = "mcp__plugin_lite-sandbox_sandbox__bash"
 //     refused.
 func TestClaudeCodePlugin(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	bash := func(command string) mockmodel.ToolCall {
 		return mockmodel.ToolCall{Name: "Bash", Arguments: map[string]string{"command": command}}
 	}
@@ -53,6 +54,7 @@ func TestClaudeCodePlugin(t *testing.T) {
 	}
 
 	t.Run("default", func(t *testing.T) {
+		t.Parallel()
 		calls := append([]mockmodel.ToolCall{bash("echo built-in-shell")}, sandboxCalls(claudePluginSandboxTool)...)
 		r := run(t, calls)
 		tools := assertConversation(t, r.output, r.Server, calls, claudePluginSandboxTool, true)
@@ -67,6 +69,7 @@ func TestClaudeCodePlugin(t *testing.T) {
 		assertDirective(t, r.Server, "lite-sandbox:blocked-command")
 	})
 	t.Run("plan mode", func(t *testing.T) {
+		t.Parallel()
 		// Plan mode ignores the PreToolUse allow for MCP tools; the plugin's
 		// PermissionRequest hook answers the prompt instead, so the sandbox
 		// commands still run with nobody there to approve them.
@@ -78,6 +81,7 @@ func TestClaudeCodePlugin(t *testing.T) {
 		assertConversation(t, output, model, calls, claudePluginSandboxTool, true)
 	})
 	t.Run("with-tool-hook", func(t *testing.T) {
+		t.Parallel()
 		write := mockmodel.ToolCall{Name: "Write", Arguments: map[string]string{"file_path": outsidePath, "content": "denied"}}
 		calls := append([]mockmodel.ToolCall{write}, sandboxCalls(claudePluginSandboxTool)...)
 		r := run(t, calls, "--with-tool-hook")
@@ -87,12 +91,14 @@ func TestClaudeCodePlugin(t *testing.T) {
 		assertResult(t, lastResults(t, r.Server), 0, "You can make this config change yourself")
 	})
 	t.Run("bash-ast-hook-mode", func(t *testing.T) {
+		t.Parallel()
 		calls := []mockmodel.ToolCall{bash(blockedCommand), bash(allowedCommand)}
 		r := run(t, calls, "--bash-ast-hook-mode")
 		assertConversation(t, r.output, r.Server, calls, claudePluginSandboxTool, false)
 		assertResult(t, lastResults(t, r.Server), 0, hookRejectedCommand)
 	})
 	t.Run("toggled in enabledPlugins", func(t *testing.T) {
+		t.Parallel()
 		// The default install with the core plugin turned off and the file
 		// tools turned on in the user's settings, as /plugin would: no
 		// sandbox tool, Bash runs, and a Write outside the writable paths is
@@ -120,6 +126,7 @@ func TestClaudeCodePlugin(t *testing.T) {
 		assertResult(t, results, 1, allowedOutput)
 	})
 	t.Run("fails closed", func(t *testing.T) {
+		t.Parallel()
 		// The hook is all that stands between the model and the built-in
 		// Bash, so it is registered with "onFailure": "block". Point it at a
 		// binary that doesn't exist and run with permission checks bypassed:
