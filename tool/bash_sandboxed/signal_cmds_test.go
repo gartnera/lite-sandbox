@@ -306,8 +306,10 @@ func TestKill_ForeignProcessRefused(t *testing.T) {
 // command line, with procps's options and exit codes.
 func TestPkill_SandboxProcess(t *testing.T) {
 	s, dir := signalTestSandbox(t, "lsbx-pkill", false)
-	out, err := runIn(t, s, dir, `./lsbx-pkill 30 & ./lsbx-pkill 31 & sleep 0.2
-pkill -e -f 'lsbx-pkill 31'; echo "first=$?"
+	// wait for the first to exit: a process can still be running for a
+	// moment after the signal that ends it.
+	out, err := runIn(t, s, dir, `./lsbx-pkill 30 & ./lsbx-pkill 31 & b=$!; sleep 0.2
+pkill -e -f 'lsbx-pkill 31'; echo "first=$?"; wait $b
 pkill -c -KILL -x lsbx-pkill; echo "second=$?"
 wait
 pkill lsbx-pkill; echo "none=$?"
@@ -446,7 +448,19 @@ pgrep -f '^sleep 31.713$' || echo gone`)
 	}
 
 	// The worker and (on Linux) bwrap's init are the sandbox's machinery.
-	out, err = runIn(t, s, dir, `pgrep -f sandbox-worker | while read p; do kill -0 "$p"; echo "worker=$?"; done`)
+	// macOS's pgrep can't see the worker from inside its profile: its PID,
+	// the same there as on the host, comes from the sandbox.
+	script := `pgrep -f sandbox-worker | while read p; do kill -0 "$p"; echo "worker=$?"; done`
+	if runtime.GOOS == "darwin" {
+		s.mu.RLock()
+		w := s.worker
+		s.mu.RUnlock()
+		if w == nil {
+			t.Fatal("no shared worker after running commands in it")
+		}
+		script = "kill -0 " + strconv.Itoa(w.Pid()) + `; echo "worker=$?"`
+	}
+	out, err = runIn(t, s, dir, script)
 	if err != nil {
 		t.Fatalf("err=%v out=%q", err, out)
 	}
