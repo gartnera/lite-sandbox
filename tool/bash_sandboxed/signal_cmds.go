@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -41,10 +42,22 @@ import (
 
 // processSignalCommands are run in-process by the sandbox (see above). The
 // interpreter's kill builtin hands its process-ID operands over too (see
-// killBuiltinTakesPIDs).
+// killRunsHere).
 var processSignalCommands = map[string]bool{
 	"pkill":   true,
 	"killall": true,
+}
+
+// hostCommands holds the PIDs of the commands execOnHost is running.
+var hostCommands sync.Map // int -> struct{}
+
+func hostCommandPIDs() []int {
+	var out []int
+	hostCommands.Range(func(k, _ any) bool {
+		out = append(out, k.(int))
+		return true
+	})
+	return out
 }
 
 // killSentinel is the command name the CallHandler gives a kill builtin call
@@ -68,7 +81,9 @@ var errSignalAll = errors.New("Operation not permitted (kill 0 and kill -1 would
 // in any case (TERM, sigterm, 15). 0 is the existence check.
 func parseSignalSpec(spec string) (syscall.Signal, bool) {
 	if n, err := strconv.Atoi(spec); err == nil {
-		if n == 0 || (n > 0 && n < 65 && unix.SignalName(syscall.Signal(n)) != "") {
+		named := n > 0 && n < 65 && unix.SignalName(syscall.Signal(n)) != ""
+		realtime := runtime.GOOS == "linux" && n >= 34 && n <= 64 // SIGRTMIN..SIGRTMAX
+		if n == 0 || named || realtime {
 			return syscall.Signal(n), true
 		}
 		return 0, false
@@ -123,8 +138,8 @@ type procView struct {
 }
 
 // readProcView snapshots the processes below this one and decides which the
-// sandbox's commands may signal: every one but those of the OS sandbox's
-// machinery. Of the shared worker, that is its own chain (bwrap's two
+// sandbox's commands may signal: those the commands run on the host, and
+// what the shared worker runs, with their descendants. Of the shared worker, that is its own chain (bwrap's two
 // processes and the worker on Linux, the worker on macOS), so everything the
 // worker runs, and anything reparented to the namespace's init, is in. Of
 // any other worker (a scoped grant's, another session's), it is everything:
@@ -149,6 +164,9 @@ func (s *Sandbox) readProcView() (*procView, error) {
 	s.mu.RUnlock()
 
 	v := &procView{tree: t, allowed: map[int]bool{}, pid: map[int]int{}, pgid: map[int]int{}, shared: map[int]bool{}}
+	// Under the OS sandbox on Linux the agent's commands see only the
+	// worker's PID namespace, whether or not the worker is running yet.
+	v.nsView = runtime.GOOS == "linux" && s.osSandboxEnabled()
 	handled := map[int]bool{t.Root.PID: true}
 	for _, w := range workers {
 		sub := t.Subtree(w)
@@ -166,7 +184,6 @@ func (s *Sandbox) readProcView() (*procView, error) {
 		// it is not this process's own (Linux: bwrap's PID namespace).
 		level := len(worker.NSpid)
 		inNS := level > len(t.Root.NSpid)
-		v.nsView = v.nsView || inNS
 		noNSInfo := runtime.GOOS == "linux" && len(t.Root.NSpid) == 0
 		for _, pid := range sub {
 			p := t.Procs[pid]
@@ -193,19 +210,21 @@ func (s *Sandbox) readProcView() (*procView, error) {
 			}
 		}
 	}
-	self, _ := os.Executable()
 	for pid, p := range t.Procs {
-		if handled[pid] {
-			continue
+		if !handled[pid] {
+			v.pid[pid] = pid
+			v.pgid[pid] = p.PGID
 		}
-		v.pid[pid] = pid
-		v.pgid[pid] = p.PGID
-		// lite-sandbox's own helpers (an approved `lite-sandbox config`
-		// change) are not the agent's to stop.
-		if self != "" && proctree.ExePath(pid) == self {
-			continue
+	}
+	// Outside the workers, only what the sandbox's commands run on the host
+	// (execOnHost) and their descendants: not lite-sandbox's own helpers
+	// (git config, go env, an approved lite-sandbox config change).
+	for _, root := range hostCommandPIDs() {
+		for _, pid := range t.Subtree(root) {
+			if !handled[pid] {
+				v.allowed[pid] = true
+			}
 		}
-		v.allowed[pid] = true
 	}
 	return v, nil
 }
@@ -244,11 +263,15 @@ func workerSpine(t *proctree.Tree, w int) (map[int]bool, *proctree.Proc) {
 	return nil, nil
 }
 
-// signalable returns the processes that may be signaled, by host PID.
+// signalable returns the processes that may be signaled, by host PID, for
+// pkill, killall, and a process group: not zombies, which have exited
+// already (one just signaled stays one until its parent reaps it).
 func (v *procView) signalable() []*proctree.Proc {
 	out := make([]*proctree.Proc, 0, len(v.allowed))
 	for pid := range v.allowed {
-		out = append(out, v.tree.Procs[pid])
+		if p := v.tree.Procs[pid]; p.State != 'Z' {
+			out = append(out, p)
+		}
 	}
 	slices.SortFunc(out, func(a, b *proctree.Proc) int { return a.PID - b.PID })
 	return out
@@ -434,25 +457,29 @@ func isJobOperand(op string) bool {
 	return err == nil
 }
 
-// killBuiltinTakesPIDs reports whether a kill builtin call (args[0] is kill)
-// has a process-ID operand, which only runKill can act on; the rest is the
-// builtin's (job specs, kill -l, and the errors it reports).
-func killBuiltinTakesPIDs(args []string) bool {
-	ka, err := parseKillArgs(args[1:])
-	if err != nil {
-		return false
+// pidOperand reads a kill operand that is a process ID (123) or a negated
+// process group ID (-123), as bash does: digits, after an optional "-".
+func pidOperand(op string) (int, bool) {
+	digits := strings.TrimPrefix(op, "-")
+	if digits == "" || strings.Trim(digits, "0123456789") != "" {
+		return 0, false
 	}
-	for _, op := range ka.ops {
-		if _, err := strconv.Atoi(op); err == nil {
-			return true
-		}
-	}
-	return false
+	n, err := strconv.Atoi(op)
+	return n, err == nil
 }
 
-// runKill runs a kill whose operands include process IDs (args[0] is
-// killSentinel): it signals those itself, and hands the job operands to the
-// interpreter's builtin. As in bash, it succeeds if any operand was
+// killRunsHere reports whether a kill builtin call (args[0] is kill) is run
+// by runKill: any with operands whose options parse, so that every kill
+// reads its options as bash does and process IDs reach the sandbox. The rest
+// is the builtin's (kill -l, and the usage and signal errors it reports).
+func killRunsHere(args []string) bool {
+	ka, err := parseKillArgs(args[1:])
+	return err == nil && len(ka.ops) > 0
+}
+
+// runKill runs a kill with operands (args[0] is killSentinel): it signals
+// the process IDs itself, and hands the job operands to the interpreter's
+// builtin. As in bash, it succeeds if any operand was
 // signaled.
 func (s *Sandbox) runKill(ctx context.Context, args []string) error {
 	hc := interp.HandlerCtx(ctx)
@@ -469,12 +496,13 @@ func (s *Sandbox) runKill(ctx context.Context, args []string) error {
 			jobs = append(jobs, op)
 			continue
 		}
-		n, err := strconv.Atoi(op)
-		if err != nil {
+		n, ok := pidOperand(op)
+		if !ok {
 			fmt.Fprintf(hc.Stderr, "kill: %s: arguments must be process or job IDs\n", op)
 			continue
 		}
 		if view == nil {
+			var err error
 			if view, err = s.readProcView(); err != nil {
 				fmt.Fprintf(hc.Stderr, "kill: cannot read the process table: %v\n", err)
 				return interp.ExitStatus(1)
@@ -493,9 +521,12 @@ func (s *Sandbox) runKill(ctx context.Context, args []string) error {
 			fmt.Fprintf(hc.Stderr, "kill: %s: a shell job can only be sent HUP, INT, QUIT, ABRT, KILL, ALRM, or TERM\n", op)
 		}
 	default:
-		// The builtin fails if any job is not found; the others it stopped.
-		if hc.Builtin(ctx, append([]string{"kill", "-n", strconv.Itoa(int(ka.sig))}, jobs...)) == nil {
-			succeeded = true
+		// One job at a time: the builtin fails a call if any of its jobs
+		// is not found, though it stops the others.
+		for _, op := range jobs {
+			if hc.Builtin(ctx, []string{"kill", "-n", strconv.Itoa(int(ka.sig)), op}) == nil {
+				succeeded = true
+			}
 		}
 	}
 	if !succeeded {

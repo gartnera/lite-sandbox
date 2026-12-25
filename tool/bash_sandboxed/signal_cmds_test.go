@@ -55,21 +55,31 @@ func TestParseKillArgs(t *testing.T) {
 	}
 }
 
-func TestKillBuiltinTakesPIDs(t *testing.T) {
+func TestKillRunsHere(t *testing.T) {
 	for cmd, want := range map[string]bool{
 		"kill 123":       true,
 		"kill -9 123":    true,
 		"kill -- -123":   true,
-		"kill %1":        false,
-		"kill g1":        false,
+		"kill %1":        true,
+		"kill -sKILL %1": true,
+		"kill -9 -- %1":  true,
 		"kill %1 123":    true,
+		"kill":           false,
+		"kill -9":        false,
 		"kill -l":        false,
 		"kill -l 15":     false,
 		"kill -BOGUS 12": false,
-		"kill abc":       false,
 	} {
-		if got := killBuiltinTakesPIDs(strings.Fields(cmd)); got != want {
-			t.Errorf("killBuiltinTakesPIDs(%q) = %v, want %v", cmd, got, want)
+		if got := killRunsHere(strings.Fields(cmd)); got != want {
+			t.Errorf("killRunsHere(%q) = %v, want %v", cmd, got, want)
+		}
+	}
+}
+
+func TestPIDOperand(t *testing.T) {
+	for op, want := range map[string]bool{"123": true, "-123": true, "+5": false, "": false, "-": false, "1e3": false, "%1": false} {
+		if _, got := pidOperand(op); got != want {
+			t.Errorf("pidOperand(%q) = %v, want %v", op, got, want)
 		}
 	}
 }
@@ -174,11 +184,11 @@ wait %1; echo "job=$?"; wait; pgrep -x lsbx-kill-a || echo gone`)
 ./lsbx-kill-a 30 & sleep 0.2
 kill 2147483000 "$(pgrep -x lsbx-kill-a)"; echo "any=$?"
 kill -USR1 %1 2147483000; echo "usr1=$?"
-kill -9 %1; wait`)
+kill -sKILL -- %1; echo "jobkill=$?"; wait`)
 	if err != nil {
 		t.Fatalf("err=%v out=%q", err, out)
 	}
-	for _, want := range []string{"(2147483000) - No such process", "any=0", "can only be sent", "usr1=1"} {
+	for _, want := range []string{"(2147483000) - No such process", "any=0", "can only be sent", "usr1=1", "jobkill=0"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status: output %q lacks %q", out, want)
 		}
@@ -241,7 +251,20 @@ func TestKill_ForeignProcessRefused(t *testing.T) {
 	if err := syscall.Kill(pid, 0); err != nil {
 		t.Fatalf("foreign process %d was signaled: %v", pid, err)
 	}
-	out, err := runIn(t, s, dir, "pkill -f 'sleep 60'; echo pkill=$?; killall -q sleep; echo killall=$?")
+
+	// A child lite-sandbox runs for itself (git config, go env) is below it
+	// but not a command's: refused too.
+	helper := exec.Command("sleep", "60")
+	if err := helper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { helper.Process.Kill(); helper.Wait() })
+	out, err := runIn(t, s, dir, "kill "+strconv.Itoa(helper.Process.Pid))
+	if err == nil || !strings.Contains(out, "Operation not permitted") {
+		t.Errorf("own helper: expected Operation not permitted, got err=%v out=%q", err, out)
+	}
+
+	out, err = runIn(t, s, dir, "pkill -f 'sleep 60'; echo pkill=$?; killall -q sleep; echo killall=$?")
 	if err != nil {
 		t.Fatalf("err=%v out=%q", err, out)
 	}
@@ -320,6 +343,16 @@ func TestSignalCommands_NotWrappable(t *testing.T) {
 func TestOSSandboxKill(t *testing.T) {
 	requireOSSandbox(t)
 	s, dir := signalTestSandbox(t, "lsbx-os-kill", true)
+
+	// Before any command has started the worker, a host PID already reads
+	// as no process (Linux: its commands will see only its namespace).
+	if runtime.GOOS == "linux" {
+		out, err := runIn(t, s, dir, "kill -0 "+strconv.Itoa(os.Getpid()))
+		if err == nil || !strings.Contains(out, "No such process") {
+			t.Errorf("host PID before the worker: err=%v out=%q", err, out)
+		}
+	}
+
 	out, err := runIn(t, s, dir, `./lsbx-os-kill 30 & sleep 0.3
 pid=$(pgrep -x lsbx-os-kill); echo "pid=$pid"
 kill "$pid"; echo "kill=$?"; wait

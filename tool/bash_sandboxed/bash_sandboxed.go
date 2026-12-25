@@ -1923,6 +1923,9 @@ func (s *Sandbox) execOnHost(ctx context.Context, args []string, injectDockerPro
 		fmt.Fprintf(hc.Stderr, "%v\n", err)
 		return interp.ExitStatus(127)
 	}
+	// What kill, pkill, and killall may signal on the host (readProcView).
+	hostCommands.Store(cmd.Process.Pid, struct{}{})
+	defer hostCommands.Delete(cmd.Process.Pid)
 	var finished atomic.Bool
 	// Cancellation mirrors interp.DefaultExecHandler(gracefulKillTimeout):
 	// SIGINT, then SIGKILL after the grace period — for a background run's

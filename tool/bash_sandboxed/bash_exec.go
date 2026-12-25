@@ -808,13 +808,14 @@ func (s *Sandbox) buildSecurityHandlers(readAllowedPaths, writeAllowedPaths []st
 						return nil, err
 					}
 				}
-				// The interpreter's kill reaches only its jobs; one given
-				// a process ID runs as runKill instead, through the
-				// ExecHandler, which signals the sandbox's own processes
-				// and still runs the builtin for any job operands.
-				// A function named kill comes first, as in bash, unless
-				// `builtin kill` or `command kill` skips it.
-				if inner := invokedBuiltin(args); len(inner) > 0 && inner[0] == "kill" && killBuiltinTakesPIDs(inner) && (len(args) != len(inner) || !declaresFunc(ctx, "kill")) {
+				// The interpreter's kill reaches only its jobs; kill runs
+				// as runKill instead, through the ExecHandler, which
+				// signals the sandbox's own processes and runs the
+				// builtin for any job operands.
+				// A function the script declares under the name called
+				// (kill, or command or builtin in front of it) is left to
+				// run, as in bash; `builtin kill` skips one named kill.
+				if inner := invokedBuiltin(args); len(inner) > 0 && inner[0] == "kill" && killRunsHere(inner) && !declaresFunc(ctx, args[0]) {
 					return append([]string{killSentinel}, inner[1:]...), nil
 				}
 			}

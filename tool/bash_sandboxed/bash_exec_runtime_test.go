@@ -26,8 +26,14 @@ func runCallHandlerOnly(t *testing.T, s *Sandbox, useOSSandbox bool, command str
 		interp.StdIO(nil, &stderr, &stderr),
 	}
 	opts = append(opts, s.buildSecurityHandlers([]string{dir}, []string{dir}, useOSSandbox)...)
-	// Later options win, so this replaces the dispatching ExecHandler.
-	opts = append(opts, interp.ExecHandler(func(ctx context.Context, args []string) error { return nil }))
+	// Later options win, so this replaces the dispatching ExecHandler; a
+	// kill the CallHandler handed to runKill still runs.
+	opts = append(opts, interp.ExecHandler(func(ctx context.Context, args []string) error {
+		if len(args) > 0 && args[0] == killSentinel {
+			return s.runKill(ctx, args)
+		}
+		return nil
+	}))
 	r, err := interp.New(opts...)
 	if err != nil {
 		t.Fatalf("interp.New: %v", err)
@@ -38,8 +44,8 @@ func runCallHandlerOnly(t *testing.T, s *Sandbox, useOSSandbox bool, command str
 
 // TestRuntime_JobControlBuiltins: the interpreter's kill, jobs, disown, and
 // umask pass the CallHandler with or without the OS sandbox, and a kill given
-// a process ID is handed to runKill (through the ExecHandler, replaced by a
-// no-op here), never to the builtin. The static-only TestValidate_ProcessControl
+// a process ID is handed to runKill (through the ExecHandler), never to the
+// builtin. The static-only TestValidate_ProcessControl
 // cannot observe either.
 func TestRuntime_JobControlBuiltins(t *testing.T) {
 	for _, useOSSandbox := range []bool{false, true} {
