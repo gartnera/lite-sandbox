@@ -259,9 +259,28 @@ func TestKill_ForeignProcessRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { helper.Process.Kill(); helper.Wait() })
-	out, err := runIn(t, s, dir, "kill "+strconv.Itoa(helper.Process.Pid))
+	hpid := strconv.Itoa(helper.Process.Pid)
+	out, err := runIn(t, s, dir, "kill "+hpid)
 	if err == nil || !strings.Contains(out, "Operation not permitted") {
 		t.Errorf("own helper: expected Operation not permitted, got err=%v out=%q", err, out)
+	}
+
+	// A host command's entry counts only for the process that has its start
+	// time: one that took the PID since gets nothing from it.
+	start, err := proctree.StartTime(helper.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostCommands.Store(helper.Process.Pid, start+1)
+	out, err = runIn(t, s, dir, "kill -0 "+hpid)
+	if err == nil || !strings.Contains(out, "Operation not permitted") {
+		t.Errorf("stale host command: expected Operation not permitted, got err=%v out=%q", err, out)
+	}
+	hostCommands.Store(helper.Process.Pid, start)
+	out, err = runIn(t, s, dir, "kill -0 "+hpid)
+	hostCommands.Delete(helper.Process.Pid)
+	if err != nil {
+		t.Errorf("host command: expected kill -0 to succeed, got err=%v out=%q", err, out)
 	}
 
 	out, err = runIn(t, s, dir, "pkill -f 'sleep 60'; echo pkill=$?; killall -q sleep; echo killall=$?")
@@ -350,6 +369,17 @@ func TestOSSandboxKill(t *testing.T) {
 		out, err := runIn(t, s, dir, "kill -0 "+strconv.Itoa(os.Getpid()))
 		if err == nil || !strings.Contains(out, "No such process") {
 			t.Errorf("host PID before the worker: err=%v out=%q", err, out)
+		}
+		// lite-sandbox's own helper, below it but not the sandbox's: not
+		// there either, rather than refused.
+		helper := exec.Command("sleep", "60")
+		if err := helper.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { helper.Process.Kill(); helper.Wait() })
+		out, err = runIn(t, s, dir, "kill -0 "+strconv.Itoa(helper.Process.Pid))
+		if err == nil || !strings.Contains(out, "No such process") {
+			t.Errorf("helper PID under the namespace: err=%v out=%q", err, out)
 		}
 	}
 

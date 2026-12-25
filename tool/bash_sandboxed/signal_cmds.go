@@ -48,16 +48,21 @@ var processSignalCommands = map[string]bool{
 	"killall": true,
 }
 
-// hostCommands holds the PIDs of the commands execOnHost is running.
-var hostCommands sync.Map // int -> struct{}
+// hostCommands holds the commands execOnHost is running: PID -> start time
+// (proctree.Start). An entry outlives the process by as long as the command's
+// output takes to drain (cmd.WaitDelay), so the start time tells it from a
+// process that took its PID since.
+var hostCommands sync.Map // int -> uint64
 
-func hostCommandPIDs() []int {
-	var out []int
-	hostCommands.Range(func(k, _ any) bool {
-		out = append(out, k.(int))
-		return true
-	})
-	return out
+// registerHostCommand records pid, a command execOnHost started and has not
+// waited for (so not yet reaped), and returns the call that removes it.
+func registerHostCommand(pid int) func() {
+	start, err := proctree.StartTime(pid)
+	if err != nil {
+		return func() {} // not signalable: fails closed
+	}
+	hostCommands.Store(pid, start)
+	return func() { hostCommands.Delete(pid) }
 }
 
 // killSentinel is the command name the CallHandler gives a kill builtin call
@@ -210,20 +215,27 @@ func (s *Sandbox) readProcView() (*procView, error) {
 			}
 		}
 	}
-	for pid, p := range t.Procs {
-		if !handled[pid] {
-			v.pid[pid] = pid
-			v.pgid[pid] = p.PGID
-		}
-	}
 	// Outside the workers, only what the sandbox's commands run on the host
 	// (execOnHost) and their descendants: not lite-sandbox's own helpers
 	// (git config, go env, an approved lite-sandbox config change).
-	for _, root := range hostCommandPIDs() {
-		for _, pid := range t.Subtree(root) {
+	hostCommands.Range(func(k, start any) bool {
+		root := t.Procs[k.(int)]
+		if root == nil || root.Start != start.(uint64) {
+			return true // gone, or another process has the PID now
+		}
+		for _, pid := range t.Subtree(root.PID) {
 			if !handled[pid] {
 				v.allowed[pid] = true
 			}
+		}
+		return true
+	})
+	for pid, p := range t.Procs {
+		// Under a PID namespace the rest are not there for the sandbox's
+		// commands, so not found rather than refused (missing).
+		if !handled[pid] && (!v.nsView || v.allowed[pid]) {
+			v.pid[pid] = pid
+			v.pgid[pid] = p.PGID
 		}
 	}
 	return v, nil

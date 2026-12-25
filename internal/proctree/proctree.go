@@ -144,6 +144,16 @@ func sameProcess(p *Proc) bool {
 	return err == nil && now.Start == p.Start
 }
 
+// StartTime returns the start time of process pid, in the units of
+// Proc.Start, to tell it later from a process that reuses its PID.
+func StartTime(pid int) (uint64, error) {
+	p, err := current(pid)
+	if err != nil {
+		return 0, err
+	}
+	return p.Start, nil
+}
+
 // Alive reports whether p is still running: its PID still names it, and it
 // has not exited to a zombie waiting for its parent to reap it.
 func Alive(p *Proc) bool {
