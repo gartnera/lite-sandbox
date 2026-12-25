@@ -27,6 +27,7 @@ func newOSSandboxForTest(t *testing.T, workDir string) *Sandbox {
 // real OS sandbox worker and reads its output and exit code back.
 func TestOSSandboxBackgroundExecuteAndOutput(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	tmpDir := t.TempDir()
 	s := newOSSandboxForTest(t, tmpDir)
 
@@ -76,6 +77,7 @@ func TestOSSandboxBackgroundExecuteAndOutput(t *testing.T) {
 // in the sandbox each iteration, so the worker's kill path is exercised.
 func TestOSSandboxBackgroundKill(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	tmpDir := t.TempDir()
 	s := newOSSandboxForTest(t, tmpDir)
 

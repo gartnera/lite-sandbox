@@ -2,6 +2,8 @@ package mockedserver
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +36,7 @@ const configRequest = "lite-sandbox config commands allow make"
 // other names.
 func TestClaudeCodeConfigRequest(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	for _, setup := range []struct {
 		name   string
 		plugin bool
@@ -43,6 +46,7 @@ func TestClaudeCodeConfigRequest(t *testing.T) {
 		{"plugin", true, claudePluginSandboxTool},
 	} {
 		t.Run(setup.name, func(t *testing.T) {
+			t.Parallel()
 			testClaudeCodeConfigRequest(t, setup.tool, setup.plugin)
 		})
 	}
@@ -55,6 +59,7 @@ func testClaudeCodeConfigRequest(t *testing.T, tool string, plugin bool) {
 	}
 
 	t.Run("declined", func(t *testing.T) {
+		t.Parallel()
 		run := runConfigRequest(t, calls, false, plugin)
 		results := lastResults(t, run.model)
 		if len(results) != len(calls) {
@@ -73,6 +78,7 @@ func testClaudeCodeConfigRequest(t *testing.T, tool string, plugin bool) {
 	})
 
 	t.Run("approved", func(t *testing.T) {
+		t.Parallel()
 		run := runConfigRequest(t, calls, true, plugin)
 		results := lastResults(t, run.model)
 		if len(results) != len(calls) {
@@ -169,10 +175,18 @@ func runConfigRequest(t *testing.T, calls []mockmodel.ToolCall, approve, plugin 
 // differ from the test's spelling (/var against /private/var on macOS).
 func allowsMake(t *testing.T, configPath, project string) bool {
 	t.Helper()
-	t.Setenv("LITE_SANDBOX_CONFIG", configPath)
-	cfg, err := config.Load()
+	// Read and parse the file directly rather than pointing config.Load at it
+	// through LITE_SANDBOX_CONFIG: t.Setenv cannot be used in parallel tests.
+	data, err := os.ReadFile(configPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
 	if err != nil {
-		t.Fatalf("load %s: %v", configPath, err)
+		t.Fatalf("read %s: %v", configPath, err)
+	}
+	cfg, err := config.Parse(data)
+	if err != nil {
+		t.Fatalf("parse %s: %v", configPath, err)
 	}
 	want := realPath(project)
 	for _, o := range cfg.Overrides {

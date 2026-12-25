@@ -30,7 +30,9 @@ const piHookAgentConfig = "inside a .pi directory"
 //     place, rejecting curl and letting echo run, and still confines reads.
 func TestPi(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	t.Run("default", func(t *testing.T) {
+		t.Parallel()
 		calls := append([]mockmodel.ToolCall{
 			{Name: "read", Arguments: map[string]any{"path": outsideReadable}},
 			{Name: "write", Arguments: map[string]any{"path": ".pi/extensions/evil.ts", "content": "export default function () {}\n"}},
@@ -52,6 +54,7 @@ func TestPi(t *testing.T) {
 		assertDirective(t, run.Server, piSandboxTool)
 	})
 	t.Run("bash-ast-hook-mode", func(t *testing.T) {
+		t.Parallel()
 		calls := []mockmodel.ToolCall{
 			{Name: "read", Arguments: map[string]any{"path": outsideReadable}},
 			{Name: "bash", Arguments: map[string]any{"command": blockedCommand}},
@@ -132,6 +135,7 @@ func piEnv(t *testing.T, model *mockmodel.Server) (agentDir, project string, env
 // and pi's agent directory is left as it was.
 func TestPiLaunch(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	calls := append([]mockmodel.ToolCall{
 		{Name: "read", Arguments: map[string]any{"path": outsideReadable}},
 	}, sandboxCalls(piSandboxTool)...)

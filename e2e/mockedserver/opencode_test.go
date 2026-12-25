@@ -21,6 +21,7 @@ const opencodeSandboxTool = "lite-sandbox_bash"
 // opencode has no hook protocol, so there is a single install mode.
 func TestOpencode(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 
 	calls := sandboxCalls(opencodeSandboxTool)
 	model := startModel(t, calls)
@@ -91,6 +92,7 @@ func opencodeEnv(t *testing.T, model *mockmodel.Server, extra map[string]any) (c
 // theirs).
 func TestOpencodeLaunch(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	calls := sandboxCalls(opencodeSandboxTool)
 	model := startModel(t, calls)
 	const instructionsMarker, agentsMarker = "USER-INSTRUCTIONS-MARKER", "USER-AGENTS-MARKER"
