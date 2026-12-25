@@ -50,6 +50,7 @@ func grokShell(command string) mockmodel.ToolCall {
 // session: with it turned off, the hook no longer runs.
 func TestGrok(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	for _, mode := range []struct {
 		name  string
 		flags []string
@@ -57,13 +58,17 @@ func TestGrok(t *testing.T) {
 		{"plugin", nil},
 		{"plugin=false", []string{"--plugin=false"}},
 	} {
-		t.Run(mode.name, func(t *testing.T) { testGrokModes(t, mode.flags) })
+		t.Run(mode.name, func(t *testing.T) {
+			t.Parallel()
+			testGrokModes(t, mode.flags)
+		})
 	}
 	// A [plugins].disabled entry turns the plugin off (`grok plugin disable`
 	// only manages plugins installed with `grok plugin install`): the
 	// built-in shell is then left to the permission deny rule, and the file
 	// tools to Grok, so the read outside the project goes through.
 	t.Run("plugin disabled", func(t *testing.T) {
+		t.Parallel()
 		calls := []mockmodel.ToolCall{{Name: "read_file", Arguments: map[string]any{"target_file": outsideReadable}}}
 		model := runGrokConfigured(t, calls, func(t *testing.T, grokHome string, environ []string) {
 			path := filepath.Join(grokHome, "config.toml")
@@ -82,6 +87,7 @@ func TestGrok(t *testing.T) {
 
 func testGrokModes(t *testing.T, flags []string) {
 	t.Run("default", func(t *testing.T) {
+		t.Parallel()
 		calls := append([]mockmodel.ToolCall{
 			grokShell("echo built-in-shell"),
 			{Name: "read_file", Arguments: map[string]any{"target_file": outsideReadable}},
@@ -101,6 +107,7 @@ func testGrokModes(t *testing.T, flags []string) {
 		assertDirective(t, model.Server, "lite-sandbox__bash")
 	})
 	t.Run("bash-ast-hook-mode", func(t *testing.T) {
+		t.Parallel()
 		calls := []mockmodel.ToolCall{
 			{Name: "read_file", Arguments: map[string]any{"target_file": outsideReadable}},
 			grokShell(blockedCommand),
@@ -117,6 +124,7 @@ func testGrokModes(t *testing.T, flags []string) {
 		assertResult(t, results, 2, allowedOutput)
 	})
 	t.Run("hook fails closed", func(t *testing.T) {
+		t.Parallel()
 		// The hook is all that confines Grok's file tools, so it is registered
 		// with "failClosed": true. Point it at a binary that doesn't exist:
 		// the read outside the project must be refused rather than run.

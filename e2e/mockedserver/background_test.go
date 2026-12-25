@@ -59,8 +59,10 @@ var backgroundAgents = []backgroundAgent{
 // background commands as tasks is not.
 func TestBackgroundCommands(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	for _, agent := range backgroundAgents {
 		t.Run(agent.name, func(t *testing.T) {
+			t.Parallel()
 			prefix := strings.TrimSuffix(agent.tool, "bash")
 			listShells, killShell := prefix+"list_shells", prefix+"kill_shell"
 			calls := []mockmodel.ToolCall{

@@ -83,6 +83,7 @@ func assertOpencodeV2Conversation(t *testing.T, output string, model *mockmodel.
 // service).
 func TestOpencodeV2(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 
 	calls := opencodeV2Calls(t)
 	model := startModel(t, calls)
@@ -110,6 +111,7 @@ func TestOpencodeV2(t *testing.T) {
 // read) until the sandbox has connected, and the Code Mode calls follow.
 func TestOpencodeV2Launch(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 
 	project := newProject(t)
 	calls := append([]mockmodel.ToolCall{{Name: "read", Arguments: map[string]string{"path": project}}}, opencodeV2Calls(t)...)

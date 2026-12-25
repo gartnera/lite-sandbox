@@ -71,6 +71,7 @@ func agySandboxCalls(server string) []mockmodel.ToolCall {
 // Antigravity has no --bash-ast-hook-mode (install skips it).
 func TestAntigravity(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		flags  []string
@@ -83,6 +84,7 @@ func TestAntigravity(t *testing.T) {
 		{"plugin=false always-load=false", []string{"--plugin=false", "--always-load=false"}, agySettingsServer, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			project := newProject(t)
 			agentsHook := filepath.Join(project, ".agents", "hooks.json")
 			calls := append([]mockmodel.ToolCall{
@@ -131,6 +133,7 @@ func TestAntigravity(t *testing.T) {
 // tools loaded eagerly and, with --always-load=false, through call_mcp_tool.
 func TestAntigravityWorkspace(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		flags  []string
@@ -141,6 +144,7 @@ func TestAntigravityWorkspace(t *testing.T) {
 		{"plugin=false", []string{"--plugin=false"}, agySettingsServer},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			project := newProject(t)
 			tools := agySandboxTools(tc.server)
 			var calls []mockmodel.ToolCall
@@ -177,6 +181,7 @@ func TestAntigravityWorkspace(t *testing.T) {
 // inside the workspace, goes through.
 func TestAntigravityPluginDisabled(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	project := newProject(t)
 	agentsHook := filepath.Join(project, ".agents", "hooks.json")
 	calls := []mockmodel.ToolCall{{Name: "write_file", Arguments: map[string]any{"Path": agentsHook, "Content": "{}"}}}
