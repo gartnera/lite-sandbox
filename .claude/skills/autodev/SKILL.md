@@ -37,13 +37,27 @@ activity.
 
   Whenever you stop with the PR still open, turn off its auto-merge first, so
   it can't merge later with nobody watching.
-- **Stay in scope.** If you find an unrelated problem that doesn't block this
-  change (a bug, a flaky test, stale docs, a lint nit in code you didn't
-  touch), don't fix it. File it as a GitHub issue (see
-  [Filing issues](#filing-issues)) and link it from the PR. Fix an unrelated
-  problem only when it blocks this change, for example a test broken on `main`
-  that fails this PR's CI. Then make the fix a separate commit and explain it
-  in the PR.
+- **Pre-existing and unrelated problems.** When you find a confirmed problem
+  this change didn't cause (a bug, a flaky test, stale docs, a lint nit in
+  code you didn't touch), first search for it as in
+  [Filing issues](#filing-issues) step 1. Then decide:
+  1. **Fix it in this PR, whatever its size,** if the requested change needs
+     it to be coherent: it's in the subsystem you're changing, and leaving it
+     would make the change incomplete, inconsistent, or wrong. Do the same if
+     it blocks this change, for example a test broken on `main` that fails
+     this PR's CI.
+  2. **Otherwise, fix it in this PR** if the fix changes fewer than 40 lines
+     (added plus removed, tests and docs included). If it grows to 40 lines or
+     more while you write it, drop it and go to 3.
+  3. **Otherwise, file it** as a GitHub issue (see
+     [Filing issues](#filing-issues)) and link it from the PR.
+
+  These are *side fixes*. When an open PR already fixes the problem, link it
+  instead of fixing the problem again; if the problem blocks this change, wait
+  for that PR to merge and rebase onto it. Don't make a rule 2 fix for a
+  problem whose issue was closed as not planned. Put each side fix in its own
+  commit, list it in the PR, and add `Closes #<n>` for the open issue it
+  resolves (for an issue closed as a duplicate, the issue it duplicates).
 - **Follow the project rules.** Follow `CLAUDE.md`. In particular, keep
   `docs/` in sync with behavior, read the local `man` page of any command
   whose parsing you change, and follow *Adding or changing a command* in
@@ -52,8 +66,8 @@ activity.
   or rewrite anyone else's branch. Never push an empty commit or close and
   reopen a PR to restart CI.
 - **Keep a running log** of what you ran, what review found, how you triaged
-  it, and which issues you filed. The PR body and the final report come from
-  it.
+  it, which side fixes you made, and which issues you filed. The PR body and
+  the final report come from it.
 
 ## 1. Develop
 
@@ -94,15 +108,15 @@ they apply:
 If a suite can't run here (a missing tool, a blocked network), note it in the
 PR and rely on CI. Fix every failure before you move on. If a failure looks
 unrelated to your change, check it against `main`. If it fails there too, it's
-an unrelated problem: report it as in [Filing issues](#filing-issues), and fix
-it only if it blocks this change.
+a pre-existing problem: handle it as the ground rules say, as a side fix or
+an issue.
 
 ## 3. Commit and rebase
 
 Commit with an imperative, specific title in the style of `git log`, and
 explain the why in the body. Use one logical commit for the change and
-separate commits for any blocking fixes. Rebase onto the latest `main`,
-resolving conflicts by keeping both sides' intent. After a non-trivial
+a separate commit for each side fix. Rebase onto the latest `main`, resolving
+conflicts by keeping both sides' intent. After a non-trivial
 conflict, rerun step 2.
 
 ## 4. Code review
@@ -117,17 +131,18 @@ Put each finding in exactly one bucket and log it:
 
 | Bucket | When | Action |
 | --- | --- | --- |
-| **Fix** | It's real, and it's in code this change adds or alters, or caused by it | Fix it in this PR |
+| **Fix** | It's real, and this change introduced it | Fix it in this PR |
 | **Reject** | It's a false positive, or it contradicts the documented design | Log one line on why |
-| **Issue** | It's real, but it's pre-existing or unrelated and doesn't block this change | Report it as in [Filing issues](#filing-issues); don't fix it |
+| **Side fix** | It's real and pre-existing or unrelated, and the ground rules say to fix it here: needed for coherence, blocking, or under 40 lines | Fix it in this PR, in its own commit |
+| **Issue** | It's real and pre-existing or unrelated, and none of those apply | Report it as in [Filing issues](#filing-issues); don't fix it |
 
 Check a finding against the code before you act on it. Reviewers can be wrong.
 
 ## 6. Fix
 
-Apply the **Fix** findings. Rerun step 2, commit, and rebase again. If the
-fixes were substantial, run step 4 once more on the new diff. Do at most two
-code review rounds, then proceed.
+Apply the **Fix** and **Side fix** findings. Rerun step 2, commit, and rebase
+again. If the fixes were substantial, run step 4 once more on the new diff.
+Do at most two code review rounds, then proceed.
 
 ## 7. Security review (only when the change touches the security boundary)
 
@@ -154,16 +169,22 @@ template, follow its headings. Otherwise use:
 - **Review:** what the code review and the security review found, each
   separately: findings fixed, findings rejected with reasons, and links to the
   issues you filed. If you skipped the security review, say so.
+- **Side fixes:** each pre-existing or unrelated problem you fixed, and which
+  rule allowed it (coherence, blocking, or under 40 lines). Leave the heading
+  out if there are none.
 - **Assumptions:** how you read anything ambiguous in the request.
 
 If the request names a GitHub issue, or an open issue already describes the
 work, add `Closes #<n>` to the PR description so the merge closes the issue.
-Don't use a closing keyword for issues the PR only touches on or that you
-filed during this run.
+Also add one for each open issue a side fix resolves. Don't use a
+closing keyword for issues the PR only touches on or that you filed during
+this run.
 
 Add **exactly one** `release:*` label: `release:minor` for a feature,
 `release:patch` for a fix or refactor, `release:skip` for a docs-only,
-CI-only or tests-only change, `release:major` for a breaking change. Then
+CI-only or tests-only change, `release:major` for a breaking change. Label
+the whole PR, side fixes included: a docs change with a side fix to code is
+not docs-only. Then
 enable auto-merge right away (step 9).
 
 ## 9. Auto-merge and watch
@@ -188,25 +209,26 @@ enable auto-merge right away (step 9).
   dropped. If the failure can't be reproduced here (for
   example, it only happens on macOS), reason from the log and say so in the
   PR. If a failure is unrelated to the diff and looks flaky, rerun the failed
-  jobs once. If it fails again, report it as in
-  [Filing issues](#filing-issues).
+  jobs once. If a required check fails again, the failure blocks this PR:
+  fix it as a side fix. Otherwise handle it as the ground rules say.
 - **Merge conflict:** rebase onto `main`, resolve, rerun step 2, and push.
 - **Review comments from people:** triage them as in step 5. While you work
-  on a **Fix**, turn off auto-merge so the PR can't merge without it, and
-  turn it back on once the fix is pushed. Reply to the ones you reject with
+  on a **Fix** or **Side fix**, turn off auto-merge so the PR can't merge
+  without it, and turn it back on once the fix is pushed. Reply to the ones you reject with
   the reason. Don't resolve or dismiss anyone else's review.
 - If the same failure survives three fix attempts, stop. Disable auto-merge,
   leave the PR open, and report what you tried.
 
 After the merge, check that CI and the release on `main` pass for the merge
-commit, and that any issue the PR closes is closed. If this change broke `main`, start a new autodev run to fix it
-forward.
+commit, and that any issue the PR closes is closed. If this change broke
+`main`, start a new autodev run to fix it forward.
 
 ## Filing issues
 
 Never file an issue without searching first. Parallel autodev runs review
 neighboring code and tend to find the same problems, so duplicates are easy
-to create. For each unrelated, non-blocking problem:
+to create. Search for every pre-existing or unrelated problem you find; file
+an issue only for one the ground rules don't let you fix here:
 
 1. **Search** the repository's issues, open and closed, and its open pull
    requests. Run several searches, not one: the command or function name, the
@@ -216,7 +238,8 @@ to create. For each unrelated, non-blocking problem:
 2. **If an existing issue or PR covers it**, don't file a new one:
    - open issue: comment only if you have new information, such as another
      trigger, a reproduction, or a `path:line` it doesn't name;
-   - closed as fixed, but the problem is back on `main`: file a new issue
+   - closed as fixed, but the problem is back on `main`: side-fix it if the
+     ground rules allow, linking the old issue; otherwise file a new issue
      that links the old one and says it regressed;
    - closed as not planned or as a duplicate: respect that decision and
      don't refile it;
@@ -229,7 +252,8 @@ to create. For each unrelated, non-blocking problem:
    - what's wrong and where, as `path:line` on `main`;
    - how to reproduce it, or the evidence;
    - related issues you found but judged different, and why;
-   - why it's out of scope for the autodev PR, with a link to the PR.
+   - why it's out of scope for the autodev PR (not needed by the change, not
+     blocking, and a fix of 40 lines or more), with a link to the PR.
 4. Link the issue from the PR's **Review** section and list it in the final
    report, marking which issues you filed and which already existed.
 
@@ -244,5 +268,6 @@ When the PR merges, or when you stop, give the user:
 - what changed, in two or three lines;
 - what you tested locally, and what CI covered;
 - the review findings and how you triaged them;
+- the side fixes you made, and which rule allowed each;
 - the issues you filed, and the existing issues you linked or commented on;
 - anything still unresolved.
