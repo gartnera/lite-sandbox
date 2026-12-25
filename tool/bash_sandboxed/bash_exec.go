@@ -479,6 +479,11 @@ const execArgvMaxDepth = 4
 // interpreter's OS-call authorization. depth counts shebang re-dispatches (see
 // the script branch).
 func (s *Sandbox) execArgv(ctx context.Context, args []string, useOSSandbox bool, readAllowedPaths, writeAllowedPaths []string, sets resolvedPathSets, depth int) error {
+	// A kill builtin call with process-ID operands, which the CallHandler
+	// renamed (see killSentinel); its gates ran there, as the builtin's.
+	if len(args) > 0 && args[0] == killSentinel {
+		return s.runKill(ctx, args)
+	}
 	// A blocked variable set where the static check could not name it
 	// (export "PATH=...", read PATH under set -a) is refused here, before
 	// the command is looked up in, or inherits, the changed environment.
@@ -516,8 +521,11 @@ func (s *Sandbox) execArgv(ctx context.Context, args []string, useOSSandbox bool
 	// Process-control commands (kill, pkill) are permitted only when
 	// the OS sandbox is active, where they are contained.
 	osOnly := osSandboxOnlyCommands[cmdName] && useOSSandbox
+	// pkill and killall run in-process (their commandSpec's run), over the
+	// sandbox's own processes, with or without the OS sandbox.
+	signalCmd := processSignalCommands[cmdName]
 	bareScript := s.bareAllowsScript(cmdName, interp.HandlerCtx(ctx).Dir)
-	if !s.commandWhitelisted(cmdName) && !s.extraAllowsArgs(cmdName, args[1:]) && !bareScript && !osOnly && !askApproved {
+	if !s.commandWhitelisted(cmdName) && !s.extraAllowsArgs(cmdName, args[1:]) && !bareScript && !osOnly && !signalCmd && !askApproved {
 		// Whitelist and local-binary gates are allowlist-only rules: in
 		// denylist/open mode the finding is audited and the command runs.
 		var gateErr error
@@ -796,6 +804,13 @@ func (s *Sandbox) buildSecurityHandlers(readAllowedPaths, writeAllowedPaths []st
 					if err := s.checkBuiltin(ctx, inner, useOSSandbox); err != nil {
 						return nil, err
 					}
+				}
+				// The interpreter's kill reaches only its jobs; one given
+				// a process ID runs as runKill instead, through the
+				// ExecHandler, which signals the sandbox's own processes
+				// and still runs the builtin for any job operands.
+				if inner := invokedBuiltin(args); len(inner) > 0 && inner[0] == "kill" && killBuiltinTakesPIDs(inner) {
+					return append([]string{killSentinel}, inner[1:]...), nil
 				}
 			}
 			return args, nil

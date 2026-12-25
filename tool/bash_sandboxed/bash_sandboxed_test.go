@@ -621,13 +621,15 @@ esac
 	}
 }
 
-// TestValidate_ProcessControlGatedOnOSSandbox: pkill, and kill as a host
-// program (under a wrapper), signal any process, so they are allowed only
-// under the OS sandbox, which confines them to its own processes. A direct
-// kill is the interpreter's builtin, which reaches only the shell's own jobs
-// (see TestRuntime_JobControlBuiltins), and is allowed either way, except
-// where the real bash runs the command (--bash-ast-hook-mode).
-func TestValidate_ProcessControlGatedOnOSSandbox(t *testing.T) {
+// TestValidate_ProcessControl: pkill and killall run in-process, over the
+// sandbox's own processes (signal_cmds.go), so they are allowed with or
+// without the OS sandbox; kill is the interpreter's builtin, whose process-ID
+// operands the sandbox signals the same way (see TestKill_SandboxProcess).
+// Under a wrapper the host's programs would run, able to signal anything, so
+// the wrapped forms are refused. Where the real bash runs the command
+// (--bash-ast-hook-mode) none of this is the sandbox's: kill is held to the
+// whitelist, and pkill and killall to the OS sandbox.
+func TestValidate_ProcessControl(t *testing.T) {
 	validate := func(s *Sandbox, cmd string) error {
 		t.Helper()
 		f, err := ParseBash(cmd)
@@ -636,8 +638,9 @@ func TestValidate_ProcessControlGatedOnOSSandbox(t *testing.T) {
 		}
 		return s.validate(f)
 	}
-	gated := []string{"pkill -f myserver"}
-	builtins := []string{
+	allowed := []string{
+		"pkill -f myserver",
+		"killall nginx",
 		"kill 1234",
 		"kill -9 1234",
 		"sleep 1 & kill $!",
@@ -645,42 +648,28 @@ func TestValidate_ProcessControlGatedOnOSSandbox(t *testing.T) {
 		"sleep 1 & jobs; disown -a",
 		"umask 077; umask",
 	}
-	wrapped := []string{"env kill 1234", "echo 1234 | xargs kill", "timeout 5 kill 1234"}
+	wrapped := []string{"env kill 1234", "echo 1234 | xargs kill", "timeout 5 kill 1234", "xargs pkill", "env killall x"}
 
-	t.Run("without os sandbox", func(t *testing.T) {
-		s := newTestSandbox()
-		for _, cmd := range append(gated, wrapped...) {
-			if err := validate(s, cmd); err == nil {
-				t.Errorf("expected %q to be blocked without OS sandbox, but it was allowed", cmd)
+	for name, s := range map[string]*Sandbox{"without os sandbox": newTestSandbox(), "with os sandbox": newTestSandboxWithOSSandbox()} {
+		t.Run(name, func(t *testing.T) {
+			for _, cmd := range allowed {
+				if err := validate(s, cmd); err != nil {
+					t.Errorf("expected %q to be allowed, got: %v", cmd, err)
+				}
 			}
-		}
-		for _, cmd := range builtins {
-			if err := validate(s, cmd); err != nil {
-				t.Errorf("expected builtin %q to be allowed, got: %v", cmd, err)
+			for _, cmd := range wrapped {
+				if err := validate(s, cmd); err == nil {
+					t.Errorf("expected wrapped %q to be blocked, but it was allowed", cmd)
+				}
 			}
-		}
-	})
-
-	t.Run("with os sandbox", func(t *testing.T) {
-		s := newTestSandboxWithOSSandbox()
-		for _, cmd := range append(gated, builtins...) {
-			if err := validate(s, cmd); err != nil {
-				t.Errorf("expected %q to be allowed with OS sandbox, got: %v", cmd, err)
-			}
-		}
-		// A wrapper runs the host's kill, which the static check never allows.
-		for _, cmd := range wrapped {
-			if err := validate(s, cmd); err == nil {
-				t.Errorf("expected wrapped %q to be blocked, but it was allowed", cmd)
-			}
-		}
-	})
+		})
+	}
 
 	t.Run("bash ast hook mode", func(t *testing.T) {
 		s := newTestSandbox()
 		dir := t.TempDir()
 		static := WithStaticOnly(context.Background())
-		for _, cmd := range []string{"kill 1234", "sleep 1 & kill $!", "jobs", "umask 000"} {
+		for _, cmd := range []string{"kill 1234", "sleep 1 & kill $!", "jobs", "umask 000", "pkill x", "killall x"} {
 			err := s.ValidateCommandContext(static, cmd, dir, []string{dir}, []string{dir})
 			if err == nil || !strings.Contains(err.Error(), "is not allowed") {
 				t.Errorf("expected %q to be refused where the real bash runs it, got: %v", cmd, err)
@@ -698,7 +687,6 @@ func TestValidate_BlockedCommands(t *testing.T) {
 		{"mkfs", "mkfs /dev/sda", `command "mkfs" is not allowed`},
 		{"mount", "mount /dev/sda /mnt", `command "mount" is not allowed`},
 		{"umount", "umount /mnt", `command "umount" is not allowed`},
-		{"killall", "killall nginx", `command "killall" is not allowed`},
 		{"reboot", "reboot", `command "reboot" is not allowed`},
 		{"shutdown", "shutdown now", `command "shutdown" is not allowed`},
 		{"systemctl", "systemctl stop nginx", `command "systemctl" is not allowed`},

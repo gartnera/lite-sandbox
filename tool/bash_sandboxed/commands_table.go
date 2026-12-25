@@ -66,6 +66,12 @@ func commandTable() map[string]commandSpec {
 		// exec it is a command wrapper of its own (and -o can write files),
 		// so a wrapper reaching it would run its child command unvalidated.
 		"time": {notWrappable: true},
+		// pkill and killall run in-process over the processes the sandbox
+		// started (signal_cmds.go); under a wrapper the host's would run,
+		// able to signal any process (notWrappable). Their patterns and
+		// names are not paths.
+		"pkill":   {run: runPkill, nonPathArgs: allArgsNonPaths, notWrappable: true, inProcess: true},
+		"killall": {run: runKillall, nonPathArgs: allArgsNonPaths, notWrappable: true, inProcess: true},
 
 		// Command wrappers (wrappers.go).
 		"xargs":   wrapper,

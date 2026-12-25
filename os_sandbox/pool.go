@@ -493,6 +493,7 @@ func StartWorker(ctx context.Context, opts WorkerOptions) (*Worker, error) {
 	}
 
 	slog.InfoContext(ctx, "started sandbox worker", "platform", runtime.GOOS, "pid", cmd.Process.Pid)
+	liveWorkers.Store(cmd.Process.Pid, struct{}{})
 
 	bufStdout := bufio.NewReader(stdout)
 
@@ -1137,12 +1138,35 @@ func (w *Worker) Close() error {
 			_ = w.cmd.Process.Kill()
 			<-done
 		}
+		liveWorkers.Delete(pid)
 	}
 
 	w.stdin.Close()
 	w.stdout.Close()
 
 	return nil
+}
+
+// liveWorkers holds the PID of every worker process this process started
+// and has not yet reaped, as the process directly below this one (bwrap's
+// outer process on Linux, the sandbox-exec'd worker on macOS).
+var liveWorkers sync.Map // int -> struct{}
+
+// Pid returns the PID of the worker's top process: bwrap's outer process on
+// Linux, the worker itself on macOS.
+func (w *Worker) Pid() int {
+	return w.cmd.Process.Pid
+}
+
+// WorkerPIDs returns the PIDs (as Pid reports them) of every worker this
+// process has started and not yet closed.
+func WorkerPIDs() []int {
+	var out []int
+	liveWorkers.Range(func(k, _ any) bool {
+		out = append(out, k.(int))
+		return true
+	})
+	return out
 }
 
 // IsDead returns true if the worker is known to be dead.

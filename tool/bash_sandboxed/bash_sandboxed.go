@@ -1186,7 +1186,11 @@ func (s *Sandbox) validateWithFunctionsCtx(ctx context.Context, f *syntax.File, 
 					// Not under --bash-ast-hook-mode: there the real bash runs
 					// it, whose kill signals any process.
 					jobBuiltin := jobControlBuiltins[cmdName] && !staticOnly(ctx)
-					if !s.commandWhitelisted(cmdName) && !inExtra && !declaredFuncs[cmdName] && !osOnly && !jobBuiltin && !askApproved {
+					// pkill and killall named directly run in-process,
+					// over the sandbox's own processes (signal_cmds.go);
+					// under --bash-ast-hook-mode the host's would run.
+					signalCmd := processSignalCommands[cmdName] && !staticOnly(ctx)
+					if !s.commandWhitelisted(cmdName) && !inExtra && !declaredFuncs[cmdName] && !osOnly && !jobBuiltin && !signalCmd && !askApproved {
 						// Whitelist and local-binary gates: allowlist-only rules, so
 						// in denylist/open mode this records the finding and moves on.
 						var gateErr error
@@ -1955,7 +1959,7 @@ func (s *Sandbox) execOnHost(ctx context.Context, args []string, injectDockerPro
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return interp.ExitStatus(exitErr.ExitCode())
+		return interp.ExitStatus(os_sandbox.ExitCode(exitErr))
 	}
 	return err
 }
