@@ -328,15 +328,21 @@ pkill -F pidfile x; echo "unsupported=$?"`)
 func TestKillall_SandboxProcess(t *testing.T) {
 	long := "lsbx-killall-long-name"
 	s, dir := signalTestSandbox(t, long, false)
+	// psmisc on Linux (-w waits for the process to exit), BSD on macOS (-v
+	// prints the kill).
+	opts, killed := "-v -w", "Killed lsbx-killall-lo"
+	if runtime.GOOS == "darwin" {
+		opts, killed = "-v", "kill -TERM "
+	}
 	out, err := runIn(t, s, dir, `./`+long+` 30 & sleep 0.2
-killall -v -w `+long+`; echo "killall=$?"
+killall `+opts+` `+long+`; echo "killall=$?"
 wait
 killall `+long+`; echo "none=$?"
 killall -l | grep -q KILL && echo listed`)
 	if err != nil {
 		t.Fatalf("err=%v out=%q", err, out)
 	}
-	for _, want := range []string{"Killed lsbx-killall-lo", "killall=0", "no process found", "none=1", "listed"} {
+	for _, want := range []string{killed, "killall=0", "no process found", "none=1", "listed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output %q lacks %q", out, want)
 		}
@@ -399,38 +405,43 @@ pgrep -x lsbx-os-kill || echo gone`)
 		}
 	}
 
-	// A process group, by its negated ID: each command the worker runs leads
-	// its own group.
-	out, err = runIn(t, s, dir, `./lsbx-os-kill 30 & sleep 0.3
-pid=$(pgrep -x lsbx-os-kill)
-kill -TERM -- "-$pid"; echo "kill=$?"; wait
-pgrep -x lsbx-os-kill || echo gone`)
-	if err != nil {
-		t.Fatalf("err=%v out=%q", err, out)
-	}
-	for _, want := range []string{"kill=0", "gone"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("group: output %q lacks %q", out, want)
-		}
-	}
-
 	// A host PID, outside the namespace, reads as no process at all.
 	out, err = runIn(t, s, dir, "kill -0 "+strconv.Itoa(os.Getpid()))
 	if runtime.GOOS == "linux" && (err == nil || !strings.Contains(out, "No such process")) {
 		t.Errorf("host PID under the namespace: err=%v out=%q", err, out)
 	}
 
-	// setsid -f forks: the program's parent exits and it is reparented.
-	out, err = runIn(t, s, dir, `setsid -f sleep 31.713 & sleep 0.3
+	// Linux only: on macOS the worker's commands stay in its process group
+	// (the profile denies signaling other groups), and an orphan goes to
+	// launchd, outside the tree.
+	if runtime.GOOS == "linux" {
+		// A process group, by its negated ID: each command the worker runs leads
+		// its own group.
+		out, err = runIn(t, s, dir, `./lsbx-os-kill 30 & sleep 0.3
+pid=$(pgrep -x lsbx-os-kill)
+kill -TERM -- "-$pid"; echo "kill=$?"; wait
+pgrep -x lsbx-os-kill || echo gone`)
+		if err != nil {
+			t.Fatalf("err=%v out=%q", err, out)
+		}
+		for _, want := range []string{"kill=0", "gone"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("group: output %q lacks %q", out, want)
+			}
+		}
+
+		// setsid -f forks: the program's parent exits and it is reparented.
+		out, err = runIn(t, s, dir, `setsid -f sleep 31.713 & sleep 0.3
 ps -o ppid=,args= -e | grep -q '^ *1 sleep 31.713' && echo reparented
 pkill -e -f '^sleep 31.713$'; echo "pkill=$?"; sleep 0.2
 pgrep -f '^sleep 31.713$' || echo gone`)
-	if err != nil {
-		t.Fatalf("err=%v out=%q", err, out)
-	}
-	for _, want := range []string{"reparented", "killed (pid", "pkill=0", "gone"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("reparented: output %q lacks %q", out, want)
+		if err != nil {
+			t.Fatalf("err=%v out=%q", err, out)
+		}
+		for _, want := range []string{"reparented", "killed (pid", "pkill=0", "gone"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("reparented: output %q lacks %q", out, want)
+			}
 		}
 	}
 

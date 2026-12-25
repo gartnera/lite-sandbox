@@ -960,8 +960,11 @@ func runKillall(ctx context.Context, s *Sandbox, args []string, _ execEnv) (bool
 			continue
 		}
 		pid := view.shownPID(p)
-		if dryRun {
+		// BSD killall prints the kill it is about to do for -v as for -s.
+		if dryRun || verbose && darwin {
 			fmt.Fprintf(hc.Stdout, "kill -%s %d\n", strings.TrimPrefix(unix.SignalName(sig), "SIG"), pid)
+		}
+		if dryRun {
 			for _, i := range which {
 				found[i] = true
 			}
@@ -979,7 +982,7 @@ func runKillall(ctx context.Context, s *Sandbox, args []string, _ execEnv) (bool
 		}
 		anyKilled = true
 		killed = append(killed, p)
-		if verbose {
+		if verbose && !darwin {
 			fmt.Fprintf(hc.Stderr, "Killed %s(%d) with signal %d\n", p.Comm, pid, int(sig))
 		}
 	}
