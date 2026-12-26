@@ -614,13 +614,18 @@ func askReason(prompted []string) string {
 // value of the wrong type). With no command or path to check, deferring would
 // let a large write outside the project, or a command in
 // --bash-ast-hook-mode, through unchecked — Grok's own argument parsing is
-// lenient enough that the call may still run. This is the one case the hook
-// fails closed, and only where the mode enforces the checks.
+// lenient enough that the call may still run. A read, write or delete that
+// names no path the hook reads (a key it doesn't model, and no resolvedPath)
+// is denied the same way, since unlike a search it has no harmless default.
+// This is the one case the hook fails closed, and only where the mode
+// enforces the checks.
 func denyUninspectableGrokInput(event *hook.Event) *hook.Decision {
 	if !event.FromGrok() || !hook.IsGrokTool(event.ToolName) {
 		return nil
 	}
-	if !event.ToolInputTruncated && event.ToolInput != nil {
+	pt, isPath := event.ToolInput.(*hook.PathToolInput)
+	noWritePath := isPath && pt.NeedsPath() && len(pt.PathsWith(event.ResolvedPath)) == 0
+	if !event.ToolInputTruncated && event.ToolInput != nil && !noWritePath {
 		return nil
 	}
 	if cfg, _ := config.LoadSettingsForDirectory(eventCWD(event)); cfg.EffectiveMode() == config.ModeOpen {
@@ -630,6 +635,13 @@ func denyUninspectableGrokInput(event *hook.Event) *hook.Decision {
 		return hook.NewDecision(hook.DecisionDeny, fmt.Sprintf(
 			"Blocked by lite-sandbox: this %s call is over Grok's 128 KiB hook limit, so its paths cannot be checked. "+
 				"Split it into smaller calls (e.g. write part of the file, then add the rest with edits).",
+			event.ToolName,
+		))
+	}
+	if noWritePath {
+		return hook.NewDecision(hook.DecisionDeny, fmt.Sprintf(
+			"Blocked by lite-sandbox: this %s call names no file path the sandbox can check. "+
+				"Pass the file in file_path or path.",
 			event.ToolName,
 		))
 	}
@@ -797,6 +809,14 @@ func validateBuiltinBash(event *hook.Event) *hook.Decision {
 		// Could not see the command; defer rather than guess.
 		return nil
 	}
+	// Grok's daemon-route Shell runs the command in working_directory, while
+	// the check below resolves its paths from the event's cwd.
+	if g, ok := in.(*hook.GrokShellInput); ok && g.WorkingDirectory != "" {
+		if cfg, _ := config.LoadSettingsForDirectory(eventCWD(event)); cfg.EffectiveMode() != config.ModeOpen {
+			return hook.NewDecision(hook.DecisionDeny,
+				"Blocked by lite-sandbox: working_directory is not supported; omit it and cd in the command instead.")
+		}
+	}
 
 	sb, cwd := sandboxForEvent(event)
 	if sb == nil {
@@ -868,9 +888,22 @@ func evaluatePathPolicy(event *hook.Event) *hook.Decision {
 		return evaluateApplyPatch(event, ap)
 	}
 	// Grok Build's file tools: check every spelling of the target the tool may
-	// open (see PathToolInput.Paths).
+	// open (see PathToolInput.Paths), and the path the daemon route says it
+	// opens.
 	if pt, ok := event.ToolInput.(*hook.PathToolInput); ok {
-		return evaluatePaths(event, pt.Describe(), pt.Paths(), pt.Write())
+		paths := pt.PathsWith(event.ResolvedPath)
+		if pt.Tool() == hook.GrokToolDelete {
+			// Delete removes the directory entry itself, not what a symlink
+			// there points to, so the directory holding it must be writable:
+			// ~/.bashrc -> <project>/bashrc resolves in bounds but is unlinked
+			// from $HOME.
+			for _, p := range paths {
+				if dir := filepath.Dir(p); !slices.Contains(paths, dir) {
+					paths = append(paths, dir)
+				}
+			}
+		}
+		return evaluatePaths(event, pt.Describe(), paths, pt.Write())
 	}
 	// Grok Build's image and video tools read the local files they reference.
 	if mi, ok := event.ToolInput.(*hook.MediaInput); ok {
