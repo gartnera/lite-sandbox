@@ -34,6 +34,13 @@ func withDeclaredFuncs(ctx context.Context, funcs map[string]bool) context.Conte
 	return context.WithValue(ctx, declaredFuncsKey, funcs)
 }
 
+// declaresFunc reports whether the running script declares a function named
+// name (see withDeclaredFuncs).
+func declaresFunc(ctx context.Context, name string) bool {
+	funcs, _ := ctx.Value(declaredFuncsKey).(map[string]bool)
+	return funcs[name]
+}
+
 // validateEvalText validates the script an eval is about to run: its
 // arguments joined by spaces, parsed and checked as the static pass checks a
 // command line, before the interpreter's eval builtin parses and runs the
@@ -479,6 +486,11 @@ const execArgvMaxDepth = 4
 // interpreter's OS-call authorization. depth counts shebang re-dispatches (see
 // the script branch).
 func (s *Sandbox) execArgv(ctx context.Context, args []string, useOSSandbox bool, readAllowedPaths, writeAllowedPaths []string, sets resolvedPathSets, depth int) error {
+	// A kill builtin call with process-ID operands, which the CallHandler
+	// renamed (see killSentinel); its gates ran there, as the builtin's.
+	if len(args) > 0 && args[0] == killSentinel {
+		return s.runKill(ctx, args)
+	}
 	// A blocked variable set where the static check could not name it
 	// (export "PATH=...", read PATH under set -a) is refused here, before
 	// the command is looked up in, or inherits, the changed environment.
@@ -513,11 +525,11 @@ func (s *Sandbox) execArgv(ctx context.Context, args []string, useOSSandbox bool
 	}
 	// Runtime command whitelist check — catches blocked commands
 	// introduced via source/. or other dynamic execution paths.
-	// Process-control commands (kill, pkill) are permitted only when
-	// the OS sandbox is active, where they are contained.
-	osOnly := osSandboxOnlyCommands[cmdName] && useOSSandbox
+	// pkill and killall run in-process (their commandSpec's run), over the
+	// sandbox's own processes, with or without the OS sandbox.
+	signalCmd := processSignalCommands[cmdName]
 	bareScript := s.bareAllowsScript(cmdName, interp.HandlerCtx(ctx).Dir)
-	if !s.commandWhitelisted(cmdName) && !s.extraAllowsArgs(cmdName, args[1:]) && !bareScript && !osOnly && !askApproved {
+	if !s.commandWhitelisted(cmdName) && !s.extraAllowsArgs(cmdName, args[1:]) && !bareScript && !signalCmd && !askApproved {
 		// Whitelist and local-binary gates are allowlist-only rules: in
 		// denylist/open mode the finding is audited and the command runs.
 		var gateErr error
@@ -694,10 +706,9 @@ func (s *Sandbox) checkBuiltin(ctx context.Context, args []string, useOSSandbox 
 	if err := s.report(ctx, layerRuntime, ruleCommandAsk, askErr); err != nil {
 		return err
 	}
-	osOnly := osSandboxOnlyCommands[name] && useOSSandbox
 	// Only reached for a name the interpreter runs as its builtin (or a
 	// function), so a job-control one reaches only the shell's own jobs.
-	if !s.commandWhitelisted(name) && !s.extraAllowsArgs(name, args[1:]) && !osOnly && !jobControlBuiltins[name] && !askApproved {
+	if !s.commandWhitelisted(name) && !s.extraAllowsArgs(name, args[1:]) && !jobControlBuiltins[name] && !askApproved {
 		if err := s.report(ctx, layerRuntime, ruleCommandWhitelist, commandNotAllowed(name)); err != nil {
 			return err
 		}
@@ -780,10 +791,10 @@ func (s *Sandbox) buildSecurityHandlers(readAllowedPaths, writeAllowedPaths []st
 			// and externals (IsBuiltin == false) are left untouched: functions
 			// run as user code and externals are gated by the ExecHandler.
 			//
-			// Process-control commands get the same OS-sandbox exemption as in
-			// the ExecHandler, and the interpreter's job-control builtins (kill,
-			// jobs, disown, umask) are allowed outright: they act only on the
-			// shell's own jobs and state (see jobControlBuiltins).
+			// The interpreter's job-control builtins (kill, jobs, disown,
+			// umask) are allowed outright: they act only on the shell's own
+			// jobs and state, or the sandbox's own processes (see
+			// jobControlBuiltins).
 			//
 			// `builtin NAME` and `command NAME` run builtin NAME without the
 			// interpreter calling this handler again, so the builtin they
@@ -796,6 +807,16 @@ func (s *Sandbox) buildSecurityHandlers(readAllowedPaths, writeAllowedPaths []st
 					if err := s.checkBuiltin(ctx, inner, useOSSandbox); err != nil {
 						return nil, err
 					}
+				}
+				// The interpreter's kill reaches only its jobs; kill runs
+				// as runKill instead, through the ExecHandler, which
+				// signals the sandbox's own processes and runs the
+				// builtin for any job operands.
+				// A function the script declares under the name called
+				// (kill, or command or builtin in front of it) is left to
+				// run, as in bash; `builtin kill` skips one named kill.
+				if inner := invokedBuiltin(args); len(inner) > 0 && inner[0] == "kill" && killRunsHere(inner) && !declaresFunc(ctx, args[0]) {
+					return append([]string{killSentinel}, inner[1:]...), nil
 				}
 			}
 			return args, nil

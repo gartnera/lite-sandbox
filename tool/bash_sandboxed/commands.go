@@ -326,34 +326,18 @@ var allowedCommands = map[string]bool{
 	"xargs": true,
 }
 
-// osSandboxOnlyCommands are process-control commands that are permitted ONLY
-// when the OS sandbox is enabled. On the bare host they are unsafe because they
-// can signal arbitrary processes, but inside the OS sandbox they are contained:
-// on Linux the worker runs in its own PID namespace (so only sandbox-spawned
-// processes are visible/signalable), and on macOS the seatbelt profile denies
-// signaling any process outside the worker's process group. This lets an agent
-// start a background server and then stop it (e.g. `srv & ...; pkill -f srv`)
-// without being able to reach host processes.
-//
-// A plain `kill` is the interpreter's builtin (see jobControlBuiltins), so
-// the kill entry here only covers the external program, which the
-// interpreter never runs by that name itself.
-var osSandboxOnlyCommands = map[string]bool{
-	"kill":  true,
-	"pkill": true,
-}
-
 // jobControlBuiltins are the interpreter's job-control builtins, allowed with
 // or without the OS sandbox when the interpreter runs them as builtins. They
-// act only on the shell's own state: kill, wait, jobs, and disown resolve
-// their operands (%N, or the PID $! reported) to the shell's own background
-// jobs, and kill stops one by cancelling it, which ends the commands it runs;
-// a PID that is not one of those jobs is "no such job", never a signal to
-// another process. umask sets the mode the shell's own redirections create
-// files with (chmod is allowed anyway). Under a wrapper (`env kill`, `xargs
-// kill`) the name would run the host program instead, so they are not on the
-// whitelist: the wrapped form stays refused, and the external kill stays
-// osSandboxOnlyCommands' to allow.
+// act only on the shell's own state, or the sandbox's own processes: jobs,
+// wait, and disown resolve their operands (%N, or the g1 $! reports) to the
+// shell's own background jobs; kill stops such a job by cancelling it, which
+// ends the commands it runs, and a numeric PID it is given is signaled by
+// the sandbox (runKill), which reaches only the processes the sandbox
+// started. umask sets the mode the shell's own redirections create files
+// with (chmod is allowed anyway). Under a wrapper (`env kill`, `xargs kill`)
+// the name would run the host program instead, so they are not on the
+// whitelist: the wrapped form stays refused. Under --bash-ast-hook-mode the
+// real bash runs them, so none is exempt there (see the static walk).
 var jobControlBuiltins = map[string]bool{
 	"kill":   true,
 	"jobs":   true,

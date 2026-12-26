@@ -26,8 +26,14 @@ func runCallHandlerOnly(t *testing.T, s *Sandbox, useOSSandbox bool, command str
 		interp.StdIO(nil, &stderr, &stderr),
 	}
 	opts = append(opts, s.buildSecurityHandlers([]string{dir}, []string{dir}, useOSSandbox)...)
-	// Later options win, so this replaces the dispatching ExecHandler.
-	opts = append(opts, interp.ExecHandler(func(ctx context.Context, args []string) error { return nil }))
+	// Later options win, so this replaces the dispatching ExecHandler; a
+	// kill the CallHandler handed to runKill still runs.
+	opts = append(opts, interp.ExecHandler(func(ctx context.Context, args []string) error {
+		if len(args) > 0 && args[0] == killSentinel {
+			return s.runKill(ctx, args)
+		}
+		return nil
+	}))
 	r, err := interp.New(opts...)
 	if err != nil {
 		t.Fatalf("interp.New: %v", err)
@@ -37,18 +43,18 @@ func runCallHandlerOnly(t *testing.T, s *Sandbox, useOSSandbox bool, command str
 }
 
 // TestRuntime_JobControlBuiltins: the interpreter's kill, jobs, disown, and
-// umask pass the CallHandler with or without the OS sandbox, and kill reaches
-// only the shell's own jobs: a PID that is not one of them is "no such job",
-// never a signal to another process. The static-only
-// TestValidate_ProcessControlGatedOnOSSandbox cannot observe either.
+// umask pass the CallHandler with or without the OS sandbox, and a kill given
+// a process ID is handed to runKill (through the ExecHandler), never to the
+// builtin. The static-only TestValidate_ProcessControl
+// cannot observe either.
 func TestRuntime_JobControlBuiltins(t *testing.T) {
 	for _, useOSSandbox := range []bool{false, true} {
 		stderr, err := runCallHandlerOnly(t, newTestSandbox(), useOSSandbox, "kill -0 1")
 		if err != nil && strings.Contains(err.Error(), "is not allowed") {
 			t.Fatalf("osSandbox=%v: kill must not be rejected by the whitelist, got: %v", useOSSandbox, err)
 		}
-		if !strings.Contains(stderr, "no such job") {
-			t.Errorf("osSandbox=%v: expected kill of a foreign PID to be \"no such job\", got err=%v stderr=%q", useOSSandbox, err, stderr)
+		if strings.Contains(stderr, "no such job") {
+			t.Errorf("osSandbox=%v: expected kill PID to leave the builtin, got err=%v stderr=%q", useOSSandbox, err, stderr)
 		}
 
 		// A dynamic name reaches the builtin only through the CallHandler.

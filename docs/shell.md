@@ -77,8 +77,8 @@ terminal. Commands read from a pipe can't be approved, so they are refused.
   `disown`, and `kill %N` (or `kill $!`) work on it, and exiting the shell
   stops it. A job reads its input from `/dev/null` unless it redirects it,
   as in a non-interactive bash, so it never takes the keys typed at the
-  prompt. `kill` reaches only the shell's own jobs, not other processes
-  (use `pkill` under the OS sandbox). There is no `fg`, `bg`, or Ctrl-Z, and no
+  prompt. `kill PID`, `pkill`, and `killall` signal only processes the
+  sandbox started (see [Process signals](security.md#process-signals)). There is no `fg`, `bg`, or Ctrl-Z, and no
   aliases.
 - After Ctrl-C, `$?` holds the interrupted command's own exit status, not
   bash's 130.
