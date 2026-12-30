@@ -50,9 +50,9 @@ allowlist lbe=false approved=false hook        "./allowed.sh"                   
 allowlist lbe=false approved=false hook-static "./allowed.sh"                     - none
 allowlist lbe=false approved=false exec        "./allowed.sh"                     - none
 allowlist lbe=false approved=false dynamic     "./allowed.sh"                     - none
-allowlist lbe=false approved=false hook        "./gradlew build"                  - none
-allowlist lbe=false approved=false hook-static "./gradlew build"                  - none
-allowlist lbe=false approved=false exec        "./gradlew build"                  REFUSED runtime/local_binary!
+allowlist lbe=false approved=false hook        "./gradlew build"                  REFUSED static/local_binary!
+allowlist lbe=false approved=false hook-static "./gradlew build"                  REFUSED static/local_binary!
+allowlist lbe=false approved=false exec        "./gradlew build"                  REFUSED static/local_binary!
 allowlist lbe=false approved=false dynamic     "./gradlew build"                  REFUSED runtime/local_binary!
 allowlist lbe=false approved=false hook        "./gradlew clean"                  REFUSED static/local_binary!
 allowlist lbe=false approved=false hook-static "./gradlew clean"                  REFUSED static/local_binary!
@@ -154,9 +154,9 @@ allowlist lbe=false approved=true hook        "./allowed.sh"                    
 allowlist lbe=false approved=true hook-static "./allowed.sh"                     - none
 allowlist lbe=false approved=true exec        "./allowed.sh"                     - none
 allowlist lbe=false approved=true dynamic     "./allowed.sh"                     - none
-allowlist lbe=false approved=true hook        "./gradlew build"                  - none
-allowlist lbe=false approved=true hook-static "./gradlew build"                  - none
-allowlist lbe=false approved=true exec        "./gradlew build"                  REFUSED runtime/local_binary!
+allowlist lbe=false approved=true hook        "./gradlew build"                  REFUSED static/local_binary!
+allowlist lbe=false approved=true hook-static "./gradlew build"                  REFUSED static/local_binary!
+allowlist lbe=false approved=true exec        "./gradlew build"                  REFUSED static/local_binary!
 allowlist lbe=false approved=true dynamic     "./gradlew build"                  REFUSED runtime/local_binary!
 allowlist lbe=false approved=true hook        "./gradlew clean"                  REFUSED static/local_binary!
 allowlist lbe=false approved=true hook-static "./gradlew clean"                  REFUSED static/local_binary!
@@ -466,9 +466,9 @@ denylist lbe=false approved=false hook        "./allowed.sh"                    
 denylist lbe=false approved=false hook-static "./allowed.sh"                     - none
 denylist lbe=false approved=false exec        "./allowed.sh"                     - none
 denylist lbe=false approved=false dynamic     "./allowed.sh"                     - none
-denylist lbe=false approved=false hook        "./gradlew build"                  - none
-denylist lbe=false approved=false hook-static "./gradlew build"                  - none
-denylist lbe=false approved=false exec        "./gradlew build"                  - runtime/local_binary
+denylist lbe=false approved=false hook        "./gradlew build"                  - static/local_binary
+denylist lbe=false approved=false hook-static "./gradlew build"                  - static/local_binary
+denylist lbe=false approved=false exec        "./gradlew build"                  - static/local_binary,runtime/local_binary
 denylist lbe=false approved=false dynamic     "./gradlew build"                  - runtime/local_binary
 denylist lbe=false approved=false hook        "./gradlew clean"                  - static/local_binary
 denylist lbe=false approved=false hook-static "./gradlew clean"                  - static/local_binary
@@ -570,9 +570,9 @@ denylist lbe=false approved=true hook        "./allowed.sh"                     
 denylist lbe=false approved=true hook-static "./allowed.sh"                     - none
 denylist lbe=false approved=true exec        "./allowed.sh"                     - none
 denylist lbe=false approved=true dynamic     "./allowed.sh"                     - none
-denylist lbe=false approved=true hook        "./gradlew build"                  - none
-denylist lbe=false approved=true hook-static "./gradlew build"                  - none
-denylist lbe=false approved=true exec        "./gradlew build"                  - runtime/local_binary
+denylist lbe=false approved=true hook        "./gradlew build"                  - static/local_binary
+denylist lbe=false approved=true hook-static "./gradlew build"                  - static/local_binary
+denylist lbe=false approved=true exec        "./gradlew build"                  - static/local_binary,runtime/local_binary
 denylist lbe=false approved=true dynamic     "./gradlew build"                  - runtime/local_binary
 denylist lbe=false approved=true hook        "./gradlew clean"                  - static/local_binary
 denylist lbe=false approved=true hook-static "./gradlew clean"                  - static/local_binary
@@ -882,9 +882,9 @@ open lbe=false approved=false hook        "./allowed.sh"                     - n
 open lbe=false approved=false hook-static "./allowed.sh"                     - none
 open lbe=false approved=false exec        "./allowed.sh"                     - none
 open lbe=false approved=false dynamic     "./allowed.sh"                     - none
-open lbe=false approved=false hook        "./gradlew build"                  - none
-open lbe=false approved=false hook-static "./gradlew build"                  - none
-open lbe=false approved=false exec        "./gradlew build"                  - runtime/local_binary
+open lbe=false approved=false hook        "./gradlew build"                  - static/local_binary
+open lbe=false approved=false hook-static "./gradlew build"                  - static/local_binary
+open lbe=false approved=false exec        "./gradlew build"                  - static/local_binary,runtime/local_binary
 open lbe=false approved=false dynamic     "./gradlew build"                  - runtime/local_binary
 open lbe=false approved=false hook        "./gradlew clean"                  - static/local_binary
 open lbe=false approved=false hook-static "./gradlew clean"                  - static/local_binary
@@ -986,9 +986,9 @@ open lbe=false approved=true hook        "./allowed.sh"                     - no
 open lbe=false approved=true hook-static "./allowed.sh"                     - none
 open lbe=false approved=true exec        "./allowed.sh"                     - none
 open lbe=false approved=true dynamic     "./allowed.sh"                     - none
-open lbe=false approved=true hook        "./gradlew build"                  - none
-open lbe=false approved=true hook-static "./gradlew build"                  - none
-open lbe=false approved=true exec        "./gradlew build"                  - runtime/local_binary
+open lbe=false approved=true hook        "./gradlew build"                  - static/local_binary
+open lbe=false approved=true hook-static "./gradlew build"                  - static/local_binary
+open lbe=false approved=true exec        "./gradlew build"                  - static/local_binary,runtime/local_binary
 open lbe=false approved=true dynamic     "./gradlew build"                  - runtime/local_binary
 open lbe=false approved=true hook        "./gradlew clean"                  - static/local_binary
 open lbe=false approved=true hook-static "./gradlew clean"                  - static/local_binary

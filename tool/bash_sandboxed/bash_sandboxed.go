@@ -1184,6 +1184,17 @@ func (s *Sandbox) validateWithFunctionsCtx(ctx context.Context, f *syntax.File, 
 						validationErr = err
 						return false
 					}
+					// A subcommand-restricted allow of a script path ("./gradlew
+					// build") admits the invocation past the whitelist gate above
+					// but, unlike a bare one, is not an opt-out of the
+					// local-binary gate. The ExecHandler applies it too
+					// (execArgv); checking it here is what holds
+					// --bash-ast-hook-mode, which has no runtime layer.
+					if isScriptPath(cmdName) && inExtra && !bare[cmdName] && !s.bareAllowsScript(cmdName, workDir) && !s.getConfig().LocalBinaryExecution.IsEnabled() {
+						if fail(layerStatic, ruleLocalBinary, directExecutionNotAllowed(cmdName)) {
+							return false
+						}
+					}
 					// Skip per-command validators for commands allowed via extra_commands —
 					// the user has explicitly opted in to those commands — except a
 					// command a scoped grant names, which keeps them under a bare allow
