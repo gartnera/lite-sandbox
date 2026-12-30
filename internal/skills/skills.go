@@ -45,8 +45,8 @@ var all = []Skill{
 	{
 		Name: SandboxGuide,
 		Description: "How to work within lite-sandbox's boundaries: what to do when it blocks or rejects a shell " +
-			"command (a \"not allowed\", \"outside allowed directories\", \"outside the sandbox's readable/writable " +
-			"paths\", \"validation failed\", \"did not pass sandbox validation\" or \"Blocked by lite-sandbox\" error), " +
+			"command (a \"not allowed\", \"outside allowed directories\", \"outside the sandbox's readable paths\", " +
+			"\"outside the sandbox's writable paths\", \"validation failed\", \"did not pass sandbox validation\" or \"Blocked by lite-sandbox\" error), " +
 			"when a command needs a path, program or host the " +
 			"sandbox does not allow or fails inside the OS sandbox, or when the user asks to allow a command, path, " +
 			"toolchain or host in the sandbox, or to see the sandbox config.",

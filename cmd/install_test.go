@@ -713,6 +713,19 @@ func TestConfigureCLAUDEMDReplacesSupersededDirective(t *testing.T) {
 	}
 }
 
+// TestSupersededClaudeDirectivesAreNotInCurrent checks that no superseded
+// directive is part of the current one: replaceDirectives would otherwise cut
+// it out of the directive it has just written.
+func TestSupersededClaudeDirectivesAreNotInCurrent(t *testing.T) {
+	for _, o := range supersededClaudeDirectives {
+		for _, d := range claudeDirectives {
+			if strings.Contains(d, o) {
+				t.Errorf("superseded directive %q is part of a current one", o)
+			}
+		}
+	}
+}
+
 // TestClaudeConfigRequestDirectiveLoadsGuide checks that the config request
 // directive names the command that loads the sandbox-guide skill's text,
 // exactly as the MCP server recognizes it, so it works with or without the

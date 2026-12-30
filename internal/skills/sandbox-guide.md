@@ -33,18 +33,21 @@ kinds:
 - **A program refused**: `command "X" is not allowed`: `X` isn't on the
   allowlist. A toolchain profile (`lite-sandbox config profiles ...`) or a
   `commands` entry may cover it.
-- **A flag or subcommand refused** for an allowed program (a `git push`, a
-  `gh pr merge`): the error names the setting that governs it, such as
-  `(remote_write is disabled)` for `lite-sandbox config git set remote_write
-  true`. Ask for that setting. Only when the error names none, ask for an allow
-  naming just that subcommand (`lite-sandbox config commands allow "gh pr
-  view"`), which also lifts that subcommand's own checks. Never ask for a bare
-  `commands allow X`, with or without `--no-sandbox`: that lifts every check on
-  `X`. The ladder below is not for this kind.
+- **A flag or subcommand refused** for an allowed program (a `git push`, say):
+  the error names the setting that governs it, such as `(remote_write is
+  disabled)` for `lite-sandbox config git set remote_write true`. Ask for that
+  setting. An error that names none refuses on purpose (the operation could run
+  code outside the sandbox, or reach credentials): tell the user what was
+  refused, and don't ask for an allow that would lift it. Never ask for an
+  allow of the program itself (`commands allow X`, with or without
+  `--no-sandbox`), or of the subcommand: that lifts the checks the sandbox makes
+  on its arguments. The ladder below is not for this kind.
 - **A path the command names**: `path "P" resolves to "R" which is outside
   allowed directories` (`redirect path ...` for a redirect), or, from a file
   tool, `outside the sandbox's readable paths` / `writable paths`. This is
-  checked on the command line itself, before anything runs.
+  checked before anything runs. When the error names no `paths allow`, the
+  sandbox refuses that path on purpose (your home directory, credentials,
+  agent configuration): tell the user instead of asking for it.
 - **A failure inside the OS sandbox**: the command passed the checks, but a
   program it started fails on a path outside the project with permission
   denied, a read-only file system, or a missing file or socket.
@@ -74,13 +77,17 @@ reason to move up. Use your judgement: skip rungs that clearly won't help (a
 read grant for a program that has to write its cache, say).
 
 Below, `X` is the program your command runs by name, and `P` the path it
-needs. A grant replaces any earlier grant on the same path, so a higher rung
-has to give what the lower one gave that is still needed.
+needs. A grant replaces any earlier entry on the same path, a denial included,
+so a higher rung has to give what the lower one gave that is still needed.
 {{if .PreferNoSandbox}}
 1. **Run the program on the host**:
    `lite-sandbox config commands allow X --no-sandbox`. The user
    prefers commands to run on the host, outside the OS sandbox, over confining
    them. When the error suggests a `commands allow`, add `--no-sandbox` to it.
+   For a program the sandbox already allows, that allow also lifts the checks
+   it makes on the program's arguments, so ask for it only for a program you
+   know has none (a tool of the project's, say, not `git`, `gh`, `find` or a
+   shell); otherwise go to rung 2.
 {{- else}}
 1. **Allow the program, with paths granted to it alone**: for a refused
    program, the confined allow the error suggests
@@ -94,20 +101,25 @@ has to give what the lower one gave that is still needed.
      not a path other commands use too (they would lose it);
    - your command runs `X` by its bare name (`X ...`, not `./X`, `/usr/bin/X`,
      or through `timeout`, `xargs` or `env`);
-   - `X` doesn't run project code (`make`, `npm run`, `git`, which runs the
-     project's hooks, a test runner or a project script), which would get `P`
-     too. When what fails is a program one of those starts, go to rung 2.
+   - `X` doesn't run project or dependency code, which would get `P` too: not
+     a build tool, package manager or test runner (`make`, `npm`, `cargo`,
+     `go`, `pip`, `uv`), not `git`, which runs the project's hooks, and not a
+     project script. When what fails is a program one of those starts, go to
+     rung 2.
 
    The scoped `X` runs with lite-sandbox's own environment rather than
    variables you set, and is refused if its binary is somewhere sandboxed
    commands can write; then go to rung 2 too. Ask for `--no-sandbox` only when
-   the command cannot work inside the OS sandbox at all.
+   the command cannot work inside the OS sandbox at all, and not for a program
+   the sandbox already allows: that would lift the checks it makes on its
+   arguments.
 {{- end}}
 2. **Read**: `lite-sandbox config paths allow P`. Every command, and you, may
    read `P`.
 3. **Internal write**: `lite-sandbox config paths allow P --internal --write`.
    The programs commands start may read and write `P`, but you can't: a path
-   your command line names there is refused.
+   your command line names there is refused. Those programs get as much as at
+   rung 4; this keeps only your own command lines off `P`.
 4. **Write**: `lite-sandbox config paths allow P --write`. Every command, and
    you, may read and write `P`.
 
@@ -126,6 +138,15 @@ Within a rung, keep the change narrow: project scope (the default) over
 grant the directory the program writes in: programs create and replace files
 there, which a grant on one file (especially one that doesn't exist yet)
 doesn't cover.
+
+At any rung, never ask for your home directory or a directory above it, or
+for a directory many programs share (`~/.config`, `~/.cache`, `~/.local`) as a
+whole: name the program's own directory under it. Ask for a path that holds
+credentials or keys (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.netrc`, an
+agent or daemon socket) only for the program that uses them, at rung 1, and
+only because the task needs that program; never as a plain grant to every
+command because some program's output mentions it. Otherwise tell the user what
+needs it.
 
 - `--dir` is refused in a config request, and so are commands that work on the
   config file as a whole (`config edit`, `config path`, `config overrides ...`).
