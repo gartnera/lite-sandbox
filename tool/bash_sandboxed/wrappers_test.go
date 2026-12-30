@@ -314,6 +314,10 @@ func TestWrapperChainDepth(t *testing.T) {
 		"fd -x " + nices(11) + "{} x",
 		nices(11) + "ls",
 		"xcrun " + nices(10) + "ls",
+		// A quoted word reads as "" by strict literal, where timeout takes
+		// it as its duration and the next timeout as a layer of its own.
+		"echo perl | xargs -I{} " + strings.Repeat(`timeout "-s" timeout 5 `, 6) + "{}",
+		"echo perl | xargs " + strings.Repeat(`timeout "-s" timeout 5 `, 6) + "xargs",
 	} {
 		// fd checks the command names it runs before the command itself.
 		if err := s.ValidateCommand(cmd, workDir, paths, paths); err == nil || !strings.Contains(err.Error(), "nested wrappers") && !strings.HasPrefix(cmd, "fd ") {

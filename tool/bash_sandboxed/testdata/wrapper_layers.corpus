@@ -156,3 +156,5 @@ echo x | xargs xargs -I. ./x.sh
 timeout 5 s/../x.sh
 xcrun ./x.sh
 timeout 5 xargs -J. nice ./x.sh
+echo perl | xargs -I{} timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 {}
+echo perl | xargs timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 xargs

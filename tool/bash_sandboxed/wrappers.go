@@ -207,7 +207,7 @@ func wrapperCommandIndex(lits []string) int {
 // run: xargs defaults to echo, env prints the environment, and the rest fail
 // or print.
 func validateWrapperArgs(s *Sandbox, args []*syntax.Word) error {
-	if err := checkWrapperDepth(wordValues(args)); err != nil {
+	if err := checkWrapperDepth(args); err != nil {
 		return err
 	}
 	lits := wordLits(args)
@@ -326,14 +326,20 @@ func wrappedCommandNames(args []string) iter.Seq[string] {
 // commands of a deeper one would run past their checks: under
 // `xargs -I{} nice nice ... env -{} cmd`, the replace string in env's options,
 // or under `find . -exec nice nice ... {} \;`, a command name built from
-// find's result.
-func checkWrapperDepth(args []string) error {
-	n := 0
-	for range wrapperLayers(args) {
-		n++
-	}
-	if n > maxBashDepth {
-		return fmt.Errorf("%s: more than %d nested wrappers is not allowed", args[0], maxBashDepth)
+// find's result. The walks read the words in different ways (by value, by
+// strict literal, with env's assignments by literal prefix), and a quoted
+// word can shift where a wrapper's command is (timeout "-s" ... reads "" as
+// the duration), so the chain is counted in each of them.
+func checkWrapperDepth(args []*syntax.Word) error {
+	vals, lits := wordValues(args), wordLits(args)
+	for _, r := range [][2][]string{{vals, vals}, {lits, lits}, {lits, wordLeadingLits(args)}} {
+		n := 0
+		for range wrapperLayersOf(r[0], r[1]) {
+			n++
+		}
+		if n > maxBashDepth {
+			return fmt.Errorf("%s: more than %d nested wrappers is not allowed", vals[0], maxBashDepth)
+		}
 	}
 	return nil
 }

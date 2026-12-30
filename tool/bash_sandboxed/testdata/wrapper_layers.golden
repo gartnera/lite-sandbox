@@ -946,3 +946,15 @@ deny   timeout 5 xargs -J. nice ./x.sh
 	xargs: wrapped command name "./x.sh" is built from xargs's input, so the program it runs cannot be checked
 unwrap ["./x.sh"]
 route  false
+allow  echo perl | xargs -I{} timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 {}
+	xargs: more than 10 nested wrappers is not allowed
+deny   echo perl | xargs -I{} timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 {}
+	xargs: more than 10 nested wrappers is not allowed
+unwrap ["timeout" "\"-s\"" "timeout" "5" "{}"]
+route  false
+allow  echo perl | xargs timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 xargs
+	xargs: more than 10 nested wrappers is not allowed
+deny   echo perl | xargs timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 timeout "-s" timeout 5 xargs
+	xargs: more than 10 nested wrappers is not allowed
+unwrap ["timeout" "\"-s\"" "timeout" "5" "xargs"]
+route  false

@@ -260,7 +260,7 @@ var simctlReadOnly = []string{"list", "help", "getenv", "listapps", "appinfo", "
 var simctlValueOptions = map[string]bool{"--set": true}
 
 func validateXcrunArgs(s *Sandbox, args []*syntax.Word) error {
-	if err := checkWrapperDepth(wordValues(args)); err != nil {
+	if err := checkWrapperDepth(args); err != nil {
 		return err
 	}
 	lits := make([]string, len(args))
