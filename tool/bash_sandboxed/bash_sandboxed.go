@@ -1704,19 +1704,8 @@ func (s *Sandbox) execIsUnsandboxedIn(dir func() string, args []string) bool {
 	// another file on the host.
 	wrapped := false
 	var replace []string
-	for guard := 0; guard <= maxBashDepth && len(args) > 0; guard++ {
-		unwrap := lookupCommand(args[0]).unwrap
-		if unwrap == nil {
-			break
-		}
-		inner := unwrap(args)
-		if len(inner) == 0 {
-			return false
-		}
-		if args[0] == "xargs" {
-			replace = append(replace, xargsReplaceStrings(args[:len(args)-len(inner)])...)
-		}
-		args, wrapped = inner, true
+	for l := range wrapperLayers(args) {
+		args, wrapped, replace = l.inner, true, l.replace
 	}
 	if len(args) == 0 {
 		return false

@@ -403,15 +403,10 @@ func fdCheckParentAfterPlaceholder(flag string, argv []string) error {
 // built from a file name fd finds, which no check sees, whatever the
 // command mode (a planted ./perl past a deny list on perl).
 func fdCheckCommandNames(flag string, lits []string) error {
-	for len(lits) > 0 {
-		if replaceIndex(lits[0], fdPlaceholders) >= 0 {
-			return fmt.Errorf("%s: command name %q is built from the files fd finds, so the program it runs cannot be checked", flag, lits[0])
+	for name := range wrappedCommandNames(lits) {
+		if replaceIndex(name, fdPlaceholders) >= 0 {
+			return fmt.Errorf("%s: command name %q is built from the files fd finds, so the program it runs cannot be checked", flag, name)
 		}
-		unwrap := lookupCommand(lits[0]).unwrap
-		if unwrap == nil {
-			return nil
-		}
-		lits = unwrap(lits)
 	}
 	return nil
 }

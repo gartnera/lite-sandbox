@@ -142,7 +142,7 @@ func validateCommandPaths(cmdName string, args []string, workDir string, sets re
 	if err := validateWriteTargets(cmdName, args, workDir, sets.write); err != nil {
 		return err
 	}
-	if spec.unwrap != nil {
+	if spec.layout != nil {
 		if inner := unwrapWrapperArgs(args); len(inner) > 0 {
 			return validateCommandPaths(inner[0], inner, workDir, sets.asWrapped())
 		}

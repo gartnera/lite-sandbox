@@ -254,15 +254,31 @@ func findCheckPlaceholderWords(flag string, argv []string) error {
 // perl -exec {} ...). In allowlist mode such a name is not whitelisted
 // anyway.
 func findCheckCommandNames(flag string, lits []string) error {
-	for guard := 0; guard <= maxBashDepth && len(lits) > 0; guard++ {
-		if strings.Contains(lits[0], "{}") {
-			return fmt.Errorf("%s: command name %q is built from the files find finds, so the program it runs cannot be checked", flag, lits[0])
+	for name := range wrappedCommandNames(lits) {
+		if strings.Contains(name, "{}") {
+			return fmt.Errorf("%s: command name %q is built from the files find finds, so the program it runs cannot be checked", flag, name)
 		}
-		unwrap := lookupCommand(lits[0]).unwrap
-		if unwrap == nil {
-			return nil
+	}
+	return nil
+}
+
+// findExecdirCommandNames checks the name of the command -execdir or
+// -okdir (flag) runs, argv with its words that start with {} masked to "",
+// and of each command a wrapper in it runs: they run from the directory of
+// each file found, so a relative command path names another program than
+// the one checked, and a command whose writes are checked from the
+// directory it runs in (git, mktemp) is checked from the wrong one.
+func findExecdirCommandNames(flag string, argv []string) error {
+	for name := range wrappedCommandNames(argv) {
+		if name == "" {
+			return nil // a masked result or a dynamic name
 		}
-		lits = unwrap(lits)
+		if strings.Contains(name, "/") && !filepath.IsAbs(name) {
+			return fmt.Errorf("find %s: relative command %q is run from the directory of each file found, not the one checked; use -exec", flag, name)
+		}
+		if lookupCommand(name).targetsConfinedElsewhere {
+			return fmt.Errorf("find %s: %s is not allowed here: its writes are checked from the directory it runs in, which is each file's, not one the checks see; use -exec", flag, name)
+		}
 	}
 	return nil
 }
@@ -315,19 +331,8 @@ func checkFindPaths(args []string, workDir string, sets resolvedPathSets) error 
 				masked[i] = "" // the result, unchecked as under -exec
 			}
 		}
-		argv := masked
-		for guard := 0; guard <= maxBashDepth && len(argv) > 0 && argv[0] != ""; guard++ {
-			if strings.Contains(argv[0], "/") && !filepath.IsAbs(argv[0]) {
-				return fmt.Errorf("find %s: relative command %q is run from the directory of each file found, not the one checked; use -exec", a.flag, argv[0])
-			}
-			spec := lookupCommand(argv[0])
-			if spec.targetsConfinedElsewhere {
-				return fmt.Errorf("find %s: %s is not allowed here: its writes are checked from the directory it runs in, which is each file's, not one the checks see; use -exec", a.flag, argv[0])
-			}
-			if spec.unwrap == nil {
-				break
-			}
-			argv = spec.unwrap(argv)
+		if err := findExecdirCommandNames(a.flag, masked); err != nil {
+			return err
 		}
 		for _, w := range masked[1:] {
 			if slices.Contains(strings.FieldsFunc(w, func(r rune) bool { return r == '/' || r == '=' }), "..") {

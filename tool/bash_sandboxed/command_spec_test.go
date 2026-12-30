@@ -27,7 +27,7 @@ func TestCommandSpecsReachable(t *testing.T) {
 // TestCommandSpecLookup: an unregistered command is a plain reader.
 func TestCommandSpecLookup(t *testing.T) {
 	sp := lookupCommand("no-such-command")
-	if sp.writes || sp.validate != nil || sp.writeTargets != nil || sp.unwrap != nil {
+	if sp.writes || sp.validate != nil || sp.writeTargets != nil || sp.layout != nil {
 		t.Errorf("unregistered command has a non-empty spec: %+v", sp)
 	}
 	if !lookupCommand("cp").writes || lookupCommand("cat").writes {

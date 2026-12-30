@@ -26,7 +26,11 @@ func commandTable() map[string]commandSpec {
 	grep := commandSpec{args: grepLayout}
 	fd := commandSpec{validate: validateFdArgs, nonPathArgs: fdNonPathArgs, checkPaths: checkFdPaths}
 	less := commandSpec{validate: validateLessArgs}
-	wrapper := commandSpec{validate: validateWrapperArgs, unwrap: unwrapWrapper}
+	wrapper := func(name string) commandSpec {
+		return commandSpec{validate: validateWrapperArgs, layout: wrapperSpecs[name].commandLayout}
+	}
+	xargs := wrapper("xargs")
+	xargs.replaceStrings = xargsReplaceStrings
 	// python and python3 run in the embedded monty interpreter (python.go).
 	// A wrapper would spawn the real CPython from $PATH, which has none of
 	// monty's isolation (notWrappable; see pythonOptedOutToHost for the
@@ -77,13 +81,13 @@ func commandTable() map[string]commandSpec {
 		"killall": {run: runKillall, nonPathArgs: allArgsNonPaths, notWrappable: true, inProcess: true},
 
 		// Command wrappers (wrappers.go).
-		"xargs":   wrapper,
-		"env":     wrapper,
-		"timeout": wrapper,
-		"nice":    wrapper,
-		"nohup":   wrapper,
-		"setsid":  wrapper,
-		"stdbuf":  wrapper,
+		"xargs":   xargs,
+		"env":     wrapper("env"),
+		"timeout": wrapper("timeout"),
+		"nice":    wrapper("nice"),
+		"nohup":   wrapper("nohup"),
+		"setsid":  wrapper("setsid"),
+		"stdbuf":  wrapper("stdbuf"),
 
 		// Readers with a validator.
 		"rg":     {validate: validateRgArgs},
@@ -263,7 +267,7 @@ func commandTable() map[string]commandSpec {
 		// xcodegen, whose spec's preGenCommand/postGenCommand run under the
 		// OS sandbox like a build script.
 		"xcodebuild":   {validate: validateXcodebuildArgs, prepareExec: xcodePrepareExec},
-		"xcrun":        {validate: validateXcrunArgs, unwrap: unwrapXcrunArgs, prepareExec: xcodePrepareExec},
+		"xcrun":        {validate: validateXcrunArgs, layout: xcrunLayout, prepareExec: xcodePrepareExec},
 		"swift":        {validate: validateSwiftArgs, prepareExec: xcodePrepareExec},
 		"xcode-select": {validate: validateXcodeSelectArgs},
 	}

@@ -313,11 +313,11 @@ func validateXcrunArgs(s *Sandbox, args []*syntax.Word) error {
 	return validateSubCommand(s, args[idx:])
 }
 
-// unwrapXcrunArgs returns the tool command an `xcrun ...` invocation runs,
-// using the same walker as validateXcrunArgs, so no_sandbox routing sees
-// `xcrun clang` as clang.
-func unwrapXcrunArgs(args []string) []string {
-	return sliceWrappedCommand(args, xcrunCommandIndex(args))
+// xcrunLayout is xcrun's commandSpec.layout: the tool it runs, found by
+// the same walker as validateXcrunArgs, so no_sandbox routing sees
+// `xcrun clang` as clang. xcrun has no operands before the tool.
+func xcrunLayout(lits, _ []string) (idx, operands int, assignments bool) {
+	return xcrunCommandIndex(lits), 0, false
 }
 
 // swiftRegistryGated are the `swift package-registry` subcommands that act on

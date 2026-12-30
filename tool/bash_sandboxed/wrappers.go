@@ -3,6 +3,7 @@ package bash_sandboxed
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
@@ -15,10 +16,12 @@ import (
 // sandbox interpreter, so the sandbox has to find that command in the
 // wrapper's own argv and validate it as if it had been typed. Finding it is
 // one walker, wrapperSpec.commandIndex, driven by a description of each
-// wrapper's options (wrapperSpecs). The AST argument validators and the
-// []string unwrapper used for path checks and unsandboxed routing
-// (unwrapWrapperArgs) both go through it, which is what guarantees
-// validation, path checks, and routing agree on what a wrapper runs.
+// wrapper's options (wrapperSpecs), which is each wrapper's
+// commandSpec.layout. The AST argument validators and every walk of a chain
+// of wrappers (wrapperLayers: path checks and unsandboxed routing through
+// unwrapWrapperArgs, and the checks of what xargs, find -exec, and fd -x put
+// in a wrapped command) go through it, which is what guarantees validation,
+// path checks, and routing agree on what a wrapper runs.
 //
 // The walker has to land where the wrapper itself does: an index past the
 // real command lets that command run unchecked (an `xargs --max-args 1 CMD`
@@ -84,6 +87,13 @@ func (sp wrapperSpec) commandIndex(lits, assignLits []string) int {
 func (sp wrapperSpec) layout(lits, assignLits []string) (idx, operands int, rejected error) {
 	_, idx, operands, rejected = sp.parse(lits, assignLits)
 	return idx, operands, rejected
+}
+
+// commandLayout is the wrapper's commandSpec.layout: layout with whether
+// its operands hold assignments, and without the rejection's error.
+func (sp wrapperSpec) commandLayout(lits, assignLits []string) (idx, operands int, assignments bool) {
+	idx, operands, _ = sp.layout(lits, assignLits)
+	return idx, operands, sp.assignments
 }
 
 // parse is layout, also returning the wrapper's options as its getopt reads
@@ -231,6 +241,85 @@ func validateWrapperArgs(s *Sandbox, args []*syntax.Word) error {
 	return validateSubCommand(s, args[idx:])
 }
 
+// wrapperLayer is one wrapper of a chain, as wrapperLayers yields it.
+type wrapperLayer struct {
+	spec *commandSpec
+	// at is the index of the wrapper's name in the walked args.
+	at int
+	// words are the wrapper's own words, its name first: the walked args
+	// from at up to inner, or to their end when it runs no command.
+	words []string
+	// inner is the command the wrapper runs, its name first, or nil when
+	// it runs none or the invocation is rejected; the chain ends there.
+	inner []string
+	// operands is the index in words of the wrapper's first operand, and
+	// assignments says whether those from there to inner that hold "=" are
+	// variable assignments (see commandSpec.layout).
+	operands    int
+	assignments bool
+	// outer are the replace strings that the wrappers enclosing this one
+	// in the chain set (commandSpec.replaceStrings), and replace is outer
+	// plus this wrapper's own: those its input may be put at in inner.
+	outer, replace []string
+}
+
+// wrapperLayers yields the wrappers args runs through, outermost first:
+// one layer per wrapper (a command with a commandSpec.layout, such as env,
+// timeout, xargs, or xcrun), each running the next, until a command that is
+// not one, or a wrapper that runs no command. It stops after
+// maxBashDepth+1 layers, where the command the last one runs may still be a
+// wrapper; validation refuses so deep a chain (checkWrapperDepth). Every
+// walk of a chain goes through it, so each keeps only its own check of a
+// layer.
+func wrapperLayers(args []string) iter.Seq[wrapperLayer] {
+	return wrapperLayersOf(args, args)
+}
+
+// wrapperLayersOf is wrapperLayers over the words of a command line not yet
+// expanded: lits are their strict literals, which find every wrapper and its
+// command, and assignLits their maximal literal prefixes (wordLeadingLits),
+// which find env's assignments (FOO=$BAR).
+func wrapperLayersOf(lits, assignLits []string) iter.Seq[wrapperLayer] {
+	return func(yield func(wrapperLayer) bool) {
+		var replace []string
+		at := 0
+		for guard := 0; guard <= maxBashDepth && at < len(lits); guard++ {
+			spec := lookupCommand(lits[at])
+			if spec.layout == nil {
+				return
+			}
+			idx, operands, assignments := spec.layout(lits[at:], assignLits[at:])
+			l := wrapperLayer{spec: spec, at: at, words: lits[at:], operands: operands, assignments: assignments, outer: replace, replace: replace}
+			if idx >= 0 {
+				l.words, l.inner = lits[at:at+idx], lits[at+idx:]
+			}
+			if l.inner != nil && spec.replaceStrings != nil {
+				l.replace = append(slices.Clone(replace), spec.replaceStrings(l.words)...)
+			}
+			if !yield(l) || l.inner == nil {
+				return
+			}
+			at += idx
+			replace = l.replace
+		}
+	}
+}
+
+// wrappedCommandNames yields the name of the command args runs, then that of
+// the command each wrapper in it runs (see wrapperLayers), outermost first.
+func wrappedCommandNames(args []string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		if len(args) == 0 || !yield(args[0]) {
+			return
+		}
+		for l := range wrapperLayers(args) {
+			if l.inner == nil || !yield(l.inner[0]) {
+				return
+			}
+		}
+	}
+}
+
 // checkWrapperDepth refuses a chain of more than maxBashDepth nested
 // wrappers (args[0] the outermost; wrappers include xargs and xcrun). The
 // walks that look into a chain stop after maxBashDepth+1 layers, so the
@@ -239,19 +328,12 @@ func validateWrapperArgs(s *Sandbox, args []*syntax.Word) error {
 // or under `find . -exec nice nice ... {} \;`, a command name built from
 // find's result.
 func checkWrapperDepth(args []string) error {
-	outer := ""
-	if len(args) > 0 {
-		outer = args[0]
+	n := 0
+	for range wrapperLayers(args) {
+		n++
 	}
-	for n := 0; len(args) > 0; n++ {
-		unwrap := lookupCommand(args[0]).unwrap
-		if unwrap == nil {
-			return nil
-		}
-		if n == maxBashDepth {
-			return fmt.Errorf("%s: more than %d nested wrappers is not allowed", outer, maxBashDepth)
-		}
-		args = unwrap(args)
+	if n > maxBashDepth {
+		return fmt.Errorf("%s: more than %d nested wrappers is not allowed", args[0], maxBashDepth)
 	}
 	return nil
 }
@@ -271,28 +353,19 @@ func checkWrapperDepth(args []string) error {
 func validateWrappedUnderXargs(xargsOpts, args []string) error {
 	replace := xargsReplaceStrings(xargsOpts)
 	appended := len(replace) == 0
-	var nameReplace []string
-	for len(args) > 0 {
-		if slices.ContainsFunc(nameReplace, func(r string) bool { return r != "" && strings.Contains(args[0], r) }) {
-			return fmt.Errorf("xargs: wrapped command name %q is built from xargs's input, so the program it runs cannot be checked", args[0])
-		}
-		unwrap := lookupCommand(args[0]).unwrap
-		if unwrap == nil {
-			return nil
-		}
-		inner := unwrap(args)
-		if len(inner) == 0 {
+	for l := range wrapperLayers(args) {
+		if l.inner == nil {
 			if appended {
-				return fmt.Errorf("xargs: %s has no command of its own, so it would run xargs's input as one, which cannot be checked", args[0])
+				return fmt.Errorf("xargs: %s has no command of its own, so it would run xargs's input as one, which cannot be checked", l.words[0])
 			}
 			return nil
 		}
-		nameReplace = replace
-		if args[0] == "xargs" {
-			replace = append(slices.Clone(replace), xargsReplaceStrings(args[:len(args)-len(inner)])...)
+		if name := l.inner[0]; replaceIndex(name, replace) >= 0 || replaceIndex(name, l.outer) >= 0 {
+			return fmt.Errorf("xargs: wrapped command name %q is built from xargs's input, so the program it runs cannot be checked", name)
+		}
+		if l.spec.replaceStrings != nil {
 			appended = false
 		}
-		args = inner
 	}
 	return nil
 }
@@ -325,11 +398,10 @@ func validateWrapperUnderXargs(s *Sandbox, xargsOpts, args []*syntax.Word) error
 }
 
 // replaceWalked reports whether validateWrappedReplaceStrings looks into a
-// command: a wrapper (wrapperSpecs), xcrun, or find, whose -exec commands it
-// walks.
+// command: a wrapper (one with a commandSpec.layout), or find, whose -exec
+// commands it walks.
 func replaceWalked(name string) bool {
-	_, ok := wrapperSpecs[name]
-	return ok || name == "xcrun" || name == "find"
+	return lookupCommand(name).layout != nil || name == "find"
 }
 
 // replaceOptionsChecked reports whether checkReplacedOptions looks at a
@@ -363,63 +435,63 @@ func validateWrappedReplaceStrings(s *Sandbox, wrapper string, replace []string,
 // walkReplaceStrings is validateWrappedReplaceStrings, which also runs
 // checkReplacedOptions with optReplace (xargs's replace strings; find's {}
 // is not among them) on every command it reaches that is not a wrapper.
+//
+// depth counts the wrappers and finds walked so far: one deeper than
+// maxBashDepth is not looked into (validation refuses so deep a chain of
+// wrappers; see checkWrapperDepth).
 func walkReplaceStrings(s *Sandbox, wrapper string, replace, optReplace []string, args []*syntax.Word, depth int) error {
 	if len(args) == 0 || len(replace) == 0 || depth > maxBashDepth {
 		return nil
 	}
 	lits := wordLits(args)
 	vals := wordValues(args)
-	var idx, operands int
-	assignments := false
-	switch name := lits[0]; name {
-	case "find":
-		actions := findActions(vals)
-		if len(optReplace) > 0 {
-			if err := checkReplacedFindOptions(wrapper, optReplace, args, actions); err != nil {
+	cmd := 0 // the index in args of the command the wrappers run
+	for l := range wrapperLayersOf(lits, wordLeadingLits(args)) {
+		if depth > maxBashDepth {
+			return nil
+		}
+		for i := 1; i < len(l.words); i++ {
+			v := vals[l.at+i]
+			at := replaceIndex(v, replace)
+			if at < 0 {
+				continue
+			}
+			if l.assignments && i >= l.operands && strings.Contains(v[:at], "=") {
+				continue
+			}
+			return fmt.Errorf("%s: %s word %q holds a replace string before the command %s runs, so the input put there could become one of its options or its command", wrapper, l.words[0], v, l.words[0])
+		}
+		if l.inner == nil {
+			return nil
+		}
+		cmd = l.at + len(l.words)
+		depth++
+	}
+	if depth > maxBashDepth {
+		return nil
+	}
+	args, vals = args[cmd:], vals[cmd:]
+	if name := lits[cmd]; name != "find" {
+		if len(optReplace) > 0 && replaceOptionsChecked(s, name) {
+			return checkReplacedOptions(wrapper, optReplace, args)
+		}
+		return nil
+	}
+	actions := findActions(vals)
+	if len(optReplace) > 0 {
+		if err := checkReplacedFindOptions(wrapper, optReplace, args, actions); err != nil {
+			return err
+		}
+	}
+	withBraces := append(slices.Clone(replace), "{}")
+	for _, a := range actions {
+		if a.end > a.start {
+			if err := walkReplaceStrings(s, wrapper, withBraces, optReplace, args[a.start:a.end], depth+1); err != nil {
 				return err
 			}
 		}
-		withBraces := append(slices.Clone(replace), "{}")
-		for _, a := range actions {
-			if a.end > a.start {
-				if err := walkReplaceStrings(s, wrapper, withBraces, optReplace, args[a.start:a.end], depth+1); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	case "xcrun":
-		idx = xcrunCommandIndex(lits)
-	default:
-		spec, ok := wrapperSpecs[name]
-		if !ok {
-			if len(optReplace) > 0 && replaceOptionsChecked(s, name) {
-				return checkReplacedOptions(wrapper, optReplace, args)
-			}
-			return nil
-		}
-		idx, operands, _ = spec.layout(lits, wordLeadingLits(args))
-		assignments = spec.assignments
 	}
-	end := idx
-	if idx < 0 {
-		end = len(args)
-	}
-	for i := 1; i < end; i++ {
-		v := vals[i]
-		at := replaceIndex(v, replace)
-		if at < 0 {
-			continue
-		}
-		if assignments && i >= operands && strings.Contains(v[:at], "=") {
-			continue
-		}
-		return fmt.Errorf("%s: %s word %q holds a replace string before the command %s runs, so the input put there could become one of its options or its command", wrapper, lits[0], v, lits[0])
-	}
-	if idx < 0 {
-		return nil
-	}
-	return walkReplaceStrings(s, wrapper, replace, optReplace, args[idx:], depth+1)
+	return nil
 }
 
 // replaceIndex returns where the first of the replace strings starts in v,
@@ -583,39 +655,15 @@ func wordLeadingLits(words []*syntax.Word) []string {
 	return lits
 }
 
-// unwrapWrapperArgs repeatedly strips leading wrapper commands (timeout, env,
-// xcrun, xargs, ...) to expose the real command being run, so path checks and
-// unsandboxed routing evaluate the wrapped command rather than the wrapper.
-// Returns the innermost args (command name first); returns args unchanged
-// when there is no wrapper, or nil when a wrapper has no wrapped command. Each
-// step drops at least the wrapper token, so this terminates; the depth guard
-// is belt-and-suspenders.
+// unwrapWrapperArgs strips the leading wrapper commands (timeout, env,
+// xcrun, xargs, ...; see wrapperLayers) to expose the real command being run,
+// so path checks and unsandboxed routing evaluate the wrapped command rather
+// than the wrapper. Returns the innermost args (command name first); returns
+// args unchanged when there is no wrapper, or nil when a wrapper has no
+// wrapped command.
 func unwrapWrapperArgs(args []string) []string {
-	for guard := 0; guard <= maxBashDepth && len(args) > 0; guard++ {
-		unwrap := lookupCommand(args[0]).unwrap
-		if unwrap == nil {
-			return args
-		}
-		inner := unwrap(args)
-		if len(inner) == 0 {
-			return nil
-		}
-		args = inner
+	for l := range wrapperLayers(args) {
+		args = l.inner
 	}
 	return args
-}
-
-// unwrapWrapper returns the command a wrapperSpecs wrapper runs, using the
-// same walker as validateWrapperArgs.
-func unwrapWrapper(args []string) []string {
-	return sliceWrappedCommand(args, wrapperCommandIndex(args))
-}
-
-// sliceWrappedCommand turns a walker result into the wrapped command's args,
-// or nil when there is no command (or the invocation is rejected).
-func sliceWrappedCommand(args []string, idx int) []string {
-	if idx < 0 {
-		return nil
-	}
-	return args[idx:]
 }

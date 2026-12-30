@@ -324,3 +324,60 @@ func TestWrapperChainDepth(t *testing.T) {
 		t.Errorf("10 nested wrappers should be allowed: %v", err)
 	}
 }
+
+// TestWrapperLayers: each layer carries the wrapper's own words, the command
+// it runs, and the replace strings that apply to its words (outer) and to
+// that command (replace).
+func TestWrapperLayers(t *testing.T) {
+	type layer struct {
+		words, inner, outer, replace []string
+	}
+	args := strings.Fields("timeout 5 xargs -I{} env FOO={} xargs -J% xcrun --sdk x nice cat {} %")
+	var got []layer
+	for l := range wrapperLayers(args) {
+		if !slices.Equal(args[l.at:l.at+len(l.words)], l.words) {
+			t.Errorf("layer %v is not at %d", l.words, l.at)
+		}
+		got = append(got, layer{l.words, l.inner, l.outer, l.replace})
+	}
+	want := []layer{
+		{strings.Fields("timeout 5"), args[2:], nil, nil},
+		{strings.Fields("xargs -I{}"), args[4:], nil, []string{"{}"}},
+		{strings.Fields("env FOO={}"), args[6:], []string{"{}"}, []string{"{}"}},
+		{strings.Fields("xargs -J%"), args[8:], []string{"{}"}, []string{"{}", "%"}},
+		{strings.Fields("xcrun --sdk x"), args[11:], []string{"{}", "%"}, []string{"{}", "%"}},
+		{strings.Fields("nice"), args[12:], []string{"{}", "%"}, []string{"{}", "%"}},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d layers, want %d: %v", len(got), len(want), got)
+	}
+	for i := range want {
+		g, w := got[i], want[i]
+		if !slices.Equal(g.words, w.words) || !slices.Equal(g.inner, w.inner) || !slices.Equal(g.outer, w.outer) || !slices.Equal(g.replace, w.replace) {
+			t.Errorf("layer %d = %+v, want %+v", i, g, w)
+		}
+	}
+
+	// A wrapper with no command ends the chain with a layer of all its
+	// words; a command that is not a wrapper has no layers.
+	var last wrapperLayer
+	n := 0
+	for l := range wrapperLayers(strings.Fields("nice env FOO=1")) {
+		last, n = l, n+1
+	}
+	if n != 2 || last.inner != nil || !slices.Equal(last.words, []string{"env", "FOO=1"}) || last.operands != 1 || !last.assignments {
+		t.Errorf("nice env FOO=1: %d layers, last %+v", n, last)
+	}
+	for range wrapperLayers([]string{"cat", "x"}) {
+		t.Error("cat is not a wrapper")
+	}
+
+	// The walk stops after maxBashDepth+1 layers.
+	n = 0
+	for range wrapperLayers(strings.Fields(strings.Repeat("nice ", 2*maxBashDepth) + "ls")) {
+		n++
+	}
+	if n != maxBashDepth+1 {
+		t.Errorf("got %d layers of a deep chain, want %d", n, maxBashDepth+1)
+	}
+}
