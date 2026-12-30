@@ -388,7 +388,10 @@ func evaluateTool(event *hook.Event, opts hookOptions) *hook.Decision {
 // parses the request as the config command will (parseConfigRequest, which
 // refuses --dir and whole-file commands), records a ticket for the exact
 // request and answers "ask", so the agent prompts the user; the server runs the request only on that ticket (see
-// internal/configrequest). Without the flag it returns nil: the call is
+// internal/configrequest), for its session only. A request ending in --save,
+// which writes such a change to the config file, is never put to the user:
+// it is allowed when the user approved the same request in a server session
+// that is still running (configrequest.Granted), and denied otherwise. Without the flag it returns nil: the call is
 // pre-approved like any other, and the sandbox's deny list refuses it.
 func evaluateConfigRequest(event *hook.Event, opts hookOptions) *hook.Decision {
 	if !opts.configRequests || event.FromGrok() || event.FromAntigravity() {
@@ -430,12 +433,27 @@ func evaluateConfigRequest(event *hook.Event, opts hookOptions) *hook.Decision {
 		return hook.NewDecision(hook.DecisionDeny, fmt.Sprintf(
 			"Blocked by lite-sandbox: the project directory %q contains characters the approval prompt cannot show faithfully", scopeDir))
 	}
+	if scope.Save {
+		// A save is never put to the user: it keeps a change they approved in
+		// the server's session, which the server recorded as a grant, and the
+		// server refuses one for any other (it checks its own session, not
+		// the grant).
+		base, _ := req.SplitSave()
+		if configrequest.Granted(cwd, scopeDir, base) {
+			return hook.NewDecision(hook.DecisionAllow,
+				"Pre-approved by lite-sandbox: the user approved `"+base.Command()+"` in this session; "+configrequest.SaveFlag+" keeps it.")
+		}
+		return hook.NewDecision(hook.DecisionDeny, fmt.Sprintf(
+			"Blocked by lite-sandbox: `%s` keeps a change the user approved in this agent session, and `%s` was not. "+
+				"Run `%s` first, without %s, so the user is asked to approve it; once approved, re-run it with %s to keep it.",
+			req.Command(), base.Command(), base.Command(), configrequest.SaveFlag, configrequest.SaveFlag))
+	}
 	if err := configrequest.Issue(cwd, scopeDir, req); err != nil {
 		return hook.NewDecision(hook.DecisionDeny, fmt.Sprintf(
 			"Blocked by lite-sandbox: could not record the request for the user's approval: %v", err))
 	}
 	return hook.NewDecision(hook.DecisionAsk,
-		req.Command()+"\n"+scope.Summary(tildePath(scopeDir)))
+		req.Command()+"\n"+scope.Summary(tildePath(scopeDir))+"\n"+configrequest.TemporaryNote)
 }
 
 // tildePath abbreviates the home directory in p as ~, for display.
@@ -564,7 +582,7 @@ func evaluatePermissionRequest(event *hook.Event, opts hookOptions) *hook.Permis
 
 // needsUserApproval reports whether a sandbox bash call is one that
 // evaluateConfigRequest or evaluateAskCommand would put to the user: a config
-// request that changes the config, or a command running a commands entry with
+// request that changes the config (other than a --save), or a command running a commands entry with
 // ask: true. It reads the call as they do but issues no ticket. When the
 // arguments can't be read it answers true, so the user decides.
 func needsUserApproval(event *hook.Event, opts hookOptions) bool {
@@ -582,8 +600,9 @@ func needsUserApproval(event *hook.Event, opts hookOptions) bool {
 		return true
 	}
 	if req, ok := configrequest.Parse(command); ok {
+		// A --save is allowed or denied outright, never asked.
 		scope, err := parseConfigRequest(req)
-		return err != nil || !scope.ReadOnly
+		return err != nil || !scope.ReadOnly && !scope.Save
 	}
 	cwd := eventCWD(event)
 	if cwd == "" {

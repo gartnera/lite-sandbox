@@ -11,7 +11,9 @@ import (
 
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
+	"gopkg.in/yaml.v3"
 
+	"github.com/gartnera/lite-sandbox/config"
 	"github.com/gartnera/lite-sandbox/internal/configrequest"
 	"github.com/gartnera/lite-sandbox/internal/hook"
 	"github.com/gartnera/lite-sandbox/internal/testenv"
@@ -24,17 +26,23 @@ func isolateConfigRequests(t *testing.T) {
 }
 
 // stubConfigCommand replaces the `lite-sandbox config` subprocess and records
-// the arguments of each run.
-func stubConfigCommand(t *testing.T) *[][]string {
+// the arguments of each run that edits the config file itself. A run on the
+// session's private copy (a temporary request, configRun.configFile) is
+// recorded in the second list.
+func stubConfigCommand(t *testing.T) (saved, temporary *[][]string) {
 	t.Helper()
-	var runs [][]string
+	var s, tmp [][]string
 	orig := runConfigCommand
-	runConfigCommand = func(_ context.Context, _, _ string, args []string, _ bool) (string, error) {
-		runs = append(runs, args)
+	runConfigCommand = func(_ context.Context, run configRun) (string, error) {
+		if run.configFile != "" {
+			tmp = append(tmp, run.args)
+		} else {
+			s = append(s, run.args)
+		}
 		return "Allowed make\n", nil
 	}
 	t.Cleanup(func() { runConfigCommand = orig })
-	return &runs
+	return &s, &tmp
 }
 
 func setupClientWith(t *testing.T, opts serveOptions) *client.Client {
@@ -100,13 +108,21 @@ func decisionOf(d *hook.Decision) hook.PermissionDecision {
 	return d.HookSpecificOutput.PermissionDecision
 }
 
+// allRuns returns a function listing every run stubConfigCommand recorded.
+func allRuns(saved, temporary *[][]string) func() *[][]string {
+	return func() *[][]string {
+		all := append(slices.Clone(*saved), *temporary...)
+		return &all
+	}
+}
+
 // TestConfigRequestRequiresHook is the end-to-end contract: the server runs a
 // `lite-sandbox config` command only after the hook asked the user about
 // exactly that command, and only once.
 func TestConfigRequestRequiresHook(t *testing.T) {
 	isolateConfig(t)
 	isolateConfigRequests(t)
-	runs := stubConfigCommand(t)
+	saved, runs := stubConfigCommand(t)
 	c := setupClientWith(t, serveOptions{configRequests: true})
 	const command = "lite-sandbox config commands allow make"
 
@@ -115,8 +131,8 @@ func TestConfigRequestRequiresHook(t *testing.T) {
 	if !isErr || !strings.Contains(text, "was not approved") {
 		t.Fatalf("call without the hook = %q (error %v), want a refusal", text, isErr)
 	}
-	if len(*runs) != 0 {
-		t.Fatalf("config command ran without approval: %v", *runs)
+	if len(*runs) != 0 || len(*saved) != 0 {
+		t.Fatalf("config command ran without approval: %v %v", *runs, *saved)
 	}
 
 	// The hook asks the user, naming the command scoped to the working
@@ -142,8 +158,17 @@ func TestConfigRequestRequiresHook(t *testing.T) {
 	if isErr {
 		t.Fatalf("approved call failed: %s", text)
 	}
-	if want := []string{"commands", "allow", "make"}; len(*runs) != 1 || !slices.Equal((*runs)[0], want) {
-		t.Fatalf("runs = %v, want one run of %v", *runs, want)
+	// It is applied for the session only: run on the private copy of the
+	// config (and replayed there on reload), never on the config file.
+	want := []string{"commands", "allow", "make"}
+	if len(*runs) == 0 || slices.ContainsFunc(*runs, func(r []string) bool { return !slices.Equal(r, want) }) {
+		t.Fatalf("runs = %v, want runs of %v alone", *runs, want)
+	}
+	if len(*saved) != 0 {
+		t.Fatalf("an approved request was written to the config file: %v", *saved)
+	}
+	if !strings.Contains(text, "Applied for this session only") || !strings.Contains(text, command+" --save") {
+		t.Errorf("result %q does not say the change is temporary and how to keep it", text)
 	}
 
 	// The approval is used up.
@@ -159,7 +184,8 @@ func TestConfigRequestRequiresHook(t *testing.T) {
 func TestConfigRequestNotAlone(t *testing.T) {
 	isolateConfig(t)
 	isolateConfigRequests(t)
-	runs := stubConfigCommand(t)
+	saved, temporary := stubConfigCommand(t)
+	runs := allRuns(saved, temporary)
 	c := setupClientWith(t, serveOptions{configRequests: true})
 	for _, command := range []string{
 		"lite-sandbox config commands allow make && echo hi",
@@ -183,8 +209,8 @@ func TestConfigRequestNotAlone(t *testing.T) {
 			t.Errorf("%q: refusal %q lacks the hint to run it alone", command, text)
 		}
 	}
-	if len(*runs) != 0 {
-		t.Fatalf("runs = %v, want none", *runs)
+	if len(*runs()) != 0 {
+		t.Fatalf("runs = %v, want none", *runs())
 	}
 }
 
@@ -193,7 +219,8 @@ func TestConfigRequestNotAlone(t *testing.T) {
 func TestConfigRequestsOff(t *testing.T) {
 	isolateConfig(t)
 	isolateConfigRequests(t)
-	runs := stubConfigCommand(t)
+	saved, temporary := stubConfigCommand(t)
+	runs := allRuns(saved, temporary)
 	const command = "lite-sandbox config commands allow make"
 
 	grok := bashEvent(t, command, false)
@@ -219,8 +246,8 @@ func TestConfigRequestsOff(t *testing.T) {
 	if strings.Contains(text, "runs only as a command of its own") {
 		t.Errorf("hint shown without config requests: %q", text)
 	}
-	if len(*runs) != 0 {
-		t.Fatalf("runs = %v, want none", *runs)
+	if len(*runs()) != 0 {
+		t.Fatalf("runs = %v, want none", *runs())
 	}
 }
 
@@ -246,7 +273,8 @@ func TestConfigRequestHookDenials(t *testing.T) {
 func TestConfigRequestOutsideDir(t *testing.T) {
 	isolateConfig(t)
 	isolateConfigRequests(t)
-	runs := stubConfigCommand(t)
+	saved, temporary := stubConfigCommand(t)
+	runs := allRuns(saved, temporary)
 	c := setupClientWith(t, serveOptions{configRequests: true})
 	req := configrequest.Request{Args: []string{"mode", "set", "open", "--dir", "/"}}
 	cwd, err := os.Getwd()
@@ -260,8 +288,8 @@ func TestConfigRequestOutsideDir(t *testing.T) {
 	if !isErr || !strings.Contains(text, "`--dir` is not allowed") {
 		t.Fatalf("got %q (error %v), want the --dir refusal", text, isErr)
 	}
-	if len(*runs) != 0 {
-		t.Fatalf("runs = %v, want none", *runs)
+	if len(*runs()) != 0 {
+		t.Fatalf("runs = %v, want none", *runs())
 	}
 }
 
@@ -349,7 +377,8 @@ func TestHookDenialConfigRequestHint(t *testing.T) {
 func TestConfigRequestHookReadsInputAsServer(t *testing.T) {
 	isolateConfig(t)
 	isolateConfigRequests(t)
-	runs := stubConfigCommand(t)
+	saved, temporary := stubConfigCommand(t)
+	runs := allRuns(saved, temporary)
 	c := setupClientWith(t, serveOptions{configRequests: true})
 	const command = "lite-sandbox config mode set open"
 
@@ -384,8 +413,11 @@ func TestConfigRequestHookReadsInputAsServer(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("approved call failed: %v %+v", err, res)
 	}
-	if len(*runs) != 1 {
-		t.Fatalf("runs = %v, want one", *runs)
+	if len(*runs()) == 0 {
+		t.Fatal("the approved request did not run")
+	}
+	if _, isErr := runBash(t, c, command); !isErr {
+		t.Fatal("one approval ran two requests")
 	}
 }
 
@@ -440,11 +472,11 @@ func TestConfigRequestReadOnly(t *testing.T) {
 	isolateConfigRequests(t)
 	var runs [][]string
 	orig := runConfigCommand
-	runConfigCommand = func(_ context.Context, _, scopeDir string, args []string, global bool) (string, error) {
-		if scopeDir != "" || global {
-			t.Errorf("%q ran with approved scope %q (global %v), want none", args, scopeDir, global)
+	runConfigCommand = func(_ context.Context, run configRun) (string, error) {
+		if run.scopeDir != "" || run.global || run.configFile != "" {
+			t.Errorf("%q ran with approved scope %q (global %v, file %q), want none", run.args, run.scopeDir, run.global, run.configFile)
 		}
-		runs = append(runs, args)
+		runs = append(runs, run.args)
 		return "ok\n", nil
 	}
 	t.Cleanup(func() { runConfigCommand = orig })
@@ -486,4 +518,134 @@ func TestConfigRequestReadOnly(t *testing.T) {
 	if d := evaluate(bashEvent(t, change, false), hookOptions{configRequests: true}); decisionOf(d) != hook.DecisionAsk {
 		t.Errorf("%s: hook decision = %+v, want ask", change, d)
 	}
+}
+
+// TestConfigRequestTemporaryThenSave is the two-step contract: an approved
+// request applies for the server's session only, and the agent keeps it by
+// repeating it with --save, which is not put to the user again but runs only
+// for a request approved in this session.
+func TestConfigRequestTemporaryThenSave(t *testing.T) {
+	isolateConfig(t)
+	isolateConfigRequests(t)
+	saved, temporary := stubConfigCommand(t)
+	opts := hookOptions{configRequests: true}
+	session := newConfigSession()
+	c := setupClientWith(t, serveOptions{configRequests: true, session: session})
+	const command = "lite-sandbox config commands allow make"
+	const save = command + " --save"
+	want := []string{"commands", "allow", "make"}
+
+	// --save first: the hook refuses it, pointing at the request without
+	// --save, and so does the server.
+	d := evaluate(bashEvent(t, save, false), opts)
+	if decisionOf(d) != hook.DecisionDeny || !strings.Contains(d.HookSpecificOutput.PermissionDecisionReason, "Run `"+command+"` first") {
+		t.Fatalf("hook decision for an unapproved --save = %+v, want a deny naming the request to make first", d)
+	}
+	if text, isErr := runBash(t, c, save); !isErr || !strings.Contains(text, "was not") {
+		t.Fatalf("unapproved --save = %q (error %v), want a refusal", text, isErr)
+	}
+	if len(*saved)+len(*temporary) != 0 {
+		t.Fatalf("an unapproved --save ran: %v %v", *saved, *temporary)
+	}
+
+	// The request itself is put to the user, who is told it is temporary and
+	// what approving it allows.
+	d = evaluate(bashEvent(t, command, false), opts)
+	if decisionOf(d) != hook.DecisionAsk || !strings.Contains(d.HookSpecificOutput.PermissionDecisionReason, configrequest.TemporaryNote) {
+		t.Fatalf("hook decision = %+v, want an ask with the temporary note", d)
+	}
+	if text, isErr := runBash(t, c, command); isErr {
+		t.Fatalf("approved request failed: %s", text)
+	}
+	if len(*saved) != 0 || len(*temporary) == 0 {
+		t.Fatalf("approved request: saved %v, temporary %v; want it on the session's copy only", *saved, *temporary)
+	}
+
+	// Its --save is allowed without asking, and written to the config file.
+	if d := evaluate(bashEvent(t, save, false), opts); decisionOf(d) != hook.DecisionAllow {
+		t.Fatalf("hook decision for an approved --save = %+v, want allow", d)
+	}
+	if text, isErr := runBash(t, c, save); isErr || !strings.Contains(text, "Saved to the config file") {
+		t.Fatalf("approved --save = %q (error %v)", text, isErr)
+	}
+	if len(*saved) != 1 || !slices.Equal((*saved)[0], want) {
+		t.Fatalf("saved = %v, want one run of %v (without --save)", *saved, want)
+	}
+	// Saved, it is no longer replayed onto the config.
+	session.mu.Lock()
+	n := len(session.temporary)
+	session.mu.Unlock()
+	if n != 0 {
+		t.Errorf("session still replays %d requests after the save", n)
+	}
+
+	// Another session (another server) cannot save it: it was not approved
+	// there, whatever the hook's grant says.
+	other := setupClientWith(t, serveOptions{configRequests: true})
+	if text, isErr := runBash(t, other, save); !isErr || !strings.Contains(text, "was not") {
+		t.Fatalf("--save in another session = %q (error %v), want a refusal", text, isErr)
+	}
+
+	// Once the session ends, the hook no longer pre-approves the --save.
+	session.close()
+	if d := evaluate(bashEvent(t, save, false), opts); decisionOf(d) != hook.DecisionDeny {
+		t.Fatalf("hook decision for --save after the session ended = %+v, want deny", d)
+	}
+}
+
+// TestConfigSessionOverlay checks the session's temporary requests are
+// replayed, in order, on a private copy of the config file, and that the
+// config file itself is left alone.
+func TestConfigSessionOverlay(t *testing.T) {
+	allow := true
+	isolateConfig(t)
+	isolateConfigRequests(t)
+	orig := runConfigCommand
+	runConfigCommand = func(_ context.Context, run configRun) (string, error) {
+		if run.configFile == "" {
+			t.Errorf("%v ran on the config file", run.args)
+			return "", nil
+		}
+		// Stand in for `config commands allow <name>`.
+		data, err := os.ReadFile(run.configFile)
+		if err != nil {
+			return "", err
+		}
+		cfg, err := config.Parse(data)
+		if err != nil {
+			return "", err
+		}
+		cfg.Commands = append(cfg.Commands, config.CommandEntry{Command: run.args[2], Allow: &allow})
+		out, err := yaml.Marshal(cfg)
+		if err != nil {
+			return "", err
+		}
+		return "", os.WriteFile(run.configFile, out, 0o600)
+	}
+	t.Cleanup(func() { runConfigCommand = orig })
+
+	s := newConfigSession()
+	cfg := &config.Config{Commands: []config.CommandEntry{{Command: "jq", Allow: &allow}}}
+	got, err := s.overlay(context.Background(), cfg)
+	if err != nil || got != cfg {
+		t.Fatalf("overlay with no requests = %v, %v; want cfg unchanged", got, err)
+	}
+	for _, name := range []string{"make", "cmake"} {
+		s.approve(sessionRequest{req: configrequest.Request{Args: []string{"commands", "allow", name}}, cwd: t.TempDir(), scopeDir: "/x"})
+	}
+	got, err = s.overlay(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range got.Commands {
+		names = append(names, e.Command)
+	}
+	if want := []string{"jq", "make", "cmake"}; !slices.Equal(names, want) {
+		t.Fatalf("overlaid commands = %v, want %v", names, want)
+	}
+	if len(cfg.Commands) != 1 {
+		t.Fatalf("overlay changed the config it was given: %+v", cfg.Commands)
+	}
+	s.close()
 }

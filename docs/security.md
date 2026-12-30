@@ -50,8 +50,13 @@ lite-sandbox's extension, opencode v2 through its plugin, which put the hook's
 `ask` to the user). A bash tool command that consists of
 a single literal `lite-sandbox config ...` invocation is answered `ask` by the
 PreToolUse hook, so the user approves it. The MCP server then runs it outside
-the sandbox. The server also requires a ticket that the hook records when it
-asks, single-use and matched to the exact arguments. A call the hook never saw
+the sandbox, for its own session only: it is applied on top of the config file
+and never written to it. The server also requires a ticket that the hook records when it
+asks, single-use and matched to the exact arguments. The agent keeps an
+approved change by repeating the request with `--save` as its last argument,
+which is not put to the user again and which the server runs only for a
+request approved in its own session (by its in-memory record, not by anything
+on disk); any other `--save` is refused, and the hook denies it. A call the hook never saw
 (no hook registered, or a path that skips hooks) is refused, not run
 unapproved. The exception is a request that only reads: help, which cobra
 answers by printing usage before any command or hook runs, or a subcommand

@@ -41,6 +41,14 @@ in the background). The user gets a permission prompt showing the command and
 where it applies, and the change runs only if they approve it. Then retry the
 original command.
 
+An approved change is temporary: it lasts until this agent session ends, and
+the config file is not changed. If the change should last beyond the session,
+ask the user, and if they agree run the same command again with `--save` as
+its last argument (e.g. `lite-sandbox config commands allow make --save`).
+That runs without another prompt, but only for a change approved in this
+session: a `--save` for anything else is refused, so always make the request
+without `--save` first.
+
 - Prefer the narrowest change: a project-scoped change (the default) over
   `--global`, a specific path over a parent directory, read over `--write`.
 - `--dir` is refused in a config request, and so are commands that work on the

@@ -333,8 +333,39 @@ change itself, with your approval each time, instead of telling you which
 command to run. When a sandbox error names a `lite-sandbox config ...` fix,
 the error says so and the agent runs that command with the bash tool. The
 PreToolUse hook answers `ask` for it, so Claude Code shows a permission
-prompt with the exact command. If you approve, the MCP server runs it on the
-host, outside the sandbox, and the next command runs under the new config.
+prompt with the exact command. If you approve, the MCP server applies it on
+the host, outside the sandbox, and the next command runs under the new config.
+
+An approved change is **temporary**: it applies only to the MCP server's
+session, on top of the config file, which is not written. It ends when the
+agent session (the MCP server) does. To keep it, the agent runs the same
+command again with `--save` as its last argument:
+
+```
+lite-sandbox config commands allow make          # asks you; applies for this session
+lite-sandbox config commands allow make --save   # no prompt; writes it to the config file
+```
+
+A `--save` is never put to you. The server runs it only for a request you
+approved in its own session, and refuses any other: a `--save` the agent
+makes first, or one for a request approved in an earlier session or another
+agent's server, is refused with a pointer to make the request without
+`--save` first. The approval prompt says so, so approving a request also
+approves keeping it. The hook knows which requests may be saved from a grant
+the server records in lite-sandbox's cache directory when it applies one,
+and removes when it exits (a server that did not exit cleanly leaves grants
+the hook ignores after 24 hours; the server still refuses their `--save`,
+since it decides from its own session alone).
+
+The server applies a session's changes by running each one, as the config
+command it is, on a private copy of the config file, whenever it loads the
+config: so a change you make to the file meanwhile is kept, and the
+session's changes are applied on top of it. A change that no longer applies
+to the edited file is skipped and logged. `config show` and the other
+commands that read print the config file, without the session's changes.
+The PreToolUse hook's own checks (the agent's built-in file tools, commands
+entries with `ask: true`) read the config file too, so a temporary change
+reaches the sandbox's bash tool alone until it is saved.
 
 Only a bash command made up of a **single `lite-sandbox config` invocation
 with literal arguments** counts as a config request. With a pipe, `&&`, `;`, a
@@ -364,6 +395,7 @@ with what a `paths allow` grants:
 ```
 lite-sandbox config paths allow ~/tmp/claude-home --write
 ✓ read  ✓ write  ✗ internal  ✓ this project (~/src/app)  ✗ global
+Applies until this agent session ends. Approving also lets the agent keep it with `--save` without asking again.
 ```
 
 lite-sandbox reads the request with the config command's own argument parser,
@@ -373,8 +405,8 @@ that work on the config file as a whole (`config edit`, `config path`,
 deprecated path and command list aliases (`writable-paths add`, ...) are refused; run those
 yourself.
 
-The server runs a config request only if the hook asked you about that exact
-command. When the hook asks, it records a ticket in lite-sandbox's cache
+The server runs a config request (other than a `--save`, above) only if the
+hook asked you about that exact command. When the hook asks, it records a ticket in lite-sandbox's cache
 directory, naming the command's arguments and the working directory (with
 symlinks resolved, so the hook and the server agree on it however each spells
 it). The server takes that ticket (each ticket works once and expires after

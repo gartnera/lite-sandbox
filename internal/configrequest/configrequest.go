@@ -14,6 +14,14 @@
 // request only after consuming the matching ticket. With no hook registered
 // there is no ticket, so the server refuses instead of making an unapproved
 // change.
+//
+// An approved request is temporary: the server applies it on top of the
+// config file for as long as it runs, and writes nothing. To keep it, the
+// agent repeats the request with --save as its last argument (SaveFlag). A
+// save is never put to the user: the server runs it only for a request it
+// applied temporarily, which the user approved, and refuses any other. The
+// hook learns which requests those are from the grants the server records
+// (Grant), and answers "allow" for their save and "deny" for any other.
 package configrequest
 
 import (
@@ -138,6 +146,23 @@ type Scope struct {
 	PathsAllow bool
 	Write      bool
 	Internal   bool
+	// Save is set when the request ends in --save (SaveFlag): it asks to write
+	// to the config file a change the user approved earlier as a temporary
+	// one, the request without --save (Request.SplitSave).
+	Save bool
+}
+
+// SaveFlag is the flag that turns a request the user approved for the
+// server's session into a change written to the config file. A request
+// carries it only as its last argument.
+const SaveFlag = "--save"
+
+// SplitSave returns r without a trailing SaveFlag, and whether it had one.
+func (r Request) SplitSave() (Request, bool) {
+	if n := len(r.Args); n > 0 && r.Args[n-1] == SaveFlag {
+		return Request{Args: r.Args[: n-1 : n-1]}, true
+	}
+	return r, false
 }
 
 // Summary renders a status line for the approval prompt, a ✓ or ✗ per thing
@@ -157,6 +182,10 @@ func (s Scope) Summary(dir string) string {
 	parts = append(parts, mark(!s.Global, "this project ("+dir+")"), mark(s.Global, "global"))
 	return strings.Join(parts, "  ")
 }
+
+// TemporaryNote ends the approval prompt of a request, after Summary: what
+// approving it does.
+const TemporaryNote = "Applies until this agent session ends. Approving also lets the agent keep it with `" + SaveFlag + "` without asking again."
 
 // Command renders the request as the command line it runs.
 func (r Request) Command() string {
@@ -208,4 +237,22 @@ var ErrNoTicket = approval.ErrNoTicket
 // one.
 func Consume(cwd, scopeDir string, r Request) error {
 	return approval.Consume(cwd, r.subject(scopeDir))
+}
+
+// Grant records that the user approved request r made from cwd for the
+// project directory scopeDir, so the hook can pre-approve its save (see
+// approval.Grant). The server calls it once it applied r temporarily.
+func Grant(cwd, scopeDir string, r Request) error {
+	return approval.Grant(cwd, r.subject(scopeDir), r.Command())
+}
+
+// Granted reports whether the user approved request r (without --save) made
+// from cwd for scopeDir in a server session that is still running.
+func Granted(cwd, scopeDir string, r Request) bool {
+	return approval.Granted(cwd, r.subject(scopeDir))
+}
+
+// Revoke removes the grant Grant recorded for request r.
+func Revoke(cwd, scopeDir string, r Request) {
+	approval.Revoke(cwd, r.subject(scopeDir))
 }

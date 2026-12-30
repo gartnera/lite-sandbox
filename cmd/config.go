@@ -85,6 +85,13 @@ func checkConfigRequestDir() error {
 // config rather than the per-directory override --dir defaults to.
 var configGlobal bool
 
+// configSave is the value of the `--save` flag. It means something only to a
+// config request, which the MCP server applies for its session alone unless
+// the request ends in --save (see internal/configrequest); the server runs
+// the subcommand without it. Run directly, every change is written and the
+// flag changes nothing.
+var configSave bool
+
 // configDirExplicit records that --dir was given on the command line rather
 // than defaulted, so hints can repeat it only when the user typed it.
 var configDirExplicit bool
@@ -165,6 +172,8 @@ func init() {
 		"apply the setting only to commands run at or under this directory (a per-directory override; default: the git root, else the working directory); reads resolve for it")
 	configCmd.PersistentFlags().BoolVar(&configGlobal, "global", false,
 		"apply the setting to every directory (the base config) instead of the project; reads show the base config")
+	configCmd.PersistentFlags().BoolVar(&configSave, "save", false,
+		"for an agent's config request: write to the config file a change the user approved for the agent's session (a change you run yourself is always written)")
 
 	configCmd.AddCommand(configPathCmd)
 	configCmd.AddCommand(configShowCmd)
