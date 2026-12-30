@@ -66,22 +66,10 @@ func init() {
 	}
 }
 
-// FromPi reports whether the event was sent by lite-sandbox's pi extension.
-func (e *Event) FromPi() bool { return e.PiEvent != "" }
-
 // IsShellTool reports whether the event's tool is a built-in shell tool of the
-// agent that sent it (see the package-level IsShellTool for the other agents).
-func (e *Event) IsShellTool() bool {
-	switch {
-	case e.FromPi():
-		return slices.Contains(piShellTools, e.ToolName)
-	case e.FromOpencode():
-		return e.ToolName == OpencodeToolShell
-	case e.FromAntigravity():
-		return e.ToolName == AntigravityToolRunCommand
-	}
-	return IsShellTool(e.ToolName)
-}
+// agent that sent it (see the package-level IsShellTool for Claude Code's,
+// Codex's and Grok Build's).
+func (e *Event) IsShellTool() bool { return vocabularyOf(e.Agent()).isShellTool(e.ToolName) }
 
 // PiShellInput is the argument shape of pi's bash and powershell tools:
 // {command, timeout?}.

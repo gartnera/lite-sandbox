@@ -210,9 +210,6 @@ func parseAntigravityEvent(data []byte) *Event {
 	}
 }
 
-// FromAntigravity reports whether the event was sent by Antigravity CLI.
-func (e *Event) FromAntigravity() bool { return e.AntigravityEvent != "" }
-
 // IsAntigravityTool reports whether name is one of the built-in Antigravity
 // tools whose arguments the hook models.
 func IsAntigravityTool(name string) bool {

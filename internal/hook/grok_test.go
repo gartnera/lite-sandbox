@@ -53,8 +53,8 @@ func TestParseGrokEvent(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseEvent: %v", err)
 			}
-			if !e.FromGrok() {
-				t.Error("FromGrok() = false for a Grok envelope")
+			if e.Agent() != AgentGrok {
+				t.Errorf("Agent() = %v for a Grok envelope", e.Agent())
 			}
 			if e.HookEventName != EventPreToolUse || e.CWD != "/work/project" || e.ToolName != tt.tool {
 				t.Errorf("envelope decoded as event=%q cwd=%q tool=%q", e.HookEventName, e.CWD, e.ToolName)
@@ -98,8 +98,8 @@ func TestClaudeEventIsNotGrok(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.FromGrok() {
-		t.Error("FromGrok() = true for a Claude Code envelope")
+	if e.Agent() != AgentClaude {
+		t.Errorf("Agent() = %v for a Claude Code envelope", e.Agent())
 	}
 	if in, ok := e.ToolInput.(ShellInput); !ok || in.ShellCommand() != "ls" {
 		t.Errorf("Bash input not exposed as ShellInput: %#v", e.ToolInput)
@@ -300,24 +300,23 @@ func TestMediaInputTilde(t *testing.T) {
 }
 
 // TestAgentDetection: Codex is told apart by the turn_id it adds to the
-// protocol, not by model, which Claude Code sends too, and only Claude Code
-// is trusted to ask.
+// protocol, not by model, which Claude Code sends too.
 func TestAgentDetection(t *testing.T) {
 	for _, tc := range []struct {
-		name, body    string
-		codex, canAsk bool
+		name, body string
+		want       Agent
 	}{
-		{"claude", `{"hook_event_name": "PreToolUse", "session_id": "s", "permission_mode": "default", "tool_name": "Bash", "tool_use_id": "toolu_1", "tool_input": {"command": "ls"}}`, false, true},
-		{"claude 2.1.345+ with model", `{"session_id": "s", "cwd": "/p", "prompt_id": "p1", "permission_mode": "default", "effort": {"level": "medium"}, "model": "claude-opus-5-5", "context_window": {"context_window_size": 1000000}, "hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {"file_path": "/p/a", "content": "x"}, "tool_use_id": "toolu_1"}`, false, true},
-		{"codex", `{"hook_event_name": "PreToolUse", "session_id": "s", "model": "gpt-5.5", "turn_id": "t1", "permission_mode": "default", "tool_name": "Bash", "tool_use_id": "call_1", "tool_input": {"command": "ls"}}`, true, false},
-		{"grok", `{"hook_event_name": "PreToolUse", "hookEventName": "pre_tool_use", "tool_name": "run_terminal_command", "tool_input": {"command": "ls"}}`, false, false},
+		{"claude", `{"hook_event_name": "PreToolUse", "session_id": "s", "permission_mode": "default", "tool_name": "Bash", "tool_use_id": "toolu_1", "tool_input": {"command": "ls"}}`, AgentClaude},
+		{"claude 2.1.345+ with model", `{"session_id": "s", "cwd": "/p", "prompt_id": "p1", "permission_mode": "default", "effort": {"level": "medium"}, "model": "claude-opus-5-5", "context_window": {"context_window_size": 1000000}, "hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {"file_path": "/p/a", "content": "x"}, "tool_use_id": "toolu_1"}`, AgentClaude},
+		{"codex", `{"hook_event_name": "PreToolUse", "session_id": "s", "model": "gpt-5.5", "turn_id": "t1", "permission_mode": "default", "tool_name": "Bash", "tool_use_id": "call_1", "tool_input": {"command": "ls"}}`, AgentCodex},
+		{"grok", `{"hook_event_name": "PreToolUse", "hookEventName": "pre_tool_use", "tool_name": "run_terminal_command", "tool_input": {"command": "ls"}}`, AgentGrok},
 	} {
 		e, err := ParseEvent(strings.NewReader(tc.body))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if e.FromCodex() != tc.codex || e.CanAsk() != tc.canAsk {
-			t.Errorf("%s: FromCodex = %v, CanAsk = %v", tc.name, e.FromCodex(), e.CanAsk())
+		if got := e.Agent(); got != tc.want {
+			t.Errorf("%s: Agent() = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

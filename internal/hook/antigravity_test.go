@@ -17,8 +17,8 @@ func TestParseAntigravityEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !e.FromAntigravity() || e.FromGrok() || e.FromCodex() || e.CanAsk() {
-		t.Errorf("origin misread: antigravity=%v grok=%v codex=%v canAsk=%v", e.FromAntigravity(), e.FromGrok(), e.FromCodex(), e.CanAsk())
+	if e.Agent() != AgentAntigravity || e.Agents().List()[0] != AgentAntigravity || len(e.Agents().List()) != 1 {
+		t.Errorf("origin misread: Agents() = %v", e.Agents().List())
 	}
 	if e.HookEventName != EventPreToolUse || e.ToolName != "view_file" || e.CWD != "/work" || e.SessionID != "c1" {
 		t.Errorf("event = %+v", e)
@@ -52,7 +52,7 @@ func TestParseAntigravityEventOnlyExactKey(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if e.FromAntigravity() {
+		if e.Agent() == AgentAntigravity {
 			t.Errorf("read as Antigravity's: %s", doc)
 		}
 	}
