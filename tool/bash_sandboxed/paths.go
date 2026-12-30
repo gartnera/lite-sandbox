@@ -607,8 +607,19 @@ func stripNestedOnlyMarkers(paths []string) []string {
 // matches paths strictly nested below the directory, never the directory
 // itself, so a single read/grep/glob cannot target the container and sweep
 // every child at once.
+//
+// Entries are resolved and matched one at a time, in order, stopping at the
+// first match: each is still resolved at check time, but the ones after a
+// match are not resolved at all. (Resolution cannot fail — see
+// resolveAllowedPath — so this answers exactly what resolving the whole set
+// first would.)
 func IsUnderAllowedPaths(path string, allowedPaths []string) bool {
-	return isUnderResolvedAllowedPaths(path, resolveAllowedPaths(allowedPaths))
+	for _, allowed := range allowedPaths {
+		if resolveAllowedPath(allowed).matches(path) {
+			return true
+		}
+	}
+	return false
 }
 
 // resolvedAllowedPath is an allowed-path entry with its symlinks already
@@ -626,20 +637,26 @@ type resolvedAllowedPath struct {
 func resolveAllowedPaths(allowedPaths []string) []resolvedAllowedPath {
 	out := make([]resolvedAllowedPath, len(allowedPaths))
 	for i, allowed := range allowedPaths {
-		base, nestedOnly := splitNestedOnly(allowed)
-		resolved, err := filepath.EvalSymlinks(base)
-		if err != nil {
-			// The entry does not exist yet. Resolve the longest existing
-			// ancestor and re-append the rest, exactly as ResolvePath does for
-			// the candidate paths checked against this set: keeping the literal
-			// spelling here instead would deny a grant whose ancestor is a
-			// symlink (macOS resolves /var to /private/var), since every
-			// candidate under it resolves to the real path and stops matching.
-			resolved = resolveExistingPrefix(base)
-		}
-		out[i] = resolvedAllowedPath{base: resolved, nestedOnly: nestedOnly}
+		out[i] = resolveAllowedPath(allowed)
 	}
 	return out
+}
+
+// resolveAllowedPath resolves the symlinks of one allowed-path entry and parses
+// its descendants-only marker.
+func resolveAllowedPath(allowed string) resolvedAllowedPath {
+	base, nestedOnly := splitNestedOnly(allowed)
+	resolved, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		// The entry does not exist yet. Resolve the longest existing
+		// ancestor and re-append the rest, exactly as ResolvePath does for
+		// the candidate paths checked against this set: keeping the literal
+		// spelling here instead would deny a grant whose ancestor is a
+		// symlink (macOS resolves /var to /private/var), since every
+		// candidate under it resolves to the real path and stops matching.
+		resolved = resolveExistingPrefix(base)
+	}
+	return resolvedAllowedPath{base: resolved, nestedOnly: nestedOnly}
 }
 
 // resolvedPathSets is the read/write allowed-path pair with both sets already
@@ -706,14 +723,20 @@ func (p resolvedPathSets) forCommand(cmdName string) []resolvedAllowedPath {
 // descendants-only semantics.
 func isUnderResolvedAllowedPaths(path string, allowed []resolvedAllowedPath) bool {
 	for _, a := range allowed {
-		if !a.nestedOnly && path == a.base {
-			return true
-		}
-		if strings.HasPrefix(path, a.base+string(filepath.Separator)) {
+		if a.matches(path) {
 			return true
 		}
 	}
 	return false
+}
+
+// matches reports whether path is the entry's directory (unless the entry is
+// descendants-only) or nested under it.
+func (a resolvedAllowedPath) matches(path string) bool {
+	if !a.nestedOnly && path == a.base {
+		return true
+	}
+	return strings.HasPrefix(path, a.base+string(filepath.Separator))
 }
 
 // validateExpandedPaths checks command arguments after variable expansion.

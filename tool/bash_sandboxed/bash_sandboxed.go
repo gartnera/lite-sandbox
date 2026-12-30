@@ -558,6 +558,28 @@ func (s *Sandbox) commandBaseEnv() []string {
 	return os.Environ()
 }
 
+// commandBaseEnvLookup returns a lookup of single variables in commandBaseEnv,
+// for callers that need a few names, not the whole environment: building it
+// copies os.Environ and runs every variable through the credential scrub. The
+// config is read once, when the lookup is made, as commandBaseEnv reads it
+// once; each lookup reads the process environment live. A name has the value
+// os.LookupEnv gives it — on Unix, the value os.Environ lists for it, which
+// lists no name twice — unless the scrub drops it, which SandboxEnv decides
+// for each entry from its name alone, so running the one entry through it
+// decides the same. Names are non-empty (os.LookupEnv never finds ""), and
+// the Unix lookup is case-sensitive like the map it replaces.
+func (s *Sandbox) commandBaseEnvLookup() func(name string) (string, bool) {
+	cfg := s.getConfig()
+	scrubs := cfg.ScrubsEnv()
+	return func(name string) (string, bool) {
+		v, ok := os.LookupEnv(name)
+		if ok && scrubs && len(cfg.SandboxEnv([]string{name + "=" + v})) == 0 {
+			return "", false
+		}
+		return v, ok
+	}
+}
+
 // envSliceToMap converts a "KEY=VALUE" environment slice into a map, dropping
 // entries with no "=" and letting later entries win — the same precedence
 // os/exec applies when it de-duplicates a command's environment.
@@ -896,10 +918,10 @@ func blockedEnvVarError(name string) error {
 // current directory when it is empty or unset, which would run a planted
 // ./ls for ls.
 func (s *Sandbox) checkBlockedEnv(env expand.Environ) error {
-	base := envSliceToMap(s.commandBaseEnv())
+	baseEnv := s.commandBaseEnvLookup()
 	for _, name := range blockedEnvVarNames {
 		vr := env.Get(name)
-		want, inBase := base[name]
+		want, inBase := baseEnv(name)
 		if name == "PATH" {
 			if !vr.IsSet() && !inBase {
 				continue
@@ -1832,9 +1854,9 @@ func (s *Sandbox) execOnHost(ctx context.Context, args []string, injectDockerPro
 		// Allowed with no_sandbox: a native shell it is or starts would act
 		// on these before running anything, so they are the server's own,
 		// whatever the agent set (see shellStartupEnv and nativeScriptEnv).
-		base := envSliceToMap(s.commandBaseEnv())
+		baseEnv := s.commandBaseEnvLookup()
 		fromServer := func(name string) {
-			if v, ok := base[name]; ok {
+			if v, ok := baseEnv(name); ok {
 				envMap[name] = v
 			} else {
 				delete(envMap, name)

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/gartnera/lite-sandbox/config"
 )
 
 // TestExecute_BlockedEnvVarsRuntime covers assignments to blocked variables
@@ -62,6 +64,59 @@ func TestExecute_BlockedEnvVarsRuntime(t *testing.T) {
 		t.Run(cmd, func(t *testing.T) {
 			if out, err := NewSandbox().Execute(context.Background(), cmd, workDir, paths, paths); err != nil {
 				t.Fatalf("unexpected error: %v (out=%q)", err, out)
+			}
+		})
+	}
+}
+
+// TestCommandBaseEnvLookup pins commandBaseEnvLookup, which checkBlockedEnv
+// and execOnHost use instead of building commandBaseEnv, to the answer the
+// whole environment gives: for blocked and shell startup variables set in the
+// process environment, credential-named ones the scrub drops or passes
+// through, empty and unset ones, with the scrub on and off.
+func TestCommandBaseEnvLookup(t *testing.T) {
+	t.Setenv("LD_PRELOAD", "/tmp/x.so")
+	t.Setenv("LESSOPEN", "|evil %s")
+	t.Setenv("BASH_ENV", "")
+	t.Setenv("GITHUB_TOKEN", "ghp_x")
+	t.Setenv("LSB_TEST_TOKEN", "kept")
+	t.Setenv("BASH_FUNC_LSB_TOKEN%%", "() { :; }")
+	t.Setenv("BASH_FUNC_lsb%%", "() { :; }")
+	for _, name := range []string{"ZDOTDIR", "LSB_TEST_UNSET"} {
+		t.Setenv(name, "") // restored after the test
+		os.Unsetenv(name)
+	}
+
+	names := append([]string{"GITHUB_TOKEN", "LSB_TEST_TOKEN", "BASH_FUNC_LSB_TOKEN%%", "BASH_FUNC_lsb%%", "LSB_TEST_UNSET", "A=B"}, blockedEnvVarNames...)
+	names = append(names, shellStartupEnv...)
+	names = append(names, nativeScriptEnv...)
+
+	on, off := true, false
+	for _, tc := range []struct {
+		name string
+		cfg  *config.Config
+	}{
+		{"nil config", nil},
+		{"no os sandbox", &config.Config{OSSandbox: &off}},
+		{"scrubbing", &config.Config{OSSandbox: &on}},
+		{"scrubbing with passthrough", &config.Config{OSSandbox: &on, OSSandboxEnvPassthrough: []string{"LSB_TEST_TOKEN"}}},
+		{"open mode", &config.Config{OSSandbox: &on, Mode: string(config.ModeOpen)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := NewSandbox()
+			s.mu.Lock()
+			s.cfg = tc.cfg
+			s.mu.Unlock()
+			want := envSliceToMap(s.commandBaseEnv())
+			lookup := s.commandBaseEnvLookup()
+			for _, name := range names {
+				wv, wok := want[name]
+				if gv, gok := lookup(name); gv != wv || gok != wok {
+					t.Errorf("%q: got (%q, %v), want (%q, %v)", name, gv, gok, wv, wok)
+				}
+			}
+			if _, ok := lookup("LD_PRELOAD"); !ok {
+				t.Error("LD_PRELOAD set in the process environment is missing from the lookup")
 			}
 		})
 	}

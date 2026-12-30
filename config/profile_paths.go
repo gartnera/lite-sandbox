@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 // detectGoBinds detects Go environment paths that need to be writable.
@@ -50,11 +51,15 @@ func detectGoBinds() []string {
 func detectPnpmBinds() []string {
 	var paths []string
 
-	cmd := exec.Command("pnpm", "store", "path")
-	output, err := cmd.Output()
-	if err != nil {
-		slog.Warn("failed to detect pnpm store path", "error", err)
-	} else if storePath := strings.TrimSpace(string(output)); storePath != "" {
+	// Each pnpm call starts node (about 0.2 s), so the three run at once.
+	out := commandOutputs(
+		[]string{"pnpm", "store", "path"},
+		[]string{"pnpm", "config", "get", "cache-dir"},
+		[]string{"pnpm", "config", "get", "global-dir"},
+	)
+	if out[0].err != nil {
+		slog.Warn("failed to detect pnpm store path", "error", out[0].err)
+	} else if storePath := strings.TrimSpace(string(out[0].stdout)); storePath != "" {
 		paths = append(paths, storePath)
 	}
 
@@ -63,10 +68,10 @@ func detectPnpmBinds() []string {
 	// pnpm creates cache subdirs lazily, so materialize the directory up
 	// front — a bind-mount source must exist for the OS sandbox to mount it.
 	cacheDir := ""
-	if output, err := exec.Command("pnpm", "config", "get", "cache-dir").Output(); err != nil {
-		slog.Warn("failed to detect pnpm cache dir", "error", err)
+	if out[1].err != nil {
+		slog.Warn("failed to detect pnpm cache dir", "error", out[1].err)
 	} else {
-		cacheDir = strings.TrimSpace(string(output))
+		cacheDir = strings.TrimSpace(string(out[1].stdout))
 	}
 	if cacheDir == "" || cacheDir == "undefined" {
 		if userCache, err := os.UserCacheDir(); err == nil {
@@ -82,10 +87,10 @@ func detectPnpmBinds() []string {
 	// Likewise `global-dir`, which defaults to <pnpm home>/global. Only the
 	// global dir is granted, not the pnpm home, whose bin/ is on the user's PATH.
 	globalDir := ""
-	if output, err := exec.Command("pnpm", "config", "get", "global-dir").Output(); err != nil {
-		slog.Warn("failed to detect pnpm global dir", "error", err)
+	if out[2].err != nil {
+		slog.Warn("failed to detect pnpm global dir", "error", out[2].err)
 	} else {
-		globalDir = strings.TrimSpace(string(output))
+		globalDir = strings.TrimSpace(string(out[2].stdout))
 	}
 	if globalDir == "" || globalDir == "undefined" {
 		globalDir = ""
@@ -252,18 +257,17 @@ func detectDenoBinds() []string {
 func detectUvBinds() []string {
 	var paths []string
 	seen := map[string]bool{}
-	for _, sub := range [][]string{
-		{"cache", "dir"},
-		{"python", "dir"},
-		{"tool", "dir"},
-	} {
-		cmd := exec.Command("uv", sub...)
-		output, err := cmd.Output()
-		if err != nil {
-			slog.Warn("failed to detect uv path", "subcommand", strings.Join(sub, " "), "error", err)
+	argvs := [][]string{
+		{"uv", "cache", "dir"},
+		{"uv", "python", "dir"},
+		{"uv", "tool", "dir"},
+	}
+	for i, r := range commandOutputs(argvs...) {
+		if r.err != nil {
+			slog.Warn("failed to detect uv path", "subcommand", strings.Join(argvs[i][1:], " "), "error", r.err)
 			continue
 		}
-		dir := strings.TrimSpace(string(output))
+		dir := strings.TrimSpace(string(r.stdout))
 		if p := ensureDir(dir); p != "" && !seen[p] {
 			seen[p] = true
 			paths = append(paths, p)
@@ -275,6 +279,26 @@ func detectUvBinds() []string {
 	}
 
 	return paths
+}
+
+// commandOutput is the result of one of commandOutputs' commands.
+type commandOutput struct {
+	stdout []byte
+	err    error
+}
+
+// commandOutputs runs the independent commands argvs concurrently (each as
+// exec.Command(argv...).Output()) and returns their results in the same order.
+func commandOutputs(argvs ...[]string) []commandOutput {
+	out := make([]commandOutput, len(argvs))
+	var wg sync.WaitGroup
+	for i, argv := range argvs {
+		wg.Go(func() {
+			out[i].stdout, out[i].err = exec.Command(argv[0], argv[1:]...).Output()
+		})
+	}
+	wg.Wait()
+	return out
 }
 
 // ensureDir creates dir (and parents) if needed and returns it, or "" if dir
