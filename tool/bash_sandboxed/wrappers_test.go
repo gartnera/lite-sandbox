@@ -299,3 +299,28 @@ func TestXargsReplaceStringsInOptions(t *testing.T) {
 		t.Errorf("xargs -I $R find: want a refusal, got %v", err)
 	}
 }
+
+// TestWrapperChainDepth: a chain deeper than the walks that look through it
+// is refused, rather than leaving its innermost commands unchecked (a replace
+// string in env's options, a command name built from find's result).
+func TestWrapperChainDepth(t *testing.T) {
+	workDir := t.TempDir()
+	s, _ := newDenySandbox(t, config.ModeDenylist, workDir, config.Config{})
+	paths := []string{workDir}
+	nices := func(n int) string { return strings.Repeat("nice ", n) }
+	for _, cmd := range []string{
+		"echo x | xargs -I{} " + nices(11) + "env -{} ls",
+		"find . -exec " + nices(11) + "{} \\;",
+		"fd -x " + nices(11) + "{} x",
+		nices(11) + "ls",
+		"xcrun " + nices(10) + "ls",
+	} {
+		// fd checks the command names it runs before the command itself.
+		if err := s.ValidateCommand(cmd, workDir, paths, paths); err == nil || !strings.Contains(err.Error(), "nested wrappers") && !strings.HasPrefix(cmd, "fd ") {
+			t.Errorf("%s: want a nesting refusal, got %v", cmd, err)
+		}
+	}
+	if err := s.ValidateCommand(nices(10)+"ls", workDir, paths, paths); err != nil {
+		t.Errorf("10 nested wrappers should be allowed: %v", err)
+	}
+}

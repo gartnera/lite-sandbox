@@ -695,51 +695,51 @@ deny   nice nice nice nice nice nice nice nice nice nice ls
 unwrap ["ls"]
 route  false
 allow  nice nice nice nice nice nice nice nice nice nice nice ls
-	ok
+	nice: more than 10 nested wrappers is not allowed
 deny   nice nice nice nice nice nice nice nice nice nice nice ls
-	ok
+	nice: more than 10 nested wrappers is not allowed
 unwrap ["ls"]
 route  false
 allow  nice nice nice nice nice nice nice nice nice nice nice nice ls
-	ok
+	nice: more than 10 nested wrappers is not allowed
 deny   nice nice nice nice nice nice nice nice nice nice nice nice ls
-	ok
+	nice: more than 10 nested wrappers is not allowed
 unwrap ["nice" "ls"]
 route  false
 allow  echo x | xargs nice nice nice nice nice nice nice nice nice env
-	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+	xargs: more than 10 nested wrappers is not allowed
 deny   echo x | xargs nice nice nice nice nice nice nice nice nice env
-	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+	xargs: more than 10 nested wrappers is not allowed
 unwrap []
 route  false
 allow  echo x | xargs nice nice nice nice nice nice nice nice nice nice env
-	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+	xargs: more than 10 nested wrappers is not allowed
 deny   echo x | xargs nice nice nice nice nice nice nice nice nice nice env
-	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+	xargs: more than 10 nested wrappers is not allowed
 unwrap ["env"]
 route  false
 allow  echo x | xargs nice nice nice nice nice nice nice nice nice nice nice env
-	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+	xargs: more than 10 nested wrappers is not allowed
 deny   echo x | xargs nice nice nice nice nice nice nice nice nice nice nice env
-	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+	xargs: more than 10 nested wrappers is not allowed
 unwrap ["nice" "env"]
 route  false
 allow  echo x | xargs -I{} nice nice nice nice nice nice nice nice nice env -{} ls
-	xargs: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+	xargs: more than 10 nested wrappers is not allowed
 deny   echo x | xargs -I{} nice nice nice nice nice nice nice nice nice env -{} ls
-	xargs: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+	xargs: more than 10 nested wrappers is not allowed
 unwrap ["ls"]
 route  false
 allow  echo x | xargs -I{} nice nice nice nice nice nice nice nice nice nice env -{} ls
-	xargs: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+	xargs: more than 10 nested wrappers is not allowed
 deny   echo x | xargs -I{} nice nice nice nice nice nice nice nice nice nice env -{} ls
-	xargs: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+	xargs: more than 10 nested wrappers is not allowed
 unwrap ["env" "-{}" "ls"]
 route  false
 allow  echo x | xargs -I{} nice nice nice nice nice nice nice nice nice nice nice env -{} ls
-	ok
+	xargs: more than 10 nested wrappers is not allowed
 deny   echo x | xargs -I{} nice nice nice nice nice nice nice nice nice nice nice env -{} ls
-	ok
+	xargs: more than 10 nested wrappers is not allowed
 unwrap ["nice" "env" "-{}" "ls"]
 route  false
 allow  find . -exec nice nice nice nice nice nice nice nice nice {} \;
@@ -755,9 +755,9 @@ deny   find . -exec nice nice nice nice nice nice nice nice nice nice {} \;
 unwrap ["find" "." "-exec" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "{}" "\\;"]
 route  false
 allow  find . -exec nice nice nice nice nice nice nice nice nice nice nice {} \;
-	find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+	find -exec: nice: more than 10 nested wrappers is not allowed
 deny   find . -exec nice nice nice nice nice nice nice nice nice nice nice {} \;
-	ok
+	find -exec: nice: more than 10 nested wrappers is not allowed
 unwrap ["find" "." "-exec" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "{}" "\\;"]
 route  false
 allow  fd -x nice nice nice nice nice nice nice nice nice {} x

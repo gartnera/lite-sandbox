@@ -197,6 +197,9 @@ func wrapperCommandIndex(lits []string) int {
 // run: xargs defaults to echo, env prints the environment, and the rest fail
 // or print.
 func validateWrapperArgs(s *Sandbox, args []*syntax.Word) error {
+	if err := checkWrapperDepth(wordValues(args)); err != nil {
+		return err
+	}
 	lits := wordLits(args)
 	// wordLeadingLits handles env assignment values that are non-literal
 	// expansions (e.g. FOO=$BAR), whose Lit() would otherwise be empty.
@@ -226,6 +229,31 @@ func validateWrapperArgs(s *Sandbox, args []*syntax.Word) error {
 		return validateSSHUnderXargs(s, args[:idx], args[idx:])
 	}
 	return validateSubCommand(s, args[idx:])
+}
+
+// checkWrapperDepth refuses a chain of more than maxBashDepth nested
+// wrappers (args[0] the outermost; wrappers include xargs and xcrun). The
+// walks that look into a chain stop after maxBashDepth+1 layers, so the
+// commands of a deeper one would run past their checks: under
+// `xargs -I{} nice nice ... env -{} cmd`, the replace string in env's options,
+// or under `find . -exec nice nice ... {} \;`, a command name built from
+// find's result.
+func checkWrapperDepth(args []string) error {
+	outer := ""
+	if len(args) > 0 {
+		outer = args[0]
+	}
+	for n := 0; len(args) > 0; n++ {
+		unwrap := lookupCommand(args[0]).unwrap
+		if unwrap == nil {
+			return nil
+		}
+		if n == maxBashDepth {
+			return fmt.Errorf("%s: more than %d nested wrappers is not allowed", outer, maxBashDepth)
+		}
+		args = unwrap(args)
+	}
+	return nil
 }
 
 // validateWrappedUnderXargs walks the commands xargs starts through
