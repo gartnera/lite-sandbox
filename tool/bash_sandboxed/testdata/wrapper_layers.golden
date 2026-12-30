@@ -497,9 +497,9 @@ deny   find . -execdir timeout 5 mktemp \;
 unwrap ["find" "." "-execdir" "timeout" "5" "mktemp" "\\;"]
 route  false
 allow  find . -execdir cat ../x \;
-	path "../x" resolves to "$ROOT/x" which is outside allowed directories; if it is needed, the user can allow it with `lite-sandbox config paths allow $ROOT/x`
+	path "../x" resolves to "$ROOT/x" which is outside allowed directories
 deny   find . -execdir cat ../x \;
-	path "../x" resolves to "$ROOT/x" which is outside allowed directories; if it is needed, the user can allow it with `lite-sandbox config paths allow $ROOT/x`
+	path "../x" resolves to "$ROOT/x" which is outside allowed directories
 unwrap ["find" "." "-execdir" "cat" "../x" "\\;"]
 route  false
 allow  find . -execdir {} \;
@@ -851,9 +851,9 @@ deny   timeout 5 cp x .claude/settings.json
 unwrap ["cp" "x" ".claude/settings.json"]
 route  false
 allow  env FOO=1 nice cp x $ROOT/etc/passwd
-	path "$ROOT/etc/passwd" resolves to "$ROOT/etc/passwd" which is outside allowed directories; if it is needed, the user can allow it with `lite-sandbox config paths allow $ROOT/etc --write`
+	path "$ROOT/etc/passwd" resolves to "$ROOT/etc/passwd" which is outside allowed directories
 deny   env FOO=1 nice cp x $ROOT/etc/passwd
-	path "$ROOT/etc/passwd" resolves to "$ROOT/etc/passwd" which is outside allowed directories; if it is needed, the user can allow it with `lite-sandbox config paths allow $ROOT/etc --write`
+	path "$ROOT/etc/passwd" resolves to "$ROOT/etc/passwd" which is outside allowed directories
 unwrap ["cp" "x" "$ROOT/etc/passwd"]
 route  false
 allow  find . -exec cp {} .claude/settings.json \;
@@ -869,9 +869,9 @@ deny   fd -x cp {} .claude/x x
 unwrap ["fd" "-x" "cp" "{}" ".claude/x" "x"]
 route  false
 allow  xcrun cp x $ROOT/etc/x
-	path "$ROOT/etc/x" resolves to "$ROOT/etc/x" which is outside allowed directories; if it is needed, the user can allow it with `lite-sandbox config paths allow $ROOT/etc --write`
+	path "$ROOT/etc/x" resolves to "$ROOT/etc/x" which is outside allowed directories
 deny   xcrun cp x $ROOT/etc/x
-	path "$ROOT/etc/x" resolves to "$ROOT/etc/x" which is outside allowed directories; if it is needed, the user can allow it with `lite-sandbox config paths allow $ROOT/etc --write`
+	path "$ROOT/etc/x" resolves to "$ROOT/etc/x" which is outside allowed directories
 unwrap ["cp" "x" "$ROOT/etc/x"]
 route  false
 allow  ./x.sh

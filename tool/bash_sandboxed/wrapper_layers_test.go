@@ -54,7 +54,11 @@ func TestWrapperChainsGolden(t *testing.T) {
 		if err == nil {
 			return "ok"
 		}
-		return strings.ReplaceAll(err.Error(), root, "$ROOT")
+		// The config command a boundary refusal suggests (boundaryFix)
+		// depends on the host: CI's macOS runner suggests none for these
+		// temporary paths. The refusal itself does not.
+		msg, _, _ := strings.Cut(err.Error(), "; if it is needed, the user can allow it with")
+		return strings.ReplaceAll(msg, root, "$ROOT")
 	}
 	var out strings.Builder
 	// A command line names files outside the working directory under
