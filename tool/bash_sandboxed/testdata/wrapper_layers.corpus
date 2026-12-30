@@ -1,0 +1,158 @@
+timeout 5 env FOO=1 nice ls
+timeout 5 env FOO=1 nice curl x
+env FOO=1 BAR=2 ls
+env FOO=$X ls
+env LD_PRELOAD=x ls
+env -u LD_PRELOAD=x ls
+env - ls
+env -i FOO=1 ls
+env -C /tmp ls
+env -S 'ls -l'
+env -P /tmp ls
+timeout 5 env -C /tmp ls
+nice -n 5 timeout -k 1 5 stdbuf -oL ls
+setsid nohup ls
+nice
+timeout 5
+env FOO=1
+xargs
+echo x | xargs ls
+echo x | xargs curl
+echo x | xargs env
+echo x | xargs timeout 5
+echo x | xargs nice nohup
+echo x | xargs -n1 env FOO=1
+echo x | xargs env echo
+echo x | xargs xargs
+echo x | xargs xargs echo
+echo x | xargs -I{} xargs
+echo x | xargs -I{} env
+echo x | xargs -I{} env echo {}
+echo x | xargs -I{} timeout 5 {}
+echo x | xargs -I{} env {}
+echo x | xargs -I% timeout 5 %
+echo x | xargs -J% env %
+echo x | xargs -i env {}
+echo x | xargs -i% env %
+echo x | xargs --replace env {}
+echo x | xargs --replace=@ env @
+echo x | xargs --replace=@ env {}
+echo x | xargs -I{} env -{} ./x.sh
+echo x | xargs -I{} env FOO={} ls
+echo x | xargs -I{} env FOO={} {}
+echo x | xargs -I{} nice -n {} ls
+echo x | xargs -I{} timeout {} ls
+echo x | xargs -I{} xargs -I@ env @
+echo x | xargs -I{} xargs -I@ env {}
+echo x | xargs -I{} xargs env {}
+echo x | xargs -I{} xargs -J@ timeout 5 {} @
+echo x | xargs xargs -I@ env @
+echo x | xargs -I{} find . -name {}
+echo x | xargs -I{} find . -{}
+echo x | xargs -I{} find . -exec env {} \;
+echo x | xargs -I{} find . -exec env -{} ls \;
+echo x | xargs -I{} timeout 5 find . -exec timeout 5 {} \;
+echo x | xargs -I{} find . -exec cat {} \;
+echo x | xargs -I{} find . -exec sed -n p {} \;
+echo x | xargs -I{} xcrun {}
+echo x | xargs -I{} xcrun --sdk {} clang
+echo x | xargs xcrun
+echo x | xargs xcrun --find clang
+echo x | xargs -I{} sed -n p {}
+echo x | xargs -I{} rm {}
+echo x | xargs -I "$R" find . -name x
+echo x | xargs -I "$R" env ls
+echo x | xargs -I "$R" cat x
+find . -exec {} \;
+find . -exec env {} \;
+find . -exec timeout 5 env FOO=1 {} \;
+find . -exec env FOO={} ls \;
+find . -exec env -{} ls \;
+find . -exec timeout {} ls \;
+find . -exec xcrun {} \;
+find . -exec xargs {} \;
+find . -exec cat {} \;
+find . -exec curl {} \;
+find . -exec timeout 5 curl {} \;
+find . -execdir cat {} \;
+find . -execdir ./x.sh {} \;
+find . -execdir timeout 5 ./x.sh {} \;
+find . -execdir env FOO=1 ./x.sh {} \;
+find . -execdir env FOO=1 /bin/cat {} \;
+find . -execdir timeout 5 git status \;
+find . -execdir timeout 5 mktemp \;
+find . -execdir cat ../x \;
+find . -execdir {} \;
+find . -execdir env {} \;
+find . -exec find . -exec env {} \; \;
+find . -exec find . -exec env -{} ls \; \;
+find . -ok env {} \;
+find . -okdir env {} \;
+fd -x {} x
+fd -x env {} x
+fd -x timeout 5 {/} x
+fd -x env {/.} x
+fd -X env {} x
+fd -x cat {} x
+fd -x env -{} ls x
+fd -x timeout {} ls x
+fd -x env FOO={} ls x
+fd -x sed -n p {} x
+fd -x xargs {} x
+fd -x find . -exec env {} \; x
+fd -x xcrun {} x
+xcrun clang
+xcrun curl x
+xcrun --sdk macosx clang
+xcrun --find clang
+xcrun -f clang
+xcrun timeout 5 ls
+timeout 5 xcrun clang
+xcrun env FOO=1 ls
+xcrun -r clang
+xcrun
+env FOO=1 xcrun --sdk x curl
+nice nice nice nice nice nice nice nice nice ls
+nice nice nice nice nice nice nice nice nice nice ls
+nice nice nice nice nice nice nice nice nice nice nice ls
+nice nice nice nice nice nice nice nice nice nice nice nice ls
+echo x | xargs nice nice nice nice nice nice nice nice nice env
+echo x | xargs nice nice nice nice nice nice nice nice nice nice env
+echo x | xargs nice nice nice nice nice nice nice nice nice nice nice env
+echo x | xargs -I{} nice nice nice nice nice nice nice nice nice env -{} ls
+echo x | xargs -I{} nice nice nice nice nice nice nice nice nice nice env -{} ls
+echo x | xargs -I{} nice nice nice nice nice nice nice nice nice nice nice env -{} ls
+find . -exec nice nice nice nice nice nice nice nice nice {} \;
+find . -exec nice nice nice nice nice nice nice nice nice nice {} \;
+find . -exec nice nice nice nice nice nice nice nice nice nice nice {} \;
+fd -x nice nice nice nice nice nice nice nice nice {} x
+fd -x nice nice nice nice nice nice nice nice nice nice {} x
+fd -x nice nice nice nice nice nice nice nice nice nice nice {} x
+timeout 5 lite-sandbox config mode set open
+env FOO=1 nice lite-sandbox config mode set open
+echo open | xargs -n1 lite-sandbox config mode set
+xcrun lite-sandbox config mode set open
+find . -exec lite-sandbox config mode set open \;
+fd -x lite-sandbox config mode set open x
+timeout 5 python3 -c 1
+xargs bash -c ls
+find . -exec sh -c ls \;
+fd -x awk 1 x
+xcrun python3
+timeout 5 cp x .claude/settings.json
+env FOO=1 nice cp x /etc/passwd
+find . -exec cp {} .claude/settings.json \;
+fd -x cp {} .claude/x x
+xcrun cp x /etc/x
+./x.sh
+timeout 5 ./x.sh
+env FOO=1 nice ./x.sh
+echo x | xargs ./x.sh
+echo x | xargs -I. ./x.sh
+echo x | xargs -I{} ./x.sh {}
+echo x | xargs -I. xargs ./x.sh
+echo x | xargs -I{} xargs -I. ./x.sh
+echo x | xargs xargs -I. ./x.sh
+timeout 5 s/../x.sh
+xcrun ./x.sh
+timeout 5 xargs -J. nice ./x.sh

@@ -1,0 +1,948 @@
+allow  timeout 5 env FOO=1 nice ls
+	ok
+deny   timeout 5 env FOO=1 nice ls
+	ok
+unwrap ["ls"]
+route  false
+allow  timeout 5 env FOO=1 nice curl x
+	ok
+deny   timeout 5 env FOO=1 nice curl x
+	ok
+unwrap ["curl" "x"]
+route  true
+allow  env FOO=1 BAR=2 ls
+	ok
+deny   env FOO=1 BAR=2 ls
+	ok
+unwrap ["ls"]
+route  false
+allow  env FOO=$X ls
+	ok
+deny   env FOO=$X ls
+	ok
+unwrap ["ls"]
+route  false
+allow  env LD_PRELOAD=x ls
+	setting LD_PRELOAD is not allowed: shared library injection
+deny   env LD_PRELOAD=x ls
+	setting LD_PRELOAD is not allowed: shared library injection
+unwrap ["ls"]
+route  false
+allow  env -u LD_PRELOAD=x ls
+	ok
+deny   env -u LD_PRELOAD=x ls
+	ok
+unwrap ["ls"]
+route  false
+allow  env - ls
+	ok
+deny   env - ls
+	ok
+unwrap ["ls"]
+route  false
+allow  env -i FOO=1 ls
+	ok
+deny   env -i FOO=1 ls
+	ok
+unwrap ["ls"]
+route  false
+allow  env -C /tmp ls
+	env -C/--chdir is not allowed (the command would run from another directory than the one it was validated against; cd first instead)
+deny   env -C /tmp ls
+	env -C/--chdir is not allowed (the command would run from another directory than the one it was validated against; cd first instead)
+unwrap []
+route  false
+allow  env -S 'ls -l'
+	env -S/--split-string is not allowed (it builds a command from a string, bypassing validation)
+deny   env -S 'ls -l'
+	env -S/--split-string is not allowed (it builds a command from a string, bypassing validation)
+unwrap []
+route  false
+allow  env -P /tmp ls
+	env -P is not allowed (the command would be looked up in other directories than the one it was validated against)
+deny   env -P /tmp ls
+	env -P is not allowed (the command would be looked up in other directories than the one it was validated against)
+unwrap []
+route  false
+allow  timeout 5 env -C /tmp ls
+	env -C/--chdir is not allowed (the command would run from another directory than the one it was validated against; cd first instead)
+deny   timeout 5 env -C /tmp ls
+	env -C/--chdir is not allowed (the command would run from another directory than the one it was validated against; cd first instead)
+unwrap []
+route  false
+allow  nice -n 5 timeout -k 1 5 stdbuf -oL ls
+	ok
+deny   nice -n 5 timeout -k 1 5 stdbuf -oL ls
+	ok
+unwrap ["ls"]
+route  false
+allow  setsid nohup ls
+	ok
+deny   setsid nohup ls
+	ok
+unwrap ["ls"]
+route  false
+allow  nice
+	ok
+deny   nice
+	ok
+unwrap []
+route  false
+allow  timeout 5
+	ok
+deny   timeout 5
+	ok
+unwrap []
+route  false
+allow  env FOO=1
+	ok
+deny   env FOO=1
+	ok
+unwrap []
+route  false
+allow  xargs
+	ok
+deny   xargs
+	ok
+unwrap []
+route  false
+allow  echo x | xargs ls
+	ok
+deny   echo x | xargs ls
+	ok
+unwrap ["ls"]
+route  false
+allow  echo x | xargs curl
+	ok
+deny   echo x | xargs curl
+	ok
+unwrap ["curl"]
+route  true
+allow  echo x | xargs env
+	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+deny   echo x | xargs env
+	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+unwrap []
+route  false
+allow  echo x | xargs timeout 5
+	xargs: timeout has no command of its own, so it would run xargs's input as one, which cannot be checked
+deny   echo x | xargs timeout 5
+	xargs: timeout has no command of its own, so it would run xargs's input as one, which cannot be checked
+unwrap []
+route  false
+allow  echo x | xargs nice nohup
+	xargs: nohup has no command of its own, so it would run xargs's input as one, which cannot be checked
+deny   echo x | xargs nice nohup
+	xargs: nohup has no command of its own, so it would run xargs's input as one, which cannot be checked
+unwrap []
+route  false
+allow  echo x | xargs -n1 env FOO=1
+	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+deny   echo x | xargs -n1 env FOO=1
+	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+unwrap []
+route  false
+allow  echo x | xargs env echo
+	ok
+deny   echo x | xargs env echo
+	ok
+unwrap ["echo"]
+route  false
+allow  echo x | xargs xargs
+	xargs: xargs has no command of its own, so it would run xargs's input as one, which cannot be checked
+deny   echo x | xargs xargs
+	xargs: xargs has no command of its own, so it would run xargs's input as one, which cannot be checked
+unwrap []
+route  false
+allow  echo x | xargs xargs echo
+	ok
+deny   echo x | xargs xargs echo
+	ok
+unwrap ["echo"]
+route  false
+allow  echo x | xargs -I{} xargs
+	ok
+deny   echo x | xargs -I{} xargs
+	ok
+unwrap []
+route  false
+allow  echo x | xargs -I{} env
+	ok
+deny   echo x | xargs -I{} env
+	ok
+unwrap []
+route  false
+allow  echo x | xargs -I{} env echo {}
+	ok
+deny   echo x | xargs -I{} env echo {}
+	ok
+unwrap ["echo" "{}"]
+route  false
+allow  echo x | xargs -I{} timeout 5 {}
+	command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   echo x | xargs -I{} timeout 5 {}
+	xargs: wrapped command name "{}" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["{}"]
+route  false
+allow  echo x | xargs -I{} env {}
+	command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   echo x | xargs -I{} env {}
+	xargs: wrapped command name "{}" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["{}"]
+route  false
+allow  echo x | xargs -I% timeout 5 %
+	command "%" is not allowed; the user can allow it with `lite-sandbox config commands allow %`
+deny   echo x | xargs -I% timeout 5 %
+	xargs: wrapped command name "%" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["%"]
+route  false
+allow  echo x | xargs -J% env %
+	command "%" is not allowed; the user can allow it with `lite-sandbox config commands allow %`
+deny   echo x | xargs -J% env %
+	xargs: wrapped command name "%" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["%"]
+route  false
+allow  echo x | xargs -i env {}
+	command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   echo x | xargs -i env {}
+	xargs: wrapped command name "{}" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["{}"]
+route  false
+allow  echo x | xargs -i% env %
+	command "%" is not allowed; the user can allow it with `lite-sandbox config commands allow %`
+deny   echo x | xargs -i% env %
+	xargs: wrapped command name "%" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["%"]
+route  false
+allow  echo x | xargs --replace env {}
+	command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   echo x | xargs --replace env {}
+	xargs: wrapped command name "{}" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["{}"]
+route  false
+allow  echo x | xargs --replace=@ env @
+	command "@" is not allowed; the user can allow it with `lite-sandbox config commands allow @`
+deny   echo x | xargs --replace=@ env @
+	xargs: wrapped command name "@" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["@"]
+route  false
+allow  echo x | xargs --replace=@ env {}
+	command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   echo x | xargs --replace=@ env {}
+	ok
+unwrap ["{}"]
+route  false
+allow  echo x | xargs -I{} env -{} ./x.sh
+	xargs: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+deny   echo x | xargs -I{} env -{} ./x.sh
+	xargs: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+unwrap ["./x.sh"]
+route  true
+allow  echo x | xargs -I{} env FOO={} ls
+	ok
+deny   echo x | xargs -I{} env FOO={} ls
+	ok
+unwrap ["ls"]
+route  false
+allow  echo x | xargs -I{} env FOO={} {}
+	command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   echo x | xargs -I{} env FOO={} {}
+	xargs: wrapped command name "{}" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["{}"]
+route  false
+allow  echo x | xargs -I{} nice -n {} ls
+	xargs: nice word "{}" holds a replace string before the command nice runs, so the input put there could become one of its options or its command
+deny   echo x | xargs -I{} nice -n {} ls
+	xargs: nice word "{}" holds a replace string before the command nice runs, so the input put there could become one of its options or its command
+unwrap ["ls"]
+route  false
+allow  echo x | xargs -I{} timeout {} ls
+	xargs: timeout word "{}" holds a replace string before the command timeout runs, so the input put there could become one of its options or its command
+deny   echo x | xargs -I{} timeout {} ls
+	xargs: timeout word "{}" holds a replace string before the command timeout runs, so the input put there could become one of its options or its command
+unwrap ["ls"]
+route  false
+allow  echo x | xargs -I{} xargs -I@ env @
+	command "@" is not allowed; the user can allow it with `lite-sandbox config commands allow @`
+deny   echo x | xargs -I{} xargs -I@ env @
+	xargs: wrapped command name "@" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["@"]
+route  false
+allow  echo x | xargs -I{} xargs -I@ env {}
+	command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   echo x | xargs -I{} xargs -I@ env {}
+	xargs: wrapped command name "{}" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["{}"]
+route  false
+allow  echo x | xargs -I{} xargs env {}
+	command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   echo x | xargs -I{} xargs env {}
+	xargs: wrapped command name "{}" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["{}"]
+route  false
+allow  echo x | xargs -I{} xargs -J@ timeout 5 {} @
+	command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   echo x | xargs -I{} xargs -J@ timeout 5 {} @
+	xargs: wrapped command name "{}" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["{}" "@"]
+route  false
+allow  echo x | xargs xargs -I@ env @
+	command "@" is not allowed; the user can allow it with `lite-sandbox config commands allow @`
+deny   echo x | xargs xargs -I@ env @
+	xargs: wrapped command name "@" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["@"]
+route  false
+allow  echo x | xargs -I{} find . -name {}
+	ok
+deny   echo x | xargs -I{} find . -name {}
+	ok
+unwrap ["find" "." "-name" "{}"]
+route  false
+allow  echo x | xargs -I{} find . -{}
+	xargs: find word "-{}" holds a replace string, but find's argument checks saw the word as written, and the input put there could become an option or change what they check (a sed script, a tar option cluster); run find without a replace string in its words
+deny   echo x | xargs -I{} find . -{}
+	xargs: find word "-{}" holds a replace string, but find's argument checks saw the word as written, and the input put there could become an option or change what they check (a sed script, a tar option cluster); run find without a replace string in its words
+unwrap ["find" "." "-{}"]
+route  false
+allow  echo x | xargs -I{} find . -exec env {} \;
+	find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   echo x | xargs -I{} find . -exec env {} \;
+	find -exec: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-exec" "env" "{}" "\\;"]
+route  false
+allow  echo x | xargs -I{} find . -exec env -{} ls \;
+	find -exec: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+deny   echo x | xargs -I{} find . -exec env -{} ls \;
+	find -exec: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+unwrap ["find" "." "-exec" "env" "-{}" "ls" "\\;"]
+route  false
+allow  echo x | xargs -I{} timeout 5 find . -exec timeout 5 {} \;
+	find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   echo x | xargs -I{} timeout 5 find . -exec timeout 5 {} \;
+	find -exec: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-exec" "timeout" "5" "{}" "\\;"]
+route  false
+allow  echo x | xargs -I{} find . -exec cat {} \;
+	ok
+deny   echo x | xargs -I{} find . -exec cat {} \;
+	ok
+unwrap ["find" "." "-exec" "cat" "{}" "\\;"]
+route  false
+allow  echo x | xargs -I{} find . -exec sed -n p {} \;
+	xargs: sed word "{}" holds a replace string, but sed's argument checks saw the word as written, and the input put there could become an option or change what they check (a sed script, a tar option cluster); run sed without a replace string in its words
+deny   echo x | xargs -I{} find . -exec sed -n p {} \;
+	xargs: sed word "{}" holds a replace string, but sed's argument checks saw the word as written, and the input put there could become an option or change what they check (a sed script, a tar option cluster); run sed without a replace string in its words
+unwrap ["find" "." "-exec" "sed" "-n" "p" "{}" "\\;"]
+route  false
+allow  echo x | xargs -I{} xcrun {}
+	command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   echo x | xargs -I{} xcrun {}
+	xargs: wrapped command name "{}" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["{}"]
+route  false
+allow  echo x | xargs -I{} xcrun --sdk {} clang
+	xargs: xcrun word "{}" holds a replace string before the command xcrun runs, so the input put there could become one of its options or its command
+deny   echo x | xargs -I{} xcrun --sdk {} clang
+	xargs: xcrun word "{}" holds a replace string before the command xcrun runs, so the input put there could become one of its options or its command
+unwrap ["clang"]
+route  false
+allow  echo x | xargs xcrun
+	xargs: xcrun has no command of its own, so it would run xargs's input as one, which cannot be checked
+deny   echo x | xargs xcrun
+	xargs: xcrun has no command of its own, so it would run xargs's input as one, which cannot be checked
+unwrap []
+route  false
+allow  echo x | xargs xcrun --find clang
+	xargs: xcrun has no command of its own, so it would run xargs's input as one, which cannot be checked
+deny   echo x | xargs xcrun --find clang
+	xargs: xcrun has no command of its own, so it would run xargs's input as one, which cannot be checked
+unwrap []
+route  false
+allow  echo x | xargs -I{} sed -n p {}
+	xargs: sed word "{}" holds a replace string, but sed's argument checks saw the word as written, and the input put there could become an option or change what they check (a sed script, a tar option cluster); run sed without a replace string in its words
+deny   echo x | xargs -I{} sed -n p {}
+	xargs: sed word "{}" holds a replace string, but sed's argument checks saw the word as written, and the input put there could become an option or change what they check (a sed script, a tar option cluster); run sed without a replace string in its words
+unwrap ["sed" "-n" "p" "{}"]
+route  false
+allow  echo x | xargs -I{} rm {}
+	xargs: rm word "{}" holds a replace string, but rm's argument checks saw the word as written, and the input put there could become an option or change what they check (a sed script, a tar option cluster); run rm without a replace string in its words
+deny   echo x | xargs -I{} rm {}
+	xargs: rm word "{}" holds a replace string, but rm's argument checks saw the word as written, and the input put there could become an option or change what they check (a sed script, a tar option cluster); run rm without a replace string in its words
+unwrap ["rm" "{}"]
+route  false
+allow  echo x | xargs -I "$R" find . -name x
+	xargs: find under xargs options that are not literal is not allowed: a replace string set by them could put the input in the options of the command it runs
+deny   echo x | xargs -I "$R" find . -name x
+	xargs: find under xargs options that are not literal is not allowed: a replace string set by them could put the input in the options of the command it runs
+unwrap ["find" "." "-name" "x"]
+route  false
+allow  echo x | xargs -I "$R" env ls
+	xargs: env under xargs options that are not literal is not allowed: a replace string set by them could put the input in the options of the command it runs
+deny   echo x | xargs -I "$R" env ls
+	xargs: env under xargs options that are not literal is not allowed: a replace string set by them could put the input in the options of the command it runs
+unwrap ["ls"]
+route  false
+allow  echo x | xargs -I "$R" cat x
+	ok
+deny   echo x | xargs -I "$R" cat x
+	ok
+unwrap ["cat" "x"]
+route  false
+allow  find . -exec {} \;
+	find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -exec {} \;
+	find -exec: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-exec" "{}" "\\;"]
+route  false
+allow  find . -exec env {} \;
+	find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -exec env {} \;
+	find -exec: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-exec" "env" "{}" "\\;"]
+route  false
+allow  find . -exec timeout 5 env FOO=1 {} \;
+	find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -exec timeout 5 env FOO=1 {} \;
+	find -exec: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-exec" "timeout" "5" "env" "FOO=1" "{}" "\\;"]
+route  false
+allow  find . -exec env FOO={} ls \;
+	ok
+deny   find . -exec env FOO={} ls \;
+	ok
+unwrap ["find" "." "-exec" "env" "FOO={}" "ls" "\\;"]
+route  false
+allow  find . -exec env -{} ls \;
+	find -exec: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+deny   find . -exec env -{} ls \;
+	find -exec: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+unwrap ["find" "." "-exec" "env" "-{}" "ls" "\\;"]
+route  false
+allow  find . -exec timeout {} ls \;
+	find -exec: timeout word "{}" holds a replace string before the command timeout runs, so the input put there could become one of its options or its command
+deny   find . -exec timeout {} ls \;
+	find -exec: timeout word "{}" holds a replace string before the command timeout runs, so the input put there could become one of its options or its command
+unwrap ["find" "." "-exec" "timeout" "{}" "ls" "\\;"]
+route  false
+allow  find . -exec xcrun {} \;
+	find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -exec xcrun {} \;
+	find -exec: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-exec" "xcrun" "{}" "\\;"]
+route  false
+allow  find . -exec xargs {} \;
+	find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -exec xargs {} \;
+	find -exec: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-exec" "xargs" "{}" "\\;"]
+route  false
+allow  find . -exec cat {} \;
+	ok
+deny   find . -exec cat {} \;
+	ok
+unwrap ["find" "." "-exec" "cat" "{}" "\\;"]
+route  false
+allow  find . -exec curl {} \;
+	ok
+deny   find . -exec curl {} \;
+	ok
+unwrap ["find" "." "-exec" "curl" "{}" "\\;"]
+route  false
+allow  find . -exec timeout 5 curl {} \;
+	ok
+deny   find . -exec timeout 5 curl {} \;
+	ok
+unwrap ["find" "." "-exec" "timeout" "5" "curl" "{}" "\\;"]
+route  false
+allow  find . -execdir cat {} \;
+	ok
+deny   find . -execdir cat {} \;
+	ok
+unwrap ["find" "." "-execdir" "cat" "{}" "\\;"]
+route  false
+allow  find . -execdir ./x.sh {} \;
+	find -execdir: relative command "./x.sh" is run from the directory of each file found, not the one checked; use -exec
+deny   find . -execdir ./x.sh {} \;
+	find -execdir: relative command "./x.sh" is run from the directory of each file found, not the one checked; use -exec
+unwrap ["find" "." "-execdir" "./x.sh" "{}" "\\;"]
+route  false
+allow  find . -execdir timeout 5 ./x.sh {} \;
+	find -execdir: relative command "./x.sh" is run from the directory of each file found, not the one checked; use -exec
+deny   find . -execdir timeout 5 ./x.sh {} \;
+	find -execdir: relative command "./x.sh" is run from the directory of each file found, not the one checked; use -exec
+unwrap ["find" "." "-execdir" "timeout" "5" "./x.sh" "{}" "\\;"]
+route  false
+allow  find . -execdir env FOO=1 ./x.sh {} \;
+	find -execdir: relative command "./x.sh" is run from the directory of each file found, not the one checked; use -exec
+deny   find . -execdir env FOO=1 ./x.sh {} \;
+	find -execdir: relative command "./x.sh" is run from the directory of each file found, not the one checked; use -exec
+unwrap ["find" "." "-execdir" "env" "FOO=1" "./x.sh" "{}" "\\;"]
+route  false
+allow  find . -execdir env FOO=1 /bin/cat {} \;
+	find -execdir: command "/bin/cat" is not allowed; the user can allow it with `lite-sandbox config commands allow /bin/cat`
+deny   find . -execdir env FOO=1 /bin/cat {} \;
+	path "/bin/cat" resolves to "/usr/bin/cat" which is outside allowed directories
+unwrap ["find" "." "-execdir" "env" "FOO=1" "/bin/cat" "{}" "\\;"]
+route  false
+allow  find . -execdir timeout 5 git status \;
+	find -execdir: git is not allowed here: its writes are checked from the directory it runs in, which is each file's, not one the checks see; use -exec
+deny   find . -execdir timeout 5 git status \;
+	find -execdir: git is not allowed here: its writes are checked from the directory it runs in, which is each file's, not one the checks see; use -exec
+unwrap ["find" "." "-execdir" "timeout" "5" "git" "status" "\\;"]
+route  false
+allow  find . -execdir timeout 5 mktemp \;
+	find -execdir: mktemp is not allowed here: its writes are checked from the directory it runs in, which is each file's, not one the checks see; use -exec
+deny   find . -execdir timeout 5 mktemp \;
+	find -execdir: mktemp is not allowed here: its writes are checked from the directory it runs in, which is each file's, not one the checks see; use -exec
+unwrap ["find" "." "-execdir" "timeout" "5" "mktemp" "\\;"]
+route  false
+allow  find . -execdir cat ../x \;
+	path "../x" resolves to "$ROOT/x" which is outside allowed directories; if it is needed, the user can allow it with `lite-sandbox config paths allow $ROOT/x`
+deny   find . -execdir cat ../x \;
+	path "../x" resolves to "$ROOT/x" which is outside allowed directories; if it is needed, the user can allow it with `lite-sandbox config paths allow $ROOT/x`
+unwrap ["find" "." "-execdir" "cat" "../x" "\\;"]
+route  false
+allow  find . -execdir {} \;
+	find -execdir: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -execdir {} \;
+	find -execdir: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-execdir" "{}" "\\;"]
+route  false
+allow  find . -execdir env {} \;
+	find -execdir: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -execdir env {} \;
+	find -execdir: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-execdir" "env" "{}" "\\;"]
+route  false
+allow  find . -exec find . -exec env {} \; \;
+	find -exec: find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -exec find . -exec env {} \; \;
+	find -exec: find -exec: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-exec" "find" "." "-exec" "env" "{}" "\\;" "\\;"]
+route  false
+allow  find . -exec find . -exec env -{} ls \; \;
+	find -exec: find -exec: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+deny   find . -exec find . -exec env -{} ls \; \;
+	find -exec: find -exec: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+unwrap ["find" "." "-exec" "find" "." "-exec" "env" "-{}" "ls" "\\;" "\\;"]
+route  false
+allow  find . -ok env {} \;
+	find -ok: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -ok env {} \;
+	find -ok: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-ok" "env" "{}" "\\;"]
+route  false
+allow  find . -okdir env {} \;
+	find -okdir: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -okdir env {} \;
+	find -okdir: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-okdir" "env" "{}" "\\;"]
+route  false
+allow  fd -x {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+deny   fd -x {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+unwrap ["fd" "-x" "{}" "x"]
+route  false
+allow  fd -x env {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+deny   fd -x env {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+unwrap ["fd" "-x" "env" "{}" "x"]
+route  false
+allow  fd -x timeout 5 {/} x
+	fd -x: command name "{/}" is built from the files fd finds, so the program it runs cannot be checked
+deny   fd -x timeout 5 {/} x
+	fd -x: command name "{/}" is built from the files fd finds, so the program it runs cannot be checked
+unwrap ["fd" "-x" "timeout" "5" "{/}" "x"]
+route  false
+allow  fd -x env {/.} x
+	fd -x: command name "{/.}" is built from the files fd finds, so the program it runs cannot be checked
+deny   fd -x env {/.} x
+	fd -x: command name "{/.}" is built from the files fd finds, so the program it runs cannot be checked
+unwrap ["fd" "-x" "env" "{/.}" "x"]
+route  false
+allow  fd -X env {} x
+	fd -X: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+deny   fd -X env {} x
+	fd -X: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+unwrap ["fd" "-X" "env" "{}" "x"]
+route  false
+allow  fd -x cat {} x
+	ok
+deny   fd -x cat {} x
+	ok
+unwrap ["fd" "-x" "cat" "{}" "x"]
+route  false
+allow  fd -x env -{} ls x
+	fd -x: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+deny   fd -x env -{} ls x
+	fd -x: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+unwrap ["fd" "-x" "env" "-{}" "ls" "x"]
+route  false
+allow  fd -x timeout {} ls x
+	fd -x: timeout word "{}" holds a replace string before the command timeout runs, so the input put there could become one of its options or its command
+deny   fd -x timeout {} ls x
+	fd -x: timeout word "{}" holds a replace string before the command timeout runs, so the input put there could become one of its options or its command
+unwrap ["fd" "-x" "timeout" "{}" "ls" "x"]
+route  false
+allow  fd -x env FOO={} ls x
+	ok
+deny   fd -x env FOO={} ls x
+	ok
+unwrap ["fd" "-x" "env" "FOO={}" "ls" "x"]
+route  false
+allow  fd -x sed -n p {} x
+	fd -x: sed word "{}" holds a replace string, but sed's argument checks saw the word as written, and the input put there could become an option or change what they check (a sed script, a tar option cluster); run sed without a replace string in its words
+deny   fd -x sed -n p {} x
+	fd -x: sed word "{}" holds a replace string, but sed's argument checks saw the word as written, and the input put there could become an option or change what they check (a sed script, a tar option cluster); run sed without a replace string in its words
+unwrap ["fd" "-x" "sed" "-n" "p" "{}" "x"]
+route  false
+allow  fd -x xargs {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+deny   fd -x xargs {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+unwrap ["fd" "-x" "xargs" "{}" "x"]
+route  false
+allow  fd -x find . -exec env {} \; x
+	fd -x: find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   fd -x find . -exec env {} \; x
+	fd -x: find -exec: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["fd" "-x" "find" "." "-exec" "env" "{}" "\\;" "x"]
+route  false
+allow  fd -x xcrun {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+deny   fd -x xcrun {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+unwrap ["fd" "-x" "xcrun" "{}" "x"]
+route  false
+allow  xcrun clang
+	ok
+deny   xcrun clang
+	ok
+unwrap ["clang"]
+route  false
+allow  xcrun curl x
+	ok
+deny   xcrun curl x
+	ok
+unwrap ["curl" "x"]
+route  true
+allow  xcrun --sdk macosx clang
+	ok
+deny   xcrun --sdk macosx clang
+	ok
+unwrap ["clang"]
+route  false
+allow  xcrun --find clang
+	ok
+deny   xcrun --find clang
+	ok
+unwrap []
+route  false
+allow  xcrun -f clang
+	ok
+deny   xcrun -f clang
+	ok
+unwrap []
+route  false
+allow  xcrun timeout 5 ls
+	ok
+deny   xcrun timeout 5 ls
+	ok
+unwrap ["ls"]
+route  false
+allow  timeout 5 xcrun clang
+	ok
+deny   timeout 5 xcrun clang
+	ok
+unwrap ["clang"]
+route  false
+allow  xcrun env FOO=1 ls
+	ok
+deny   xcrun env FOO=1 ls
+	ok
+unwrap ["ls"]
+route  false
+allow  xcrun -r clang
+	ok
+deny   xcrun -r clang
+	ok
+unwrap ["clang"]
+route  false
+allow  xcrun
+	ok
+deny   xcrun
+	ok
+unwrap []
+route  false
+allow  env FOO=1 xcrun --sdk x curl
+	ok
+deny   env FOO=1 xcrun --sdk x curl
+	ok
+unwrap ["curl"]
+route  true
+allow  nice nice nice nice nice nice nice nice nice ls
+	ok
+deny   nice nice nice nice nice nice nice nice nice ls
+	ok
+unwrap ["ls"]
+route  false
+allow  nice nice nice nice nice nice nice nice nice nice ls
+	ok
+deny   nice nice nice nice nice nice nice nice nice nice ls
+	ok
+unwrap ["ls"]
+route  false
+allow  nice nice nice nice nice nice nice nice nice nice nice ls
+	ok
+deny   nice nice nice nice nice nice nice nice nice nice nice ls
+	ok
+unwrap ["ls"]
+route  false
+allow  nice nice nice nice nice nice nice nice nice nice nice nice ls
+	ok
+deny   nice nice nice nice nice nice nice nice nice nice nice nice ls
+	ok
+unwrap ["nice" "ls"]
+route  false
+allow  echo x | xargs nice nice nice nice nice nice nice nice nice env
+	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+deny   echo x | xargs nice nice nice nice nice nice nice nice nice env
+	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+unwrap []
+route  false
+allow  echo x | xargs nice nice nice nice nice nice nice nice nice nice env
+	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+deny   echo x | xargs nice nice nice nice nice nice nice nice nice nice env
+	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+unwrap ["env"]
+route  false
+allow  echo x | xargs nice nice nice nice nice nice nice nice nice nice nice env
+	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+deny   echo x | xargs nice nice nice nice nice nice nice nice nice nice nice env
+	xargs: env has no command of its own, so it would run xargs's input as one, which cannot be checked
+unwrap ["nice" "env"]
+route  false
+allow  echo x | xargs -I{} nice nice nice nice nice nice nice nice nice env -{} ls
+	xargs: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+deny   echo x | xargs -I{} nice nice nice nice nice nice nice nice nice env -{} ls
+	xargs: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+unwrap ["ls"]
+route  false
+allow  echo x | xargs -I{} nice nice nice nice nice nice nice nice nice nice env -{} ls
+	xargs: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+deny   echo x | xargs -I{} nice nice nice nice nice nice nice nice nice nice env -{} ls
+	xargs: env word "-{}" holds a replace string before the command env runs, so the input put there could become one of its options or its command
+unwrap ["env" "-{}" "ls"]
+route  false
+allow  echo x | xargs -I{} nice nice nice nice nice nice nice nice nice nice nice env -{} ls
+	ok
+deny   echo x | xargs -I{} nice nice nice nice nice nice nice nice nice nice nice env -{} ls
+	ok
+unwrap ["nice" "env" "-{}" "ls"]
+route  false
+allow  find . -exec nice nice nice nice nice nice nice nice nice {} \;
+	find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -exec nice nice nice nice nice nice nice nice nice {} \;
+	find -exec: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-exec" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "{}" "\\;"]
+route  false
+allow  find . -exec nice nice nice nice nice nice nice nice nice nice {} \;
+	find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -exec nice nice nice nice nice nice nice nice nice nice {} \;
+	find -exec: command name "{}" is built from the files find finds, so the program it runs cannot be checked
+unwrap ["find" "." "-exec" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "{}" "\\;"]
+route  false
+allow  find . -exec nice nice nice nice nice nice nice nice nice nice nice {} \;
+	find -exec: command "{}" is not allowed; the user can allow it with `lite-sandbox config commands allow {}`
+deny   find . -exec nice nice nice nice nice nice nice nice nice nice nice {} \;
+	ok
+unwrap ["find" "." "-exec" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "{}" "\\;"]
+route  false
+allow  fd -x nice nice nice nice nice nice nice nice nice {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+deny   fd -x nice nice nice nice nice nice nice nice nice {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+unwrap ["fd" "-x" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "{}" "x"]
+route  false
+allow  fd -x nice nice nice nice nice nice nice nice nice nice {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+deny   fd -x nice nice nice nice nice nice nice nice nice nice {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+unwrap ["fd" "-x" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "{}" "x"]
+route  false
+allow  fd -x nice nice nice nice nice nice nice nice nice nice nice {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+deny   fd -x nice nice nice nice nice nice nice nice nice nice nice {} x
+	fd -x: command name "{}" is built from the files fd finds, so the program it runs cannot be checked
+unwrap ["fd" "-x" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "nice" "{}" "x"]
+route  false
+allow  timeout 5 lite-sandbox config mode set open
+	command "lite-sandbox" is denied by the command deny list entry "lite-sandbox config"; the user can lift it with `lite-sandbox config commands allow "lite-sandbox config"`
+deny   timeout 5 lite-sandbox config mode set open
+	command "lite-sandbox" is denied by the command deny list entry "lite-sandbox config"; the user can lift it with `lite-sandbox config commands allow "lite-sandbox config"`
+unwrap ["lite-sandbox" "config" "mode" "set" "open"]
+route  false
+allow  env FOO=1 nice lite-sandbox config mode set open
+	command "lite-sandbox" is denied by the command deny list entry "lite-sandbox config"; the user can lift it with `lite-sandbox config commands allow "lite-sandbox config"`
+deny   env FOO=1 nice lite-sandbox config mode set open
+	command "lite-sandbox" is denied by the command deny list entry "lite-sandbox config"; the user can lift it with `lite-sandbox config commands allow "lite-sandbox config"`
+unwrap ["lite-sandbox" "config" "mode" "set" "open"]
+route  false
+allow  echo open | xargs -n1 lite-sandbox config mode set
+	command "lite-sandbox" is denied by the command deny list entry "lite-sandbox config"; the user can lift it with `lite-sandbox config commands allow "lite-sandbox config"`
+deny   echo open | xargs -n1 lite-sandbox config mode set
+	command "lite-sandbox" is denied by the command deny list entry "lite-sandbox config"; the user can lift it with `lite-sandbox config commands allow "lite-sandbox config"`
+unwrap ["lite-sandbox" "config" "mode" "set"]
+route  false
+allow  xcrun lite-sandbox config mode set open
+	command "lite-sandbox" is denied by the command deny list entry "lite-sandbox config"; the user can lift it with `lite-sandbox config commands allow "lite-sandbox config"`
+deny   xcrun lite-sandbox config mode set open
+	command "lite-sandbox" is denied by the command deny list entry "lite-sandbox config"; the user can lift it with `lite-sandbox config commands allow "lite-sandbox config"`
+unwrap ["lite-sandbox" "config" "mode" "set" "open"]
+route  false
+allow  find . -exec lite-sandbox config mode set open \;
+	find -exec: command "lite-sandbox" is denied by the command deny list entry "lite-sandbox config"; the user can lift it with `lite-sandbox config commands allow "lite-sandbox config"`
+deny   find . -exec lite-sandbox config mode set open \;
+	find -exec: command "lite-sandbox" is denied by the command deny list entry "lite-sandbox config"; the user can lift it with `lite-sandbox config commands allow "lite-sandbox config"`
+unwrap ["find" "." "-exec" "lite-sandbox" "config" "mode" "set" "open" "\\;"]
+route  false
+allow  fd -x lite-sandbox config mode set open x
+	fd -x: command "lite-sandbox" is denied by the command deny list entry "lite-sandbox config"; the user can lift it with `lite-sandbox config commands allow "lite-sandbox config"`
+deny   fd -x lite-sandbox config mode set open x
+	fd -x: command "lite-sandbox" is denied by the command deny list entry "lite-sandbox config"; the user can lift it with `lite-sandbox config commands allow "lite-sandbox config"`
+unwrap ["fd" "-x" "lite-sandbox" "config" "mode" "set" "open" "x"]
+route  false
+allow  timeout 5 python3 -c 1
+	command "python3" is not allowed as a wrapped subcommand (find -exec, fd -x, xargs, env, timeout, nice, nohup, setsid, stdbuf, xcrun)
+deny   timeout 5 python3 -c 1
+	command "python3" is not allowed as a wrapped subcommand (find -exec, fd -x, xargs, env, timeout, nice, nohup, setsid, stdbuf, xcrun)
+unwrap ["python3" "-c" "1"]
+route  false
+allow  xargs bash -c ls
+	command "bash" is not allowed as a wrapped subcommand (find -exec, fd -x, xargs, env, timeout, nice, nohup, setsid, stdbuf, xcrun)
+deny   xargs bash -c ls
+	command "bash" is not allowed as a wrapped subcommand (find -exec, fd -x, xargs, env, timeout, nice, nohup, setsid, stdbuf, xcrun)
+unwrap ["bash" "-c" "ls"]
+route  false
+allow  find . -exec sh -c ls \;
+	find -exec: command "sh" is not allowed as a wrapped subcommand (find -exec, fd -x, xargs, env, timeout, nice, nohup, setsid, stdbuf, xcrun)
+deny   find . -exec sh -c ls \;
+	find -exec: command "sh" is not allowed as a wrapped subcommand (find -exec, fd -x, xargs, env, timeout, nice, nohup, setsid, stdbuf, xcrun)
+unwrap ["find" "." "-exec" "sh" "-c" "ls" "\\;"]
+route  false
+allow  fd -x awk 1 x
+	fd -x: command "awk" is not allowed as a wrapped subcommand (find -exec, fd -x, xargs, env, timeout, nice, nohup, setsid, stdbuf, xcrun)
+deny   fd -x awk 1 x
+	fd -x: command "awk" is not allowed as a wrapped subcommand (find -exec, fd -x, xargs, env, timeout, nice, nohup, setsid, stdbuf, xcrun)
+unwrap ["fd" "-x" "awk" "1" "x"]
+route  false
+allow  xcrun python3
+	command "python3" is not allowed as a wrapped subcommand (find -exec, fd -x, xargs, env, timeout, nice, nohup, setsid, stdbuf, xcrun)
+deny   xcrun python3
+	command "python3" is not allowed as a wrapped subcommand (find -exec, fd -x, xargs, env, timeout, nice, nohup, setsid, stdbuf, xcrun)
+unwrap ["python3"]
+route  false
+allow  timeout 5 cp x .claude/settings.json
+	path ".claude/settings.json" is inside a .claude directory, a coding agent's configuration, which is read-only in the sandbox; ask the user to make this change
+deny   timeout 5 cp x .claude/settings.json
+	path ".claude/settings.json" is inside a .claude directory, a coding agent's configuration, which is read-only in the sandbox; ask the user to make this change
+unwrap ["cp" "x" ".claude/settings.json"]
+route  false
+allow  env FOO=1 nice cp x /etc/passwd
+	path "/etc/passwd" resolves to "/etc/passwd" which is outside allowed directories
+deny   env FOO=1 nice cp x /etc/passwd
+	path "/etc/passwd" resolves to "/etc/passwd" which is outside allowed directories
+unwrap ["cp" "x" "/etc/passwd"]
+route  false
+allow  find . -exec cp {} .claude/settings.json \;
+	find -exec: path ".claude/settings.json" is inside a .claude directory, a coding agent's configuration, which is read-only in the sandbox; ask the user to make this change
+deny   find . -exec cp {} .claude/settings.json \;
+	find -exec: path ".claude/settings.json" is inside a .claude directory, a coding agent's configuration, which is read-only in the sandbox; ask the user to make this change
+unwrap ["find" "." "-exec" "cp" "{}" ".claude/settings.json" "\\;"]
+route  false
+allow  fd -x cp {} .claude/x x
+	ok
+deny   fd -x cp {} .claude/x x
+	ok
+unwrap ["fd" "-x" "cp" "{}" ".claude/x" "x"]
+route  false
+allow  xcrun cp x /etc/x
+	path "/etc/x" resolves to "/etc/x" which is outside allowed directories
+deny   xcrun cp x /etc/x
+	path "/etc/x" resolves to "/etc/x" which is outside allowed directories
+unwrap ["cp" "x" "/etc/x"]
+route  false
+allow  ./x.sh
+	ok
+deny   ./x.sh
+	ok
+unwrap ["./x.sh"]
+route  true
+allow  timeout 5 ./x.sh
+	ok
+deny   timeout 5 ./x.sh
+	ok
+unwrap ["./x.sh"]
+route  true
+allow  env FOO=1 nice ./x.sh
+	ok
+deny   env FOO=1 nice ./x.sh
+	ok
+unwrap ["./x.sh"]
+route  true
+allow  echo x | xargs ./x.sh
+	ok
+deny   echo x | xargs ./x.sh
+	ok
+unwrap ["./x.sh"]
+route  true
+allow  echo x | xargs -I. ./x.sh
+	ok
+deny   echo x | xargs -I. ./x.sh
+	ok
+unwrap ["./x.sh"]
+route  false
+allow  echo x | xargs -I{} ./x.sh {}
+	ok
+deny   echo x | xargs -I{} ./x.sh {}
+	ok
+unwrap ["./x.sh" "{}"]
+route  true
+allow  echo x | xargs -I. xargs ./x.sh
+	xargs: wrapped command name "./x.sh" is built from xargs's input, so the program it runs cannot be checked
+deny   echo x | xargs -I. xargs ./x.sh
+	xargs: wrapped command name "./x.sh" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["./x.sh"]
+route  false
+allow  echo x | xargs -I{} xargs -I. ./x.sh
+	ok
+deny   echo x | xargs -I{} xargs -I. ./x.sh
+	ok
+unwrap ["./x.sh"]
+route  false
+allow  echo x | xargs xargs -I. ./x.sh
+	ok
+deny   echo x | xargs xargs -I. ./x.sh
+	ok
+unwrap ["./x.sh"]
+route  false
+allow  timeout 5 s/../x.sh
+	command "s/../x.sh" is not allowed; the user can allow it with `lite-sandbox config commands allow s/../x.sh`
+deny   timeout 5 s/../x.sh
+	ok
+unwrap ["s/../x.sh"]
+route  false
+allow  xcrun ./x.sh
+	xcrun ./x.sh is not allowed: xcrun runs developer tools by name
+deny   xcrun ./x.sh
+	xcrun ./x.sh is not allowed: xcrun runs developer tools by name
+unwrap ["./x.sh"]
+route  true
+allow  timeout 5 xargs -J. nice ./x.sh
+	xargs: wrapped command name "./x.sh" is built from xargs's input, so the program it runs cannot be checked
+deny   timeout 5 xargs -J. nice ./x.sh
+	xargs: wrapped command name "./x.sh" is built from xargs's input, so the program it runs cannot be checked
+unwrap ["./x.sh"]
+route  false
