@@ -299,3 +299,124 @@ func TestXargsReplaceStringsInOptions(t *testing.T) {
 		t.Errorf("xargs -I $R find: want a refusal, got %v", err)
 	}
 }
+
+// TestWrapperChainDepth: a chain deeper than the walks that look through it
+// is refused, rather than leaving its innermost commands unchecked (a replace
+// string in env's options, a command name built from find's result).
+func TestWrapperChainDepth(t *testing.T) {
+	workDir := t.TempDir()
+	s, _ := newDenySandbox(t, config.ModeDenylist, workDir, config.Config{})
+	paths := []string{workDir}
+	nices := func(n int) string { return strings.Repeat("nice ", n) }
+	for _, cmd := range []string{
+		"echo x | xargs -I{} " + nices(11) + "env -{} ls",
+		"find . -exec " + nices(11) + "{} \\;",
+		"fd -x " + nices(11) + "{} x",
+		nices(11) + "ls",
+		"xcrun " + nices(10) + "ls",
+		// A quoted word reads as "" by strict literal, where timeout takes
+		// it as its duration and the next timeout as a layer of its own.
+		"echo perl | xargs -I{} " + strings.Repeat(`timeout "-s" timeout 5 `, 6) + "{}",
+		"echo perl | xargs " + strings.Repeat(`timeout "-s" timeout 5 `, 6) + "xargs",
+	} {
+		// fd checks the command names it runs before the command itself.
+		if err := s.ValidateCommand(cmd, workDir, paths, paths); err == nil || !strings.Contains(err.Error(), "nested wrappers") && !strings.HasPrefix(cmd, "fd ") {
+			t.Errorf("%s: want a nesting refusal, got %v", cmd, err)
+		}
+	}
+	if err := s.ValidateCommand(nices(10)+"ls", workDir, paths, paths); err != nil {
+		t.Errorf("10 nested wrappers should be allowed: %v", err)
+	}
+}
+
+// TestWrapperLayers: each layer carries the wrapper's own words, the command
+// it runs, and the replace strings that apply to its words (outer) and to
+// that command (replace).
+func TestWrapperLayers(t *testing.T) {
+	type layer struct {
+		words, inner, outer, replace []string
+	}
+	args := strings.Fields("timeout 5 xargs -I{} env FOO={} xargs -J% xcrun --sdk x nice cat {} %")
+	var got []layer
+	for l := range wrapperLayers(args) {
+		if !slices.Equal(args[l.at:l.at+len(l.words)], l.words) {
+			t.Errorf("layer %v is not at %d", l.words, l.at)
+		}
+		got = append(got, layer{l.words, l.inner, l.outer, l.replace})
+	}
+	want := []layer{
+		{strings.Fields("timeout 5"), args[2:], nil, nil},
+		{strings.Fields("xargs -I{}"), args[4:], nil, []string{"{}"}},
+		{strings.Fields("env FOO={}"), args[6:], []string{"{}"}, []string{"{}"}},
+		{strings.Fields("xargs -J%"), args[8:], []string{"{}"}, []string{"{}", "%"}},
+		{strings.Fields("xcrun --sdk x"), args[11:], []string{"{}", "%"}, []string{"{}", "%"}},
+		{strings.Fields("nice"), args[12:], []string{"{}", "%"}, []string{"{}", "%"}},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d layers, want %d: %v", len(got), len(want), got)
+	}
+	for i := range want {
+		g, w := got[i], want[i]
+		if !slices.Equal(g.words, w.words) || !slices.Equal(g.inner, w.inner) || !slices.Equal(g.outer, w.outer) || !slices.Equal(g.replace, w.replace) {
+			t.Errorf("layer %d = %+v, want %+v", i, g, w)
+		}
+	}
+
+	// A wrapper with no command ends the chain with a layer of all its
+	// words; a command that is not a wrapper has no layers.
+	var last wrapperLayer
+	n := 0
+	for l := range wrapperLayers(strings.Fields("nice env FOO=1")) {
+		last, n = l, n+1
+	}
+	if n != 2 || last.inner != nil || !slices.Equal(last.words, []string{"env", "FOO=1"}) || last.operands != 1 || !last.assignments {
+		t.Errorf("nice env FOO=1: %d layers, last %+v", n, last)
+	}
+	for range wrapperLayers([]string{"cat", "x"}) {
+		t.Error("cat is not a wrapper")
+	}
+
+	// The walk stops after maxBashDepth+1 layers.
+	n = 0
+	for range wrapperLayers(strings.Fields(strings.Repeat("nice ", 2*maxBashDepth) + "ls")) {
+		n++
+	}
+	if n != maxBashDepth+1 {
+		t.Errorf("got %d layers of a deep chain, want %d", n, maxBashDepth+1)
+	}
+}
+
+// TestReplaceStringsDepthAcrossFind: walkReplaceStrings counts wrappers and
+// find -exec together, and refuses what is past its depth rather than
+// leaving it unchecked, though each chain of wrappers is short enough.
+func TestReplaceStringsDepthAcrossFind(t *testing.T) {
+	dir := t.TempDir()
+	paths := []string{dir}
+	n5 := strings.Repeat("nice ", 5)
+	for _, s := range []*Sandbox{NewSandbox(), func() *Sandbox { s, _ := newDenySandbox(t, config.ModeDenylist, dir, config.Config{}); return s }()} {
+		for _, cmd := range []string{
+			`echo 'Scurl x' | xargs -I% ` + n5 + `find . -exec ` + n5 + `env -% ls \;`,
+			`echo I | xargs -I% ` + n5 + `find . -exec ` + n5 + `tar c%f a x \;`,
+		} {
+			if err := s.ValidateCommand(cmd, dir, paths, paths); err == nil || !strings.Contains(err.Error(), "nested more than") {
+				t.Errorf("%s: want a refusal, got %v", cmd, err)
+			}
+		}
+	}
+}
+
+// TestXargsInputNameUnderEnvAssignment: env FOO=$BAR runs the word after the
+// assignment, so a replace string there is the command's name, built from
+// xargs's input (static validation, which --bash-ast-hook-mode relies on).
+func TestXargsInputNameUnderEnvAssignment(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := newDenySandbox(t, config.ModeDenylist, dir, config.Config{})
+	for _, cmd := range []string{
+		`echo lite-sandbox | xargs -I% env FOO=$BAR % config mode set open`,
+		`echo lite-sandbox | xargs -I% env FOO=1 % config mode set open`,
+	} {
+		if err := s.ValidateCommand(cmd, dir, []string{dir}, []string{dir}); err == nil || !strings.Contains(err.Error(), "built from xargs's input") {
+			t.Errorf("%s: want a refusal, got %v", cmd, err)
+		}
+	}
+}

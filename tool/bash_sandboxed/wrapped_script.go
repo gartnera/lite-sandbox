@@ -40,8 +40,11 @@ func (s *Sandbox) wrapsShellScript(dir string, args []string) bool {
 	if len(args) == 0 || !inProcessWrappers[args[0]] {
 		return false
 	}
-	for len(args) > 0 && inProcessWrappers[args[0]] {
-		args = unwrapWrapper(args)
+	for l := range wrapperLayers(args) {
+		if !inProcessWrappers[l.words[0]] {
+			break
+		}
+		args = l.inner
 	}
 	if len(args) == 0 || !isScriptPath(args[0]) {
 		return false
@@ -87,7 +90,7 @@ func wrappedScriptRoutable(name string, replace []string) bool {
 //
 // A path that names nothing yet is left to the wrapper.
 func (s *Sandbox) checkWrappedScript(dir string, args []string) error {
-	if len(args) == 0 || lookupCommand(args[0]).unwrap == nil {
+	if len(args) == 0 || lookupCommand(args[0]).layout == nil {
 		return nil
 	}
 	inner := unwrapWrapperArgs(args)

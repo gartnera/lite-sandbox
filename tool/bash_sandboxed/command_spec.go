@@ -74,10 +74,20 @@ type commandSpec struct {
 	// functions it declares can be called after it (collectDeclaredFunctions).
 	sourcesScript bool
 
-	// unwrap returns the command a wrapper runs (command name first), or
-	// nil when it runs none, so the path checks and unsandboxed routing
-	// see through it (see unwrapWrapperArgs).
-	unwrap func(args []string) []string
+	// layout makes the command a wrapper: it finds, in the wrapper's
+	// words (lits, its name first), the index of the command it runs
+	// (wrapperNoCommand or wrapperRejected when there is none), the index
+	// of its first operand, and whether the operands from there to the
+	// command that hold "=" are variable assignments (env NAME=VALUE).
+	// assignLits is lits for the assignment test, which may read a word's
+	// maximal literal prefix (FOO=$BAR). Every walk of a chain of wrappers
+	// (wrapperLayers) goes through it, so validation, path checks, and
+	// routing see through the wrapper alike.
+	layout func(lits, assignLits []string) (idx, operands int, assignments bool)
+	// replaceStrings returns the replace strings a wrapper's own words
+	// (its name first) set, which it puts its input in where they occur in
+	// the command it runs (xargs -I).
+	replaceStrings func(wrapperWords []string) []string
 	// notWrappable refuses the command under a wrapper (find -exec,
 	// xargs, env, ...): its safety relies on the sandbox interpreter
 	// running it (see validateSubCommand).
@@ -147,6 +157,17 @@ func buildCommandSpecs(table map[string]commandSpec) map[string]*commandSpec {
 
 // noSpec is what an unregistered command looks up: a plain reader.
 var noSpec = &commandSpec{}
+
+// unwrap returns the command a wrapper runs (args[0] is the wrapper),
+// command name first, or nil when it runs none or the invocation is
+// rejected. sp must have a layout.
+func (sp *commandSpec) unwrap(args []string) []string {
+	idx, _, _ := sp.layout(args, args)
+	if idx < 0 {
+		return nil
+	}
+	return args[idx:]
+}
 
 // validator returns the argument validator s holds for name: the remote
 // table's for a remote-command checker (Sandbox.argValidators), the

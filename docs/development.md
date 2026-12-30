@@ -63,7 +63,13 @@ add one:
    [`jonathonwebb/getopt`](https://github.com/jonathonwebb/getopt), a port of
    glibc's `getopt_long`, under both GNU permutation and a stop at the first
    operand (`POSIXLY_CORRECT`, BSD tools). A new wrapper is an entry in
-   `wrapperSpecs` (`wrappers.go`).
+   `wrapperSpecs` (`wrappers.go`), and its `commandTable` entry takes its
+   `layout` (`wrapperSpec.commandLayout`; a command that finds its tool
+   another way, like `xcrun`, supplies its own), plus `replaceStrings` if
+   its options make it put its input in the command it runs (`xargs -I`).
+   Every check that looks through a chain of wrappers walks it with
+   `wrapperLayers`, which reads only those two fields, so none of them
+   names a wrapper.
 3. Add the new command lines to `getoptVectors` (`opts_test.go`).
    `TestGetoptMatchesGlibc` checks the parser's reading of each against
    util-linux `getopt(1)`, which parses with glibc itself (skipped where it
