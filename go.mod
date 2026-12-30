@@ -51,8 +51,8 @@ replace github.com/fugue-labs/monty-go => github.com/gartnera/monty-go v0.0.0-20
 
 // TODO: drop this fork once a mcp-go release supports the SEP-2663 tasks
 // extension (io.modelcontextprotocol/tasks, mark3labs/mcp-go#987) and
-// per-request task starts (server.WithTaskStart). The fork's lite-sandbox
-// branch is upstream main + #987 + WithTaskDecision + WithTaskStart +
-// server/schemavalidation (keeps jsonschema/v6's costly init out of the
-// hook binary; gartnera/mcp-go#1).
+// per-request task starts (server.WithTaskStart). The fork's main branch is
+// upstream main + #987 + WithTaskDecision + WithTaskStart +
+// server/schemavalidation (keeps jsonschema/v6's costly init out of every
+// lite-sandbox process).
 replace github.com/mark3labs/mcp-go => github.com/gartnera/mcp-go v0.0.0-20261230031225-cddc7d7dd058
