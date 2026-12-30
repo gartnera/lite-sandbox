@@ -694,7 +694,8 @@ instead. There are two kinds:
   `~/.codex/hooks.json`, `~/.codex/prompts`, opencode's config, `AGENTS.md`,
   and agent, plugin, and custom-tool directories (also under `~/.opencode`,
   which opencode loads as a config directory too, and `$OPENCODE_CONFIG_DIR`,
-  which opencode v2 reads in place of `~/.config/opencode`), Crush's configs, and Grok Build's
+  which opencode v2 reads in place of `~/.config/opencode`), Crush's configs (in
+  `~/.config/crush`, and in `$CRUSH_GLOBAL_CONFIG` too when it is set), and Grok Build's
   `config.toml`, `hooks/`, `disabled-hooks`, `rules/`, and the other files in
   `~/.grok` that decide what it loads, and pi's whole agent directory,
   `~/.pi/agent` or `$PI_CODING_AGENT_DIR`, which holds its settings,

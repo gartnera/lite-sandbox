@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 )
 
 // opencode v2 has no hook protocol of its own. Its plugins register a
@@ -217,14 +216,8 @@ func parseOpencodePatchPaths(patch string) []string {
 	return paths
 }
 
-// jsTrim trims s as JavaScript's String.prototype.trim() does: its white space
-// is Go's (unicode.IsSpace) without U+0085, which JavaScript keeps, and with
-// U+FEFF, the byte order mark, which Go keeps.
-func jsTrim(s string) string {
-	return strings.TrimFunc(s, func(r rune) bool {
-		return r == '\uFEFF' || (unicode.IsSpace(r) && r != '\u0085')
-	})
-}
+// jsTrim trims s as JavaScript's String.prototype.trim() does.
+func jsTrim(s string) string { return strings.TrimFunc(s, IsTrimmedByJS) }
 
 // OpencodeMediaInput is the argument shape of opencode's generate_image
 // ({prompt, images?, model?, path?}) and generate_video ({prompt, start?,

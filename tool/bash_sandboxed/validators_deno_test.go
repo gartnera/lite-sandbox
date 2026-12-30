@@ -1,6 +1,7 @@
 package bash_sandboxed
 
 import (
+	"strings"
 	"testing"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -189,7 +190,7 @@ func TestValidateDenoArgs(t *testing.T) {
 			if tt.wantErr {
 				if err == nil {
 					t.Errorf("expected error containing %q, got nil", tt.errSubstr)
-				} else if tt.errSubstr != "" && !contains(err.Error(), tt.errSubstr) {
+				} else if tt.errSubstr != "" && !strings.Contains(err.Error(), tt.errSubstr) {
 					t.Errorf("expected error containing %q, got %q", tt.errSubstr, err.Error())
 				}
 			} else {

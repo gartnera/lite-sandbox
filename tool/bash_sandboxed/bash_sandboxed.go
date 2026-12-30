@@ -558,6 +558,28 @@ func (s *Sandbox) commandBaseEnv() []string {
 	return os.Environ()
 }
 
+// commandBaseEnvLookup returns a lookup of single variables in commandBaseEnv,
+// for callers that need a few names, not the whole environment: building it
+// copies os.Environ and runs every variable through the credential scrub. The
+// config is read once, when the lookup is made, as commandBaseEnv reads it
+// once; each lookup reads the process environment live. A name has the value
+// os.LookupEnv gives it — on Unix, the value os.Environ lists for it, which
+// lists no name twice — unless the scrub drops it, which SandboxEnv decides
+// for each entry from its name alone, so running the one entry through it
+// decides the same. Names are non-empty (os.LookupEnv never finds ""), and
+// the Unix lookup is case-sensitive like the map it replaces.
+func (s *Sandbox) commandBaseEnvLookup() func(name string) (string, bool) {
+	cfg := s.getConfig()
+	scrubs := cfg.ScrubsEnv()
+	return func(name string) (string, bool) {
+		v, ok := os.LookupEnv(name)
+		if ok && scrubs && len(cfg.SandboxEnv([]string{name + "=" + v})) == 0 {
+			return "", false
+		}
+		return v, ok
+	}
+}
+
 // envSliceToMap converts a "KEY=VALUE" environment slice into a map, dropping
 // entries with no "=" and letting later entries win — the same precedence
 // os/exec applies when it de-duplicates a command's environment.
@@ -896,10 +918,10 @@ func blockedEnvVarError(name string) error {
 // current directory when it is empty or unset, which would run a planted
 // ./ls for ls.
 func (s *Sandbox) checkBlockedEnv(env expand.Environ) error {
-	base := envSliceToMap(s.commandBaseEnv())
+	baseEnv := s.commandBaseEnvLookup()
 	for _, name := range blockedEnvVarNames {
 		vr := env.Get(name)
-		want, inBase := base[name]
+		want, inBase := baseEnv(name)
 		if name == "PATH" {
 			if !vr.IsSet() && !inBase {
 				continue
@@ -990,19 +1012,7 @@ func (s *Sandbox) validate(f *syntax.File) error {
 	return s.validateWithFunctionsCtx(context.Background(), f, nil, "")
 }
 
-// validateWithWorkDir validates the AST, also collecting function declarations
-// from inline FuncDecl nodes and sourced files to allow calls to user-defined functions.
-func (s *Sandbox) validateWithWorkDir(f *syntax.File, workDir string) error {
-	return s.validateWithWorkDirCtx(context.Background(), f, workDir)
-}
-
-// validateWithWorkDirCtx is validateWithWorkDir with the audit scope on ctx.
-func (s *Sandbox) validateWithWorkDirCtx(ctx context.Context, f *syntax.File, workDir string) error {
-	funcs := collectDeclaredFunctions(f, workDir)
-	return s.validateWithFunctionsCtx(ctx, f, funcs, workDir)
-}
-
-// validateFile runs the full static preflight over a parsed AST: the command /
+// validateFileCtx runs the full static preflight over a parsed AST: the command /
 // redirection / assignment validation (workDir-aware, so declared and sourced
 // functions count as allowed commands), then the argument and redirection path
 // boundary checks. It is the single entry point used by every site that
@@ -1013,13 +1023,10 @@ func (s *Sandbox) validateWithWorkDirCtx(ctx context.Context, f *syntax.File, wo
 //
 // The allowed-path sets are symlink-resolved once here and shared by both path
 // passes rather than being resolved separately by each.
-func (s *Sandbox) validateFile(f *syntax.File, workDir string, readAllowedPaths, writeAllowedPaths []string) error {
-	return s.validateFileCtx(context.Background(), f, workDir, readAllowedPaths, writeAllowedPaths)
-}
-
-// validateFileCtx is validateFile with the audit scope on ctx. Every check's
-// result goes through Sandbox.report, which audits it and decides — by rule
-// and mode — whether it is enforced.
+//
+// Every check's result goes through Sandbox.report with the audit scope on
+// ctx, which audits it and decides — by rule and mode — whether it is
+// enforced.
 func (s *Sandbox) validateFileCtx(ctx context.Context, f *syntax.File, workDir string, readAllowedPaths, writeAllowedPaths []string) error {
 	return s.validateFileWithFuncsCtx(ctx, f, workDir, readAllowedPaths, writeAllowedPaths, nil)
 }
@@ -1092,18 +1099,14 @@ func validateNoRedundantCd(f *syntax.File, workDir string) error {
 	return validationErr
 }
 
-// validateWithFunctions is the core validation logic, optionally accepting
-// a set of declared function names to allow in addition to the command whitelist.
-func (s *Sandbox) validateWithFunctions(f *syntax.File, declaredFuncs map[string]bool) error {
-	return s.validateWithFunctionsCtx(context.Background(), f, declaredFuncs, "")
-}
-
-// validateWithFunctionsCtx is validateWithFunctions with the audit scope on
-// ctx. Each finding is routed through Sandbox.report: an enforced finding
-// stops the walk and is returned; an advisory one (a rule the current mode
-// does not enforce) is audited and the walk continues, so in denylist mode an
-// unlisted command still has its arguments and paths checked. workDir, when
-// set, resolves script paths against bare extra_commands entries.
+// validateWithFunctionsCtx is the core validation logic, optionally accepting
+// a set of declared function names to allow in addition to the command
+// whitelist, with the audit scope on ctx. Each finding is routed through
+// Sandbox.report: an enforced finding stops the walk and is returned; an
+// advisory one (a rule the current mode does not enforce) is audited and the
+// walk continues, so in denylist mode an unlisted command still has its
+// arguments and paths checked. workDir, when set, resolves script paths
+// against bare extra_commands entries.
 func (s *Sandbox) validateWithFunctionsCtx(ctx context.Context, f *syntax.File, declaredFuncs map[string]bool, workDir string) error {
 	extra := s.getExtraCommands()
 	extraSub := s.getExtraSubCommands()
@@ -1189,15 +1192,7 @@ func (s *Sandbox) validateWithFunctionsCtx(ctx context.Context, f *syntax.File, 
 					if !s.commandWhitelisted(cmdName) && !inExtra && !declaredFuncs[cmdName] && !jobBuiltin && !signalCmd && !askApproved {
 						// Whitelist and local-binary gates: allowlist-only rules, so
 						// in denylist/open mode this records the finding and moves on.
-						var gateErr error
-						if isScriptPath(cmdName) {
-							if !s.getConfig().LocalBinaryExecution.IsEnabled() {
-								gateErr = directExecutionNotAllowed(cmdName)
-							}
-						} else {
-							gateErr = commandNotAllowed(cmdName)
-						}
-						if fail(layerStatic, ruleCommandWhitelist, gateErr) {
+						if fail(layerStatic, ruleCommandWhitelist, s.commandNotAllowedErr(cmdName)) {
 							return false
 						}
 					}
@@ -1398,7 +1393,7 @@ func (s *Sandbox) validateScriptContentsFuncs(ctx context.Context, f *syntax.Fil
 			// runtime never marks trusted (its assignments, PATH included,
 			// carry on to the rest of the line), so only a script run as its
 			// own process may be.
-			sourced := cmdName == "source" || cmdName == "."
+			sourced := lookupCommand(cmdName).sourcesScript
 			validationErr = s.validateScriptFile(ctx, script, workDir, readAllowedPaths, writeAllowedPaths, depth, !sourced)
 		}
 
@@ -1859,9 +1854,9 @@ func (s *Sandbox) execOnHost(ctx context.Context, args []string, injectDockerPro
 		// Allowed with no_sandbox: a native shell it is or starts would act
 		// on these before running anything, so they are the server's own,
 		// whatever the agent set (see shellStartupEnv and nativeScriptEnv).
-		base := envSliceToMap(s.commandBaseEnv())
+		baseEnv := s.commandBaseEnvLookup()
 		fromServer := func(name string) {
-			if v, ok := base[name]; ok {
+			if v, ok := baseEnv(name); ok {
 				envMap[name] = v
 			} else {
 				delete(envMap, name)
@@ -2081,37 +2076,32 @@ func (s *Sandbox) executeWithInterp(ctx context.Context, f *syntax.File, workDir
 	// a pipeline stage fails inside the CallHandler (before becoming an OS process):
 	// the adjacent stages' io.Pipe copy goroutines block indefinitely because
 	// io.Pipe operations are not context-aware and SIGKILL only kills OS processes.
-	type runResult struct{ err error }
-	done := make(chan runResult, 1)
+	done := make(chan error, 1)
 	go func() {
-		done <- runResult{s.runInterpToWriter(ctx, f, workDir, readAllowedPaths, writeAllowedPaths, &out)}
+		done <- s.runInterpToWriter(ctx, f, workDir, readAllowedPaths, writeAllowedPaths, &out)
 	}()
 
+	var runErr error
 	select {
-	case r := <-done:
-		output := out.String()
-		if r.err != nil {
-			return output, &CommandFailedError{Err: r.err, Output: output}
-		}
-		return output, nil
+	case runErr = <-done:
 	case <-ctx.Done():
 		// Context cancelled (timeout). Give the runner a short grace period to
 		// clean up before we abandon it.
 		timer := time.NewTimer(runnerKillGracePeriod)
 		defer timer.Stop()
 		select {
-		case r := <-done:
-			output := out.String()
-			if r.err != nil {
-				return output, &CommandFailedError{Err: r.err, Output: output}
-			}
-			return output, nil
+		case runErr = <-done:
 		case <-timer.C:
 			// runner.Run is stuck (blocked io.Pipe goroutines). Return the
 			// timeout error; the goroutine may leak but is otherwise harmless.
 			return out.String(), fmt.Errorf("command timed out: %w", ctx.Err())
 		}
 	}
+	output := out.String()
+	if runErr != nil {
+		return output, &CommandFailedError{Err: runErr, Output: output}
+	}
+	return output, nil
 }
 
 // execInWorker sends a command to the worker for execution in the OS sandbox.

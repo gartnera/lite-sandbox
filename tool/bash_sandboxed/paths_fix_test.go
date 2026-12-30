@@ -22,10 +22,7 @@ var fixPattern = regexp.MustCompile("the user can allow it with `([^`]*)`")
 // path on a read, for the directory holding it on a write — and that a
 // refusal no config entry should lift names none.
 func TestPathBoundaryErrorNamesFix(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := realTempDir(t)
 	t.Setenv("HOME", home)
 	// Everything the protected paths are derived from must follow HOME: CI
 	// runners export XDG_CONFIG_HOME, which would move lite-sandbox's config
@@ -219,10 +216,7 @@ func TestPathWithin(t *testing.T) {
 // symlink: the refused path resolves to the real home, which must still be
 // recognised as the home directory, along with what is under it.
 func TestBoundaryFixSymlinkedHome(t *testing.T) {
-	base, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	base := realTempDir(t)
 	real := filepath.Join(base, "real")
 	if err := os.MkdirAll(filepath.Join(real, ".ssh"), 0o755); err != nil {
 		t.Fatal(err)

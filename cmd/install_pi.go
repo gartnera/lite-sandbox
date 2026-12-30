@@ -57,11 +57,8 @@ const piDirective = "ALWAYS use the `" + piMCPToolPrefix + "bash` tool for runni
 // otherwise ~/.pi/agent (config.PiAgentDir, shared with the built-in deny
 // lists).
 func piAgentDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil && os.Getenv("PI_CODING_AGENT_DIR") == "" {
-		return "", fmt.Errorf("failed to get home directory: %w", err)
-	}
-	return config.PiAgentDir(home), nil
+	home, err := userHome("PI_CODING_AGENT_DIR")
+	return config.PiAgentDir(home), err
 }
 
 func detectPi() bool {
@@ -256,7 +253,7 @@ func configurePiSettings(settingsPath string, p piPlan) (mcpDisabled bool, err e
 	case err != nil:
 		return false, err
 	}
-	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	data = trimBOM(data)
 	if len(bytes.TrimSpace(data)) > 0 {
 		if err := json.Unmarshal(data, &cfg); err != nil {
 			return false, fmt.Errorf("failed to parse: %w", err)
@@ -309,9 +306,5 @@ func configurePiSettings(settingsPath string, p piPlan) (mcpDisabled bool, err e
 		}
 		cfg["defaultTools"] = b
 	}
-	out, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return false, err
-	}
-	return mcpDisabled, writeFileMkdir(settingsPath, append(out, '\n'))
+	return mcpDisabled, writeJSONObject(settingsPath, cfg)
 }

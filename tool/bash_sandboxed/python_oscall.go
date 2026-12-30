@@ -244,7 +244,7 @@ func (s *Sandbox) montyOsCall(m *montyFS, stdin *stdinSource) montygo.OsCallFunc
 			}
 			// Resolution reveals where a path points, so it answers to the
 			// read boundary like any other filesystem question.
-			if _, _, err := m.authorizeAllowMissing(path, false); err != nil {
+			if _, _, err := m.authorizeAllowMissing(path); err != nil {
 				return nil, err
 			}
 			if call.Function == "Path.absolute" {
@@ -303,9 +303,9 @@ func (s *Sandbox) montyOsCall(m *montyFS, stdin *stdinSource) montygo.OsCallFunc
 
 // authorizeAllowMissing is authorize for calls that ask a question about a path
 // rather than opening it (exists, resolve): a path that does not exist is not
-// an error, but it must still be inside the boundary.
-func (m *montyFS) authorizeAllowMissing(path string, isWrite bool) (*os.Root, string, error) {
-	root, rel, err := m.authorize(path, isWrite)
+// an error, but it must still be inside the read boundary.
+func (m *montyFS) authorizeAllowMissing(path string) (*os.Root, string, error) {
+	root, rel, err := m.authorize(path, false)
 	if errors.Is(err, errPathMissing) {
 		return nil, "", nil
 	}
@@ -317,7 +317,7 @@ func (m *montyFS) statPredicate(call *montygo.OsCall) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	root, rel, err := m.authorizeAllowMissing(path, false)
+	root, rel, err := m.authorizeAllowMissing(path)
 	if err != nil {
 		return nil, err
 	}

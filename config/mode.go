@@ -140,7 +140,7 @@ func DefaultDeniedReadPaths() []DeniedPath {
 	if err != nil {
 		return nil
 	}
-	claudeDir, claudeUserConfig := claudeConfigPaths(home)
+	claudeDir, claudeUserConfig := ClaudeConfigPaths(home)
 	xdg := xdgConfigHome(home)
 	dir := func(p string) DeniedPath { return DeniedPath{Path: p, Dir: true} }
 	file := func(p string) DeniedPath { return DeniedPath{Path: p} }
@@ -157,7 +157,7 @@ func DefaultDeniedReadPaths() []DeniedPath {
 	if dirExists(claudeDir) {
 		out = append(out, file(claudeUserConfig), file(filepath.Join(claudeDir, ".credentials.json")))
 	}
-	if codex := codexHome(home); dirExists(codex) {
+	if codex := CodexHome(home); dirExists(codex) {
 		out = append(out, file(filepath.Join(codex, "auth.json")))
 	}
 	if grok := GrokHome(home); dirExists(grok) {
@@ -187,14 +187,12 @@ func AgentConfigDirs() []string {
 	if err != nil {
 		return nil
 	}
-	claudeDir, _ := claudeConfigPaths(home)
-	xdg := xdgConfigHome(home)
+	claudeDir, _ := ClaudeConfigPaths(home)
 	out := []string{
 		claudeDir,
-		codexHome(home),
-		filepath.Join(xdg, "opencode"),
+		CodexHome(home),
+		OpencodeConfigDir(home),
 		filepath.Join(home, ".opencode"),
-		filepath.Join(xdg, "crush"),
 		GrokHome(home),
 		PiAgentDir(home),
 		AntigravityConfigDir(home),
@@ -203,7 +201,7 @@ func AgentConfigDirs() []string {
 	if d := os.Getenv("OPENCODE_CONFIG_DIR"); d != "" {
 		out = append(out, d)
 	}
-	return out
+	return append(out, crushConfigDirs(home)...)
 }
 
 // DefaultDeniedWritePaths returns the built-in set of paths sandboxed commands
@@ -217,8 +215,8 @@ func DefaultDeniedWritePaths() []DeniedPath {
 	if err != nil {
 		return nil
 	}
-	claudeDir, _ := claudeConfigPaths(home)
-	codex := codexHome(home)
+	claudeDir, _ := ClaudeConfigPaths(home)
+	codex := CodexHome(home)
 	xdg := xdgConfigHome(home)
 	dir := func(p string) DeniedPath { return DeniedPath{Path: p, Dir: true} }
 	file := func(p string) DeniedPath { return DeniedPath{Path: p} }
@@ -289,7 +287,7 @@ func DefaultDeniedWritePaths() []DeniedPath {
 	// and the plugins and custom tools it runs as unsandboxed JavaScript. v2
 	// reads OPENCODE_CONFIG_DIR in place of the XDG directory when it is set,
 	// and both majors also load ~/.opencode as a config directory.
-	ocDirs := []string{filepath.Join(xdg, "opencode"), filepath.Join(home, ".opencode")}
+	ocDirs := []string{OpencodeConfigDir(home), filepath.Join(home, ".opencode")}
 	if d := os.Getenv("OPENCODE_CONFIG_DIR"); d != "" && !slices.Contains(ocDirs, d) {
 		ocDirs = append(ocDirs, d)
 	}
@@ -306,12 +304,14 @@ func DefaultDeniedWritePaths() []DeniedPath {
 			out = append(out, dir(filepath.Join(oc, sub)))
 		}
 	}
-	if cr := filepath.Join(xdg, "crush"); dirExists(cr) {
-		out = append(out,
-			file(filepath.Join(cr, "crushrc")),
-			file(filepath.Join(cr, "crush.json")),
-			file(filepath.Join(cr, "CRUSH.md")),
-		)
+	for _, cr := range crushConfigDirs(home) {
+		if dirExists(cr) {
+			out = append(out,
+				file(filepath.Join(cr, "crushrc")),
+				file(filepath.Join(cr, "crush.json")),
+				file(filepath.Join(cr, "CRUSH.md")),
+			)
+		}
 	}
 	// Grok Build: its config (MCP server, permission rules), the hook
 	// directory and the files that add or disable hooks, the rules directory
@@ -525,17 +525,22 @@ func dirExists(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// claudeConfigPaths mirrors Claude Code's own resolution: $CLAUDE_CONFIG_DIR
-// when set (with the user config file inside it), otherwise ~/.claude and
-// ~/.claude.json.
-func claudeConfigPaths(home string) (dir, userConfig string) {
+// ClaudeConfigPaths mirrors Claude Code's own resolution of its configuration
+// directory and user config file (mcpServers, sign-in state, ...):
+// $CLAUDE_CONFIG_DIR when set (with the user config file inside it),
+// otherwise ~/.claude and ~/.claude.json. The installer resolves them through
+// here too, so it and the deny lists always agree.
+func ClaudeConfigPaths(home string) (dir, userConfig string) {
 	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
 		return d, filepath.Join(d, ".claude.json")
 	}
 	return filepath.Join(home, ".claude"), filepath.Join(home, ".claude.json")
 }
 
-func codexHome(home string) string {
+// CodexHome mirrors Codex's own resolution of its home: $CODEX_HOME when set,
+// otherwise ~/.codex. The installer resolves it through here too, so it and
+// the deny lists always agree.
+func CodexHome(home string) string {
 	if d := os.Getenv("CODEX_HOME"); d != "" {
 		return d
 	}
@@ -550,6 +555,37 @@ func GrokHome(home string) string {
 		return d
 	}
 	return filepath.Join(home, ".grok")
+}
+
+// OpencodeConfigDir is opencode's global configuration directory,
+// <XDG config home>/opencode (opencode uses the XDG layout on every platform).
+// The installer resolves it through here too, so it and the deny lists always
+// agree.
+func OpencodeConfigDir(home string) string {
+	return filepath.Join(xdgConfigHome(home), "opencode")
+}
+
+// CrushConfigDir mirrors Crush's own resolution of its global configuration
+// directory: $CRUSH_GLOBAL_CONFIG when set, otherwise <XDG config home>/crush
+// (Crush uses the XDG layout on every platform). The Crush installer resolves
+// it through here too, so it and the deny lists always agree.
+func CrushConfigDir(home string) string {
+	if d := os.Getenv("CRUSH_GLOBAL_CONFIG"); d != "" {
+		return d
+	}
+	return filepath.Join(xdgConfigHome(home), "crush")
+}
+
+// crushConfigDirs is what the deny lists protect for Crush: the XDG directory
+// and, when set, $CRUSH_GLOBAL_CONFIG. The XDG one stays listed when the
+// variable moves Crush elsewhere, since `launch crush` points it at a
+// generated directory that loads the user's own config from there.
+func crushConfigDirs(home string) []string {
+	out := []string{filepath.Join(xdgConfigHome(home), "crush")}
+	if d := CrushConfigDir(home); d != out[0] {
+		out = append(out, d)
+	}
+	return out
 }
 
 // AntigravityConfigDir is the configuration directory Antigravity's App, IDE

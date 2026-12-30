@@ -98,6 +98,9 @@ func Toplevel(dir string) string {
 }
 
 func detect(dir string) string {
+	if !hasDotGitFile(dir) {
+		return ""
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
@@ -128,6 +131,23 @@ func detect(dir string) string {
 		return ""
 	}
 	return filepath.Dir(commonDir)
+}
+
+// hasDotGitFile reports whether dir or one of its ancestors, taken lexically
+// as linkedWorktreeOf walks them, holds a `.git` that is a regular file, as a
+// linked worktree's root does. linkedWorktreeOf accepts nothing else, so a
+// directory without one is answered without forking git: Lstat follows the
+// symlinks in d as EvalSymlinks(d) does there, and only the final `.git` is
+// left unfollowed in both.
+func hasDotGitFile(dir string) bool {
+	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
+		if fi, err := os.Lstat(filepath.Join(d, ".git")); err == nil && fi.Mode().IsRegular() {
+			return true
+		}
+		if filepath.Dir(d) == d {
+			return false
+		}
+	}
 }
 
 // linkedWorktreeOf reports whether dir is in a genuine linked worktree of the

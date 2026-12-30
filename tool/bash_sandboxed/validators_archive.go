@@ -116,6 +116,21 @@ type tarInvocation struct {
 	dereference bool
 }
 
+// setModeLetter records what a short option letter (-t, -x, -c, -h) says
+// about the invocation; other letters are ignored.
+func (inv *tarInvocation) setModeLetter(c byte) {
+	switch c {
+	case 't':
+		inv.list = true
+	case 'x':
+		inv.extract = true
+	case 'c':
+		inv.create = true
+	case 'h':
+		inv.dereference = true
+	}
+}
+
 // parseTarArgs parses a tar argv (args[0] is the command name). Arguments that
 // are "" (non-literal words in the static pass) are skipped; the runtime layer
 // re-runs this on the expanded argv.
@@ -138,12 +153,16 @@ func parseTarArgs(args []string) (tarInvocation, error) {
 		}
 		return nil
 	}
-	// nextValue consumes args[*i+1] as the value of opt. A value that looks
-	// like an option is rejected: which argument it binds to is exactly where
-	// implementations (and option permutation) could disagree.
-	nextValue := func(i *int, opt string) error {
+	// optValue records the value of opt: attached when hasAttached (--file=x,
+	// -fx), otherwise args[*i+1], which it consumes. A separate value that
+	// looks like an option is rejected: which argument it binds to is exactly
+	// where implementations (and option permutation) could disagree.
+	optValue := func(i *int, opt, attached string, hasAttached bool) error {
 		if opt == "f" {
 			inv.hasArchive = true
+		}
+		if hasAttached {
+			return value(opt, attached)
 		}
 		if *i+1 >= len(args) {
 			return nil
@@ -186,16 +205,7 @@ func parseTarArgs(args []string) (tarInvocation, error) {
 				if name != "file" {
 					opt = "C"
 				}
-				var err error
-				if hasValue {
-					if opt == "f" {
-						inv.hasArchive = true
-					}
-					err = value(opt, v)
-				} else {
-					err = nextValue(&i, opt)
-				}
-				if err != nil {
+				if err := optValue(&i, opt, v, hasValue); err != nil {
 					return inv, err
 				}
 			}
@@ -206,27 +216,10 @@ func parseTarArgs(args []string) (tarInvocation, error) {
 				if reason, blocked := tarBlockedShort[c]; blocked {
 					return inv, fmt.Errorf("tar flag '-%c' is not allowed: %s", c, reason)
 				}
-				switch c {
-				case 't':
-					inv.list = true
-				case 'x':
-					inv.extract = true
-				case 'c':
-					inv.create = true
-				case 'h':
-					inv.dereference = true
-				}
+				inv.setModeLetter(c)
 				if tarShortWithArg[c] {
-					var err error
-					if rest := flags[j+1:]; rest != "" {
-						if c == 'f' {
-							inv.hasArchive = true
-						}
-						err = value(string(c), rest)
-					} else {
-						err = nextValue(&i, string(c))
-					}
-					if err != nil {
+					rest := flags[j+1:]
+					if err := optValue(&i, string(c), rest, rest != ""); err != nil {
 						return inv, err
 					}
 					break
@@ -240,18 +233,9 @@ func parseTarArgs(args []string) (tarInvocation, error) {
 				if reason, blocked := tarBlockedShort[c]; blocked {
 					return inv, fmt.Errorf("tar flag '%c' is not allowed: %s", c, reason)
 				}
-				switch c {
-				case 't':
-					inv.list = true
-				case 'x':
-					inv.extract = true
-				case 'c':
-					inv.create = true
-				case 'h':
-					inv.dereference = true
-				}
+				inv.setModeLetter(c)
 				if tarShortWithArg[c] {
-					if err := nextValue(&i, string(c)); err != nil {
+					if err := optValue(&i, string(c), "", false); err != nil {
 						return inv, err
 					}
 				}

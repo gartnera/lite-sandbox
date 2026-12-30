@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gartnera/lite-sandbox/config"
+	"github.com/gartnera/lite-sandbox/internal/hook"
 	"github.com/gartnera/lite-sandbox/tool/bash_sandboxed"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -113,18 +114,17 @@ func TestListTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools failed: %v", err)
 	}
-	got := make(map[string]bool)
+	// hook.SandboxMCPTools, which the installers pre-approve and the hooks
+	// recognize, must name exactly the registered tools. (Background output
+	// is read from its file with the bash tool, not a bash_output tool.)
+	var got []string
 	for _, tool := range tools.Tools {
-		got[tool.Name] = true
+		got = append(got, tool.Name)
 	}
-	for _, want := range []string{"bash", "kill_shell", "list_shells"} {
-		if !got[want] {
-			t.Fatalf("expected tool %q to be registered, got tools %v", want, got)
-		}
-	}
-	// Background output is read from its file with the bash tool instead.
-	if got["bash_output"] {
-		t.Fatal("bash_output should no longer be registered")
+	slices.Sort(got)
+	want := slices.Sorted(slices.Values(hook.SandboxMCPTools))
+	if !slices.Equal(got, want) {
+		t.Fatalf("registered tools = %v, want hook.SandboxMCPTools %v", got, want)
 	}
 }
 

@@ -55,6 +55,30 @@ func TestMainWorktree_LinkedWorktreeSubdir(t *testing.T) {
 	}
 }
 
+// TestMainWorktree_ThroughSymlink checks a linked worktree reached through a
+// symlinked path still resolves: hasDotGitFile, which spares git a fork
+// outside linked worktrees, follows the symlink to the worktree's .git file.
+func TestMainWorktree_ThroughSymlink(t *testing.T) {
+	repo := gitworktreetest.InitRepo(t)
+	wt := gitworktreetest.AddWorktree(t, repo, "feature")
+	if err := os.MkdirAll(filepath.Join(wt, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(wt, link); err != nil {
+		t.Fatal(err)
+	}
+	wantResolved, _ := filepath.EvalSymlinks(repo)
+	for _, dir := range []string{link, filepath.Join(link, "a")} {
+		if gotResolved, _ := filepath.EvalSymlinks(MainWorktree(dir)); gotResolved != wantResolved {
+			t.Errorf("MainWorktree(%s) = %q, want %q", dir, gotResolved, wantResolved)
+		}
+	}
+	if hasDotGitFile(repo) || hasDotGitFile(t.TempDir()) {
+		t.Error("hasDotGitFile is true outside a linked worktree")
+	}
+}
+
 // TestMainWorktree_PlantedCommondir checks files a sandboxed command can
 // write without touching a `.git` path — a bare repository's HEAD, objects/
 // and refs/ plus a commondir file naming another repository's .git — do not

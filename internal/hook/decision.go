@@ -22,7 +22,6 @@ type hookSpecificOutput struct {
 	HookEventName            EventName          `json:"hookEventName"`
 	PermissionDecision       PermissionDecision `json:"permissionDecision"`
 	PermissionDecisionReason string             `json:"permissionDecisionReason,omitempty"`
-	AdditionalContext        string             `json:"additionalContext,omitempty"`
 }
 
 // Decision is the document a PreToolUse hook writes to stdout (exit 0).
@@ -41,12 +40,6 @@ func NewDecision(d PermissionDecision, reason string) *Decision {
 			PermissionDecisionReason: reason,
 		},
 	}
-}
-
-// WithContext attaches additional context injected into the model's transcript.
-func (d *Decision) WithContext(ctx string) *Decision {
-	d.HookSpecificOutput.AdditionalContext = ctx
-	return d
 }
 
 // Write emits the decision as JSON to w.

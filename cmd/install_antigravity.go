@@ -307,11 +307,11 @@ func trimBOM(data []byte) []byte {
 
 // writeJSONObject writes obj as indented JSON, creating the parent directory.
 func writeJSONObject(path string, obj map[string]json.RawMessage) error {
-	out, err := json.MarshalIndent(obj, "", "  ")
+	out, err := marshalPluginJSON(obj)
 	if err != nil {
 		return err
 	}
-	return writeFileMkdir(path, append(out, '\n'))
+	return writeFileMkdir(path, out)
 }
 
 // setJSONMember sets obj[key][member] = val, keeping obj[key]'s other members.
