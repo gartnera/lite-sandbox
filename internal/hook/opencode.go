@@ -80,10 +80,6 @@ func init() {
 	}
 }
 
-// FromOpencode reports whether the event was sent by lite-sandbox's opencode
-// plugin.
-func (e *Event) FromOpencode() bool { return e.OpencodeEvent != "" }
-
 // IsOpencodeTool reports whether name is one of the built-in opencode tools
 // whose arguments the hook models.
 func IsOpencodeTool(name string) bool {

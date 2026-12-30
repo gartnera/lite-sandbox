@@ -71,6 +71,23 @@ add one:
 4. If the command must not see part of the environment, add that to
    `restrictCommandEnv` (`ssh_agent.go`), which every exec path applies.
 
+### Supporting another agent in the hook
+
+The PreToolUse hook classifies each event once, by the marker the sending agent
+puts on it (`hook.Event.Agent`, `internal/hook/agent.go`), and everything that
+differs by agent is a row in one of two tables keyed by that classification:
+the agent's tool vocabulary (`agentVocabularies`, the same file: input
+decoders and shell tool names) and its decision traits (`agentTraitTable`,
+`cmd/hook_agents.go`: whether it can put an "ask" to the user, makes config
+requests, has file writes approved, how it names the sandbox's MCP tools, how
+its deferrals and allows are mapped, ...). The traits are positive, so an agent
+without a row gets the restrictive default rather than Claude Code's. To add an
+agent, add its marker to `Event.Agents` and its `Agent` constant, then a row in
+each table; `TestAgentTraitRows` and `TestAgentVocabularyRows` fail until both
+exist. An event carrying several agents' markers gets the strictest combination
+of their rows (`eventTraits`); `TestHookAgentMarkerDecisions` pins the decision
+for every combination.
+
 ## Releasing
 
 **Every push to `main` is tagged and released** by `.github/workflows/release.yaml`. It builds Linux and macOS (amd64/arm64) binaries with [GoReleaser](https://goreleaser.com) (`.goreleaser.yaml`) and uploads them, with a `checksums.txt` and GitHub-generated release notes, to a [GitHub release](https://github.com/gartnera/lite-sandbox/releases). Every asset gets a signed build-provenance attestation, and releases are published as immutable. No manual steps are needed.
