@@ -995,14 +995,27 @@ skills:
   prefer_no_sandbox: true   # default: false
 ```
 
-`prefer_no_sandbox` has the skill steer the agent to ask for a command it
-needs allowed with
-[`--no-sandbox`](#unsandboxed-commands) (run on the host, outside the OS
-sandbox) rather than confined, and to ask for that when the OS sandbox is what
-makes a command fail, rather than granting paths one at a time. Off, the skill
-steers it to a confined allow and to `--no-sandbox` only for a command that
-cannot run confined. Either way, each allow is a config request you approve.
-The options change only what the agent is told, never what the sandbox
+When a command is refused, the skill has the agent climb a ladder of config
+requests, one rung at a time, moving up only when the rung below has been
+applied and the command still fails on the same access (warnings in its output
+don't count). For a path the command line names itself, it starts at the read
+or write grant the error suggests, since nothing lower can fix that. The rungs:
+
+1. Depends on `prefer_no_sandbox`. On: allow the command with
+   [`--no-sandbox`](#unsandboxed-commands), so it runs on the host, outside the
+   OS sandbox. Off (the default): allow the command confined, and when it fails
+   inside the OS sandbox, grant the path to that command alone
+   ([`paths allow <path> --commands <cmd>`](#grants-for-one-command-commands));
+   `--no-sandbox` only for a command that cannot run confined at all.
+2. `paths allow <path>`: read.
+3. `paths allow <path> --internal --write`: programs commands start may write
+   it; the agent may only read it.
+4. `paths allow <path> --write`.
+
+The agent asks for one rung at a time, skips a rung only when it is confident
+that rung can't fix the failure (and says so), and stops climbing when you
+decline one.
+Each change is a config request you approve. The options change only what the agent is told, never what the sandbox
 enforces.
 
 Or use `lite-sandbox config skills prefer-no-sandbox enable|disable` and

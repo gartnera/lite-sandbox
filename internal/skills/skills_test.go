@@ -30,11 +30,32 @@ func TestRender(t *testing.T) {
 			t.Errorf("guide has unrendered template syntax:\n%s", text)
 		}
 	}
-	if !strings.Contains(def, "only when the command cannot work\n  inside the OS sandbox") || strings.Contains(def, "prefers commands to run on the host") {
-		t.Errorf("default guide should steer to a confined allow:\n%s", def)
+	// Both variants climb the same ladder above rung 1; only rung 1 differs.
+	// The quoted errors must match what the sandbox says (boundary_fix.go,
+	// rules.go), or the agent won't recognise the case.
+	for _, text := range []string{def, pref} {
+		flat := strings.Join(strings.Fields(text), " ")
+		for _, want := range []string{
+			"2. **Read**: `lite-sandbox config paths allow P`",
+			"3. **Internal write**: `lite-sandbox config paths allow P --internal --write`",
+			"4. **Write**: `lite-sandbox config paths allow P --write`",
+			"don't climb because of warnings",
+			"skip a rung only when you are confident it cannot fix the failure",
+			"`path \"P\" resolves to \"R\" which is outside allowed directories`",
+			"`command \"X\" is not allowed`",
+		} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("guide is missing %q", want)
+			}
+		}
 	}
-	if !strings.Contains(pref, "prefers commands to run on the host") || !strings.Contains(pref, "allow <command> --no-sandbox") {
-		t.Errorf("prefer_no_sandbox guide should steer to --no-sandbox:\n%s", pref)
+	if !strings.Contains(def, "1. **Allow the command, with paths granted to it alone**") ||
+		!strings.Contains(def, "paths allow P --commands X") || strings.Contains(def, "1. **Run the command on the host**") {
+		t.Errorf("default guide's rung 1 should be a confined allow with command-scoped paths:\n%s", def)
+	}
+	if !strings.Contains(pref, "1. **Run the command on the host**") || !strings.Contains(pref, "commands allow X --no-sandbox") ||
+		strings.Contains(pref, "paths allow P --commands X") {
+		t.Errorf("prefer_no_sandbox guide's rung 1 should be --no-sandbox:\n%s", pref)
 	}
 	// A nil config renders the defaults.
 	if got, err := Render(SandboxGuide, nil); err != nil || got != def {

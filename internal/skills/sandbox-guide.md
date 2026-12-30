@@ -21,20 +21,26 @@ intended, not a bug to route around.
   checks.
 
 Keep work inside these boundaries where you can: write scratch files under the
-project or `$TMPDIR` rather than elsewhere, and prefer a command the sandbox
-already allows over one it doesn't.
+project (or a scratch directory you were given) rather than elsewhere, and
+prefer a command the sandbox already allows over one it doesn't.
 
 ## Read the error first
 
 The error names what was refused and, usually, the config change that would
-allow it, as a `lite-sandbox config ...` command. Typical reasons:
+allow it, as a `lite-sandbox config ...` command. Rejections come in three
+kinds:
 
-- `command "X" is not allowed`: the program isn't on the allowlist. A toolchain
-  profile (`lite-sandbox config profiles ...`) or a `commands` entry may cover it.
-- `outside the sandbox's readable paths` / `writable paths`: the path needs a
-  grant (`lite-sandbox config paths allow <path> [--write]`).
-- a flag or subcommand refused for a known program (for example a `git` or `gh`
-  operation): the error says which setting governs it.
+- **A command refused**: `command "X" is not allowed`, or a flag or subcommand
+  refused for a known program (for example a `git` or `gh` operation), with the
+  setting that governs it. A toolchain profile (`lite-sandbox config profiles
+  ...`) or a `commands` entry may cover it.
+- **A path the command names**: `path "P" resolves to "R" which is outside
+  allowed directories` (`redirect path ...` for a redirect), or, from a file
+  tool, `outside the sandbox's readable paths` / `writable paths`. This is
+  checked on the command line itself, before anything runs.
+- **A failure inside the OS sandbox**: the command passed the checks, but a
+  program it started fails on a path outside the project with permission
+  denied, a read-only file system, or a missing file or socket.
 
 ## Never work around a rejection
 
@@ -47,33 +53,64 @@ ask for the change.
 
 ## Ask for a config change
 
-When the error names a `lite-sandbox config ...` fix and the change is needed
-for the task, run exactly that command with the sandbox bash tool, **as a
-command of its own** (no `&&`, pipes, redirections, variables or globs, and not
-in the background). The user gets a permission prompt showing the command and
-where it applies, and the change runs only if they approve it. Then retry the
-original command.
+Run each change with the sandbox bash tool, **as a command of its own** (no
+`&&`, pipes, redirections, variables or globs, and not in the background). The
+user gets a permission prompt showing the command and where it applies, and
+the change runs only if they approve it. Then retry the original command.
 
-- Prefer the narrowest change: a project-scoped change (the default) over
-  `--global`, a specific path over a parent directory, read over `--write`.
-{{- if .PreferNoSandbox}}
-- The user prefers commands to run on the host, outside the OS sandbox, over
-  confining them. When a command needs allowing, ask for
-  `lite-sandbox config commands allow <command> --no-sandbox`, adding
-  `--no-sandbox` to an allow the error suggests. When an allowed command fails
-  because the OS sandbox confines it (permission denied, a read-only file
-  system, a file or socket it cannot see), ask to allow it with `--no-sandbox`
-  rather than granting paths one at a time.
+### Climb the access ladder one rung at a time
+
+Ask for the lowest rung that can fix the refusal, and move up only when you
+have applied the rung below and the original command, retried, still fails on
+the same access. A command that succeeds but prints warnings has worked: don't
+climb because of warnings. Ask for one rung at a time. This is a strong
+default, not a formality: skip a rung only when you are confident it cannot fix
+the failure (a read grant for a program that has to write its cache, say), and
+tell the user in a line which rung you skipped and why.
+
+Below, `X` is the program that was refused or that failed, and `P` the path it
+needs.
+{{if .PreferNoSandbox}}
+1. **Run the command on the host**:
+   `lite-sandbox config commands allow X --no-sandbox`. The user
+   prefers commands to run on the host, outside the OS sandbox, over confining
+   them. When the error suggests a `commands allow`, add `--no-sandbox` to it.
 {{- else}}
-- Ask for `--no-sandbox` on a commands allow only when the command cannot work
-  inside the OS sandbox: it runs the command on the host with nothing
-  confining it. An allow without it still runs confined.
+1. **Allow the command, with paths granted to it alone**: when `X` itself was
+   refused, the confined allow the error suggests
+   (`lite-sandbox config commands allow X`, or a profile). When `X` fails
+   inside the OS sandbox on `P`, `lite-sandbox config paths allow P --commands X`
+   (with `--write` only if `X` writes `P`): `X` then runs in an OS sandbox
+   worker of its own that can reach `P`, as can the programs `X` starts, while
+   every other command still can't. This only works when the command invokes
+   `X` by its bare name (`X ...`, not `./X`, `/usr/bin/X`, or through
+   `timeout`, `xargs` or `env`); otherwise go to rung 2. Ask for `--no-sandbox`
+   only when the command cannot work inside the OS sandbox at all.
 {{- end}}
+2. **Read**: `lite-sandbox config paths allow P`. Every command, and you, may
+   read `P`.
+3. **Internal write**: `lite-sandbox config paths allow P --internal --write`.
+   Programs that commands start may write `P`; you may still only read it.
+4. **Write**: `lite-sandbox config paths allow P --write`.
+
+Where to start:
+
+- **A command refused** or **a failure inside the OS sandbox**: rung 1. If the
+  command still fails on a path, continue with rung 2 for that path.
+- **A path the command names**: rung 2 if the command reads `P`, rung 4 if it
+  writes `P`; the error's suggestion is already that rung (`paths allow P`, or
+  `paths allow P --write`). Rung 1 can't fix it, since the path check holds
+  whatever allows the command, and neither can rung 3, since an internal grant
+  reaches only the programs a command starts.
+
+Within a rung, keep the change narrow: project scope (the default) over
+`--global`, and a specific path over a parent directory.
+
 - `--dir` is refused in a config request, and so are commands that work on the
   config file as a whole (`config edit`, `config path`, `config overrides ...`).
   Ask the user to run those themselves.
-- If the user declines, don't ask again for the same change; explain what is
-  blocked and offer alternatives.
+- If the user declines a change, don't ask for it again or for a higher rung;
+  explain what is blocked and offer alternatives.
 
 ## Inspect the config
 
