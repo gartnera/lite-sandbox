@@ -17,6 +17,7 @@ import (
 // TestOSSandboxBasicExecution tests that OS sandbox can execute basic commands.
 func TestOSSandboxBasicExecution(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	// Create a temporary directory for testing
 	tmpDir := t.TempDir()
 
@@ -49,6 +50,7 @@ func TestOSSandboxBasicExecution(t *testing.T) {
 // TestOSSandboxFileIsolation tests that OS sandbox provides read-only root.
 func TestOSSandboxFileIsolation(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	s := NewSandbox()
@@ -87,6 +89,7 @@ func TestOSSandboxFileIsolation(t *testing.T) {
 // TestOSSandboxWorkerPool tests that multiple workers can execute concurrently.
 func TestOSSandboxWorkerPool(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	s := NewSandbox()
@@ -138,6 +141,7 @@ func TestOSSandboxWorkerPool(t *testing.T) {
 // are blocked.
 func TestOSSandboxBareExtraCommandConfined(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	s := NewSandbox()
@@ -186,6 +190,7 @@ func TestOSSandboxBareExtraCommandConfined(t *testing.T) {
 // confined and fails. This is the defining difference between the two lists.
 func TestOSSandboxUnsandboxedCommandEscapes(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	// A host-writable location outside the working directory and outside the
@@ -235,6 +240,7 @@ func TestOSSandboxUnsandboxedCommandEscapes(t *testing.T) {
 // writing there directly.
 func TestOSSandboxInternalWritablePaths(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	// A location outside the working directory and the temp roots, which the OS
@@ -290,6 +296,7 @@ func TestOSSandboxInternalWritablePaths(t *testing.T) {
 // native program run in the background is likewise confined by the OS sandbox.
 func TestOSSandboxBackgroundBareExtraCommandConfined(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	s := NewSandbox()
@@ -318,6 +325,7 @@ func TestOSSandboxBackgroundBareExtraCommandConfined(t *testing.T) {
 // TestOSSandboxGoRuntime tests that Go build, test, and install work in OS sandbox.
 func TestOSSandboxGoRuntime(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	tmpDir := t.TempDir()
 
 	s := NewSandbox()
@@ -459,6 +467,7 @@ go 1.21
 // though those paths live outside the working directory.
 func TestOSSandboxUvRuntime(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	if _, err := exec.LookPath("uv"); err != nil {
 		t.Skip("uv not installed")
 	}
@@ -557,6 +566,7 @@ build-backend = "hatchling.build"
 // permitted"), and on every platform on SwiftPM's caches being granted.
 func TestOSSandboxXcodeProfile(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	if _, err := exec.LookPath("swift"); err != nil {
 		t.Skip("swift not installed")
 	}
@@ -604,6 +614,7 @@ func TestOSSandboxXcodeProfile(t *testing.T) {
 // command, stays confined to the sandbox's writable paths.
 func TestOSSandboxXcodegen(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	if _, err := exec.LookPath("xcodegen"); err != nil {
 		t.Skip("xcodegen not installed")
 	}
@@ -766,6 +777,7 @@ func TestOSSandboxTrustedScriptCannotEditConfig(t *testing.T) {
 // redirects included.
 func TestOSSandboxTrustedScriptRouting(t *testing.T) {
 	requireOSSandbox(t)
+	t.Parallel()
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)

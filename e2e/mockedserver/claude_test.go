@@ -32,10 +32,12 @@ const claudeSandboxTool = "mcp__lite-sandbox__bash"
 //     place, rejecting curl and letting echo run.
 func TestClaudeCode(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	bash := func(command string) mockmodel.ToolCall {
 		return mockmodel.ToolCall{Name: "Bash", Arguments: map[string]string{"command": command}}
 	}
 	t.Run("default", func(t *testing.T) {
+		t.Parallel()
 		calls := sandboxCalls(claudeSandboxTool)
 		model := runClaude(t, calls)
 		tools := assertConversation(t, model.output, model.Server, calls, claudeSandboxTool, true)
@@ -48,6 +50,7 @@ func TestClaudeCode(t *testing.T) {
 		assertDirective(t, model.Server, claudeSandboxTool)
 	})
 	t.Run("with-tool-hook", func(t *testing.T) {
+		t.Parallel()
 		write := mockmodel.ToolCall{Name: "Write", Arguments: map[string]string{"file_path": outsidePath, "content": "denied"}}
 		calls := append([]mockmodel.ToolCall{bash("echo built-in-shell"), write}, sandboxCalls(claudeSandboxTool)...)
 		model := runClaude(t, calls, "--with-tool-hook")
@@ -60,6 +63,7 @@ func TestClaudeCode(t *testing.T) {
 		assertResult(t, results, 1, hookOutsideWritable)
 	})
 	t.Run("with-tool-hook allows checked writes", func(t *testing.T) {
+		t.Parallel()
 		// Claude Code's default permission mode, where `claude -p` refuses
 		// every write that would need a prompt. A write the hook checked —
 		// inside the project, or in a `paths allow --write` grant outside it,
@@ -97,6 +101,7 @@ func TestClaudeCode(t *testing.T) {
 		}
 	})
 	t.Run("with-tool-hook fails closed", func(t *testing.T) {
+		t.Parallel()
 		// The hook is all that stands between the model and the built-in Bash
 		// here (there is no permission deny), so it is registered with
 		// "onFailure": "block". Point it at a binary that doesn't exist and run
@@ -120,6 +125,7 @@ func TestClaudeCode(t *testing.T) {
 		assertResult(t, results, 0, `onFailure is "block"`)
 	})
 	t.Run("bash-ast-hook-mode", func(t *testing.T) {
+		t.Parallel()
 		calls := []mockmodel.ToolCall{bash(blockedCommand), bash(allowedCommand)}
 		model := runClaude(t, calls, "--bash-ast-hook-mode")
 		assertConversation(t, model.output, model.Server, calls, claudeSandboxTool, false)
@@ -172,6 +178,7 @@ func breakClaudeHook(t *testing.T, path string) {
 // acceptEdits default). Claude Code's config must come back untouched.
 func TestClaudeCodeLaunch(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	project := newProject(t)
 	inside := filepath.Join(project, "written-by-claude.txt")
 	write := func(path string) mockmodel.ToolCall {
@@ -206,6 +213,7 @@ func TestClaudeCodeLaunch(t *testing.T) {
 // the sandboxed session.
 func TestClaudeCodeLaunchLayersOverUserConfig(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	calls := sandboxCalls(claudeSandboxTool)
 	model := startModel(t, calls)
 	configDir, environ := claudeEnv(t, model)

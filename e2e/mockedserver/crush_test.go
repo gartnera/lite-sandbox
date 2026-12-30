@@ -24,8 +24,12 @@ const crushSandboxTool = "mcp__lite-sandbox__bash"
 // covered: the current crushrc and the legacy crush.json.
 func TestCrush(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	for _, format := range []string{"crushrc", "crush.json"} {
-		t.Run(format, func(t *testing.T) { runCrush(t, format) })
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+			runCrush(t, format)
+		})
 	}
 }
 
@@ -118,8 +122,10 @@ func crushEnv(t *testing.T, model *mockmodel.Server, format string) (configDir, 
 // sandbox's rules from being added after it.
 func TestCrushLaunch(t *testing.T) {
 	requireE2E(t)
+	t.Parallel()
 	for _, format := range []string{"crushrc", "crushrc-exit", "crush.json"} {
 		t.Run(format, func(t *testing.T) {
+			t.Parallel()
 			calls := sandboxCalls(crushSandboxTool)
 			model := startModel(t, calls)
 			configDir, project, environ := crushEnv(t, model, format)

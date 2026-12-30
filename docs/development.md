@@ -32,9 +32,11 @@ commits, rebases, runs a code review, then a separate security review when
 the diff touches the sandbox's security boundary, triages the findings, and
 opens a PR with one `release:*` label. It enables auto-merge as soon as the
 PR is open, so the checks `main` requires gate the merge, and it keeps fixing CI failures and merge conflicts until the PR
-merges. It reports unrelated, non-blocking problems as GitHub issues rather
-than fixing them in the PR, searching existing issues and PRs first so it
-reuses an issue instead of filing a duplicate. Start it with `/autodev <request>`, or include the
+merges. It fixes pre-existing problems it finds in the same PR, each in its
+own commit, when the requested change needs them to be coherent, when they
+block it, or when the fix is under 40 lines. It reports the rest as GitHub
+issues, searching existing issues and PRs first so it reuses an issue instead
+of filing a duplicate. Start it with `/autodev <request>`, or include the
 word "autodev" in a prompt.
 
 ### Adding or changing a command
@@ -123,9 +125,11 @@ Before any test runs, regardless of `-run`, `TestMain` sets up everything in `e2
 
 Versions are pinned in `e2e/mockedserver/versions.go`. Each agent is installed into its own versioned directory (`e2e/mockedserver/.bin/agents/<agent>/<version>`), so switching versions never re-downloads one that's already there. To try a different version for one run, set `E2E_CRUSH_VERSION`, `E2E_CODEX_VERSION`, `E2E_CLAUDE_CODE_VERSION`, `E2E_OPENCODE_VERSION`, `E2E_OPENCODE_V2_VERSION`, `E2E_GROK_VERSION`, `E2E_PI_VERSION`, or `E2E_ANTIGRAVITY_RELEASE` (`<version>-<build>`, as in its download path; an override runs unverified). Without `LITE_SANDBOX_E2E`, every test skips, so `go test ./...` stays offline. The `E2E` GitHub workflow runs the same command on Linux and macOS, caching `e2e/mockedserver/.bin/agents` keyed on `versions.go` and `main_test.go`, so CI behaves the same as a local run.
 
-The runs are offline. The model is the mock, and each agent's update and telemetry calls are turned off where the agent has a switch (`DISABLE_AUTOUPDATER` for Claude Code, `check_for_update_on_startup = false` for Codex, `PI_OFFLINE` and `PI_SKIP_VERSION_CHECK` for pi, which has no telemetry since 1.7.0; Crush's background version check has none). The harness also points `HTTPS_PROXY` at a closed loopback port, so any other outbound https call fails fast and the same way on every machine (`NO_PROXY` keeps the loopback mock off the proxy).
+The runs are offline. The model is the mock, and each agent's update and telemetry calls are turned off where the agent has a switch (`DISABLE_AUTOUPDATER` for Claude Code, `check_for_update_on_startup = false` for Codex, `PI_OFFLINE` and `PI_SKIP_VERSION_CHECK` for pi, which has no telemetry since 1.7.0; `AGY_CLI_DISABLE_AUTO_UPDATE=true` for Antigravity, which ignores other values; Crush's background version check has none). The harness also points `HTTPS_PROXY` at a closed loopback port, so any other outbound https call fails fast and the same way on every machine (`NO_PROXY` keeps the loopback mock off the proxy).
 
 Each test isolates its agent in per-test temp directories using the agent's own config-dir variables (`CRUSH_GLOBAL_CONFIG`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GROK_HOME`, `PI_CODING_AGENT_DIR`, the XDG directories for opencode, and `HOME` for Antigravity, which keeps everything under `~/.gemini`). The installers honor the same variables, so nothing on the developer's machine is read or written.
+
+That isolation lets every test and subtest run in parallel (`t.Parallel()`), up to `-parallel` (default: one per CPU) agents at a time. An agent run is mostly waiting on its subprocesses, so this cuts the suite from over two minutes to well under one. A new test must call `t.Parallel()` too, and so can't use `t.Setenv`: pass anything it needs to the subprocess's environment instead. `TestMain` builds `lite-sandbox` while the agents download.
 
 #### The mock model
 

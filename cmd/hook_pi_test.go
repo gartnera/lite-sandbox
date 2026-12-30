@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/gartnera/lite-sandbox/internal/hook"
 )
@@ -189,22 +192,171 @@ func TestPiHookConfigRequest(t *testing.T) {
 	}
 }
 
-func TestPiModelPath(t *testing.T) {
+func TestPiModelPaths(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	for _, tt := range []struct{ in, want string }{
-		{"a.go", "a.go"},
-		{"@a.go", "a.go"},
-		{"@@a.go", "@a.go"},
-		{"~", home},
-		{"~/x", filepath.Join(home, "x")},
-		{"@~/x", filepath.Join(home, "x")},
-		{"~user/x", "~user/x"},
-		{"file:///etc/passwd", "/etc/passwd"},
-		{"a b.go", "a b.go"},
+	for _, tt := range []struct {
+		in   string
+		want []string // each must be among the paths returned
+	}{
+		{"a.go", []string{"a.go"}},
+		// pi before 1.11 dropped one leading @; 1.11 keeps it.
+		{"@a.go", []string{"a.go", "@a.go"}},
+		{"@@a.go", []string{"@a.go", "@@a.go"}},
+		{"~", []string{home}},
+		{"~/x", []string{filepath.Join(home, "x")}},
+		{"@~/x", []string{filepath.Join(home, "x"), "@~/x"}},
+		{"~user/x", []string{"~user/x"}},
+		// pi before 1.11 turned Unicode spaces into plain ones; 1.11 tries the
+		// path as written first.
+		{"a\u3000b.go", []string{"a b.go", "a\u3000b.go"}},
+		{"~/a\u3000b", []string{filepath.Join(home, "a b"), filepath.Join(home, "a\u3000b")}},
+		{"file:///a%E3%80%80b", []string{"/a\u3000b"}},
+		// file:// URLs, with the paths Node's fileURLToPath gives.
+		{"file:///etc/passwd", []string{"/etc/passwd"}},
+		{"file://localhost/etc/x?q#z", []string{"/etc/x"}},
+		{"file:///proj/\\..\\..\\etc\\passwd", []string{"/etc/passwd"}},
+		{"file:///etc/pas\tswd ", []string{"/etc/passwd"}},
+		{"file:///a//../b", []string{"/a/b"}},
+		{"file:///a/%2E%2e/etc/x", []string{"/etc/x"}},
+		{"file:///a%5C..%5Cb", []string{`/a\..\b`}},
+		// Bun, unlike Node, keeps a malformed escape and decodes the rest.
+		{"file:///p/.%70i/x%.ts", []string{"/p/.pi/x%.ts"}},
+		{"file:///p/%zz%6E%4", []string{"/p/%zzn%4"}},
+		{"file://C:/home/x", []string{"/C:/home/x"}},
+		{"file:///C|/../home/x", []string{"/C:/home/x"}},
 	} {
-		if got := hook.PiModelPath(tt.in); got != tt.want {
-			t.Errorf("PiModelPath(%q) = %q, want %q", tt.in, got, tt.want)
+		got := hook.PiModelPaths(tt.in, "/", false)
+		for _, want := range tt.want {
+			if !slices.Contains(got, want) {
+				t.Errorf("PiModelPaths(%q) = %q, want it to contain %q", tt.in, got, want)
+			}
+		}
+	}
+	if got := hook.PiModelPaths("a.go", "/", false); len(got) != 1 {
+		t.Errorf("PiModelPaths(a.go) = %q, want only the path as written", got)
+	}
+}
+
+// TestPiHookOtherSpellings checks that a path is refused when any of the files
+// pi may open for it is outside the boundary, including through a link whose
+// name differs from the path only in spelling.
+func TestPiHookOtherSpellings(t *testing.T) {
+	isolateConfig(t)
+	outside := t.TempDir()
+	cwd := t.TempDir()
+	t.Setenv("HOME", filepath.Dir(cwd))
+	inHome := "~/" + filepath.Base(cwd)
+	for _, name := range []string{"it\u2019s", "a\u3000b", "@link", "Shot 1\u202FPM.d", "cafe\u0301", "plain space"} {
+		if err := os.Symlink(outside, filepath.Join(cwd, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		path     string
+		wantDeny bool
+	}{
+		{"it's", true},
+		{"file://" + cwd + "/it's", true},
+		{"Shot 1 PM.d", true},
+		{"caf\u00e9", true},
+		{"plain\u3000space", true},
+		{"@link/secret", true},
+		{inHome + "/a\u3000b/secret", true},
+		{"file://" + cwd + `/x\..\..\..\..\..\..\..\etc\passwd`, true},
+		{"file:///e\ttc/passwd", true},
+		{inHome + "/a b", false},
+		{"it is\u3000fine.md", false},
+		{"file://" + cwd + "/ok.md", false},
+	} {
+		d := runPiHook(t, cwd, hook.PiToolRead, map[string]any{"path": tt.path}, hookOptions{})
+		if got := decisionOf(d) == hook.DecisionDeny; got != tt.wantDeny {
+			t.Errorf("%q: deny = %v, want %v (decision %+v)", tt.path, got, tt.wantDeny, d)
+		}
+	}
+}
+
+// TestPiHookProjectWithOtherSpellings checks that absolute paths work in a
+// project whose own directory name has another spelling, and that a sibling
+// directory with that spelling stays out of bounds.
+func TestPiHookProjectWithOtherSpellings(t *testing.T) {
+	isolateConfig(t)
+	for _, names := range [][2]string{{"o'brien", "o\u2019brien"}, {"jos\u00e9", "jose\u0301"}} {
+		root := t.TempDir()
+		cwd := filepath.Join(root, names[0])
+		if err := os.Mkdir(cwd, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cwd, "a.go"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range []string{hook.PiToolRead, hook.PiToolWrite, hook.PiToolEdit, hook.PiToolGrep} {
+			for _, path := range []string{"a.go", filepath.Join(cwd, "a.go"), "file://" + cwd + "/a.go", filepath.Join(cwd, "new.go")} {
+				if d := runPiHook(t, cwd, tool, map[string]any{"path": path}, hookOptions{}); decisionOf(d) == hook.DecisionDeny {
+					t.Errorf("%s %q in its own project was denied: %+v", tool, path, d)
+				}
+			}
+		}
+
+		if d := runPiHook(t, cwd, hook.PiToolLs, map[string]any{"path": cwd}, hookOptions{}); decisionOf(d) == hook.DecisionDeny {
+			t.Errorf("ls of the project itself was denied: %+v", d)
+		}
+
+		sibling := filepath.Join(root, names[1])
+		if err := os.Mkdir(sibling, 0o755); err != nil {
+			continue // the file system treats both spellings as one name
+		}
+		if err := os.WriteFile(filepath.Join(sibling, "secret"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// pi before 1.11 respells the resolved path, working directory included.
+		if d := runPiHook(t, cwd, hook.PiToolRead, map[string]any{"path": "secret"}, hookOptions{}); decisionOf(d) != hook.DecisionDeny {
+			t.Errorf("read of %q, which exists only in %q, was not denied: %+v", "secret", sibling, d)
+		}
+	}
+}
+
+// TestPiModelPathsSameFile checks that a spelling naming the same file as the
+// path as written is left out, as every NFD spelling does on APFS. A hard link
+// stands in for that on other file systems.
+func TestPiModelPathsSameFile(t *testing.T) {
+	cwd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cwd, "it's"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(cwd, "it's"), filepath.Join(cwd, "it\u2019s")); err != nil {
+		t.Fatal(err)
+	}
+	if got := hook.PiModelPaths("it's", cwd, true); len(got) != 1 {
+		t.Errorf("PiModelPaths = %q, want only the path as written", got)
+	}
+}
+
+// TestPiHookSpellingUnknown checks that a name whose NFD spelling Go and pi's
+// runtime may not agree on is refused, except for write, which tries none.
+func TestPiHookSpellingUnknown(t *testing.T) {
+	// The unassigned-character check only covers what norm doesn't know when
+	// both use the same Unicode version.
+	if norm.Version != unicode.Version {
+		t.Errorf("golang.org/x/text has Unicode %s, Go %s: update x/text", norm.Version, unicode.Version)
+	}
+	isolateConfig(t)
+	cwd := t.TempDir()
+	marks := strings.Repeat("\u0301", 31)
+	for _, tt := range []struct {
+		tool, path string
+		wantDeny   bool
+	}{
+		{hook.PiToolRead, "\u00e9" + marks + "/secret", true},
+		{hook.PiToolEdit, "\u00f4" + marks + "/settings.json", true},
+		{hook.PiToolRead, "file://" + cwd + "/%C3%A9" + marks, true},
+		{hook.PiToolRead, "\U000E1000/secret", true}, // unassigned
+		{hook.PiToolWrite, "\u00e9" + marks, false},
+		{hook.PiToolRead, "\u00e9\u0301/ok \U0001F600 \u65e5\u672c.md", false},
+	} {
+		d := runPiHook(t, cwd, tt.tool, map[string]any{"path": tt.path}, hookOptions{})
+		if got := decisionOf(d) == hook.DecisionDeny; got != tt.wantDeny {
+			t.Errorf("%s %q: deny = %v, want %v (decision %+v)", tt.tool, tt.path, got, tt.wantDeny, d)
 		}
 	}
 }

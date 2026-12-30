@@ -25,7 +25,14 @@ func runGrokHook(t *testing.T, cwd, tool string, input map[string]any, validateB
 // toolInputTruncated flag.
 func runGrokHookRaw(t *testing.T, cwd, tool string, input any, truncated, validateBash bool) *hook.Decision {
 	t.Helper()
-	payload, err := json.Marshal(map[string]any{
+	return runGrokHookExtra(t, cwd, tool, input, truncated, validateBash, nil)
+}
+
+// runGrokHookExtra is runGrokHookRaw with extra envelope fields, such as the
+// daemon route's resolvedPath.
+func runGrokHookExtra(t *testing.T, cwd, tool string, input any, truncated, validateBash bool, extra map[string]any) *hook.Decision {
+	t.Helper()
+	event := map[string]any{
 		"hookEventName":      "pre_tool_use",
 		"hook_event_name":    "PreToolUse",
 		"sessionId":          "s-1",
@@ -38,7 +45,11 @@ func runGrokHookRaw(t *testing.T, cwd, tool string, input any, truncated, valida
 		"toolInput":          input,
 		"tool_input":         input,
 		"toolInputTruncated": truncated,
-	})
+	}
+	for k, v := range extra {
+		event[k] = v
+	}
+	payload, err := json.Marshal(event)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +108,18 @@ func TestGrokHookFileTools(t *testing.T) {
 		{"write project .claude settings", hook.GrokToolWrite, map[string]any{"file_path": ".claude/settings.json", "content": "{}"}, true},
 		{"read project opencode.json", hook.GrokToolReadFile, map[string]any{"target_file": "opencode.json"}, false},
 		{"write project AGENTS.md", hook.GrokToolWrite, map[string]any{"file_path": "AGENTS.md", "content": "x"}, false},
+		{"Delete inside", hook.GrokToolDelete, map[string]any{"path": "a.go"}, false},
+		{"Delete outside", hook.GrokToolDelete, map[string]any{"path": filepath.Join(outside, "x")}, true},
+		{"Delete target_file outside", hook.GrokToolDelete, map[string]any{"target_file": filepath.Join(outside, "x")}, true},
+		{"Delete project .grok hook", hook.GrokToolDelete, map[string]any{"path": ".grok/hooks/h.json"}, true},
+		{"Delete with no path", hook.GrokToolDelete, map[string]any{"file": filepath.Join(outside, "x")}, true},
+		{"StrReplace outside", hook.GrokToolStrReplace, map[string]any{"path": filepath.Join(outside, "x"), "old_string": "a", "new_string": "b"}, true},
+		{"EditNotebook outside", hook.GrokToolEditNotebook, map[string]any{"target_notebook": filepath.Join(outside, "n.ipynb"), "cell_idx": 0}, true},
+		{"Cursor-preset Write outside", hook.ToolWrite, map[string]any{"path": filepath.Join(outside, "x"), "contents": "x"}, true},
+		{"Cursor-preset Write inside", hook.ToolWrite, map[string]any{"path": "x.txt", "contents": "x"}, false},
+		{"Cursor-preset Read outside", hook.ToolRead, map[string]any{"path": filepath.Join(outside, "secret")}, true},
+		{"read_file with no path", hook.GrokToolReadFile, map[string]any{"file": filepath.Join(outside, "secret")}, true},
+		{"list_dir with no path", hook.GrokToolListDir, map[string]any{}, false},
 		{"apply_patch outside", hook.ToolApplyPatch, map[string]any{"patch": "*** Begin Patch\n*** Add File: " + filepath.Join(outside, "x") + "\n+x\n*** End Patch\n"}, true},
 	}
 	for _, tt := range tests {
@@ -115,11 +138,53 @@ func TestGrokHookFileTools(t *testing.T) {
 	}
 }
 
+// TestGrokHookDeleteSymlink: Delete unlinks the entry it names, so a link
+// outside the writable paths is refused even when its target is inside them.
+func TestGrokHookDeleteSymlink(t *testing.T) {
+	isolateConfig(t)
+	cwd := t.TempDir()
+	outside := t.TempDir()
+	writeFile(t, filepath.Join(cwd, "bashrc"), "x")
+	link := filepath.Join(outside, ".bashrc")
+	if err := os.Symlink(filepath.Join(cwd, "bashrc"), link); err != nil {
+		t.Fatal(err)
+	}
+	if got := runGrokHook(t, cwd, hook.GrokToolDelete, map[string]any{"path": link}, false); got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
+		t.Errorf("Delete of an outside link to a project file: expected deny, got %+v", got)
+	}
+	if got := runGrokHook(t, cwd, hook.GrokToolDelete, map[string]any{"path": "bashrc"}, false); got != nil {
+		t.Errorf("Delete of a project file: expected defer, got %+v", got)
+	}
+}
+
+// TestGrokHookResolvedPath: on the daemon route a file tool's event carries
+// resolvedPath, the path the tool opens, which is checked alongside the
+// arguments, so a path under a key the hook doesn't model is still caught.
+func TestGrokHookResolvedPath(t *testing.T) {
+	isolateConfig(t)
+	cwd := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "x")
+
+	got := runGrokHookExtra(t, cwd, hook.GrokToolDelete, map[string]any{"file": outside}, false, false, map[string]any{"resolvedPath": outside})
+	if got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny ||
+		!strings.Contains(got.HookSpecificOutput.PermissionDecisionReason, "writable paths") {
+		t.Errorf("Delete with an out-of-bounds resolvedPath: expected a boundary deny, got %+v", got)
+	}
+	got = runGrokHookExtra(t, cwd, hook.GrokToolReadFile, map[string]any{"target_file": "ok.go"}, false, false, map[string]any{"resolvedPath": outside})
+	if got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
+		t.Errorf("read_file whose resolvedPath is out of bounds: expected deny, got %+v", got)
+	}
+	inside := filepath.Join(cwd, "a.go")
+	if got := runGrokHookExtra(t, cwd, hook.GrokToolDelete, map[string]any{"path": "a.go"}, false, false, map[string]any{"resolvedPath": inside}); got != nil {
+		t.Errorf("Delete inside: expected defer, got %+v", got)
+	}
+}
+
 func TestGrokHookShellRedirect(t *testing.T) {
 	isolateConfig(t)
 	cwd := t.TempDir()
 
-	for _, tool := range []string{hook.GrokToolRunTerminalCommand, hook.GrokToolMonitor, hook.GrokToolBash} {
+	for _, tool := range []string{hook.GrokToolRunTerminalCommand, hook.GrokToolMonitor, hook.GrokToolBash, hook.GrokToolShell} {
 		// timeout as a string is what a model may send; it must not stop the
 		// hook from seeing the call.
 		got := runGrokHook(t, cwd, tool, map[string]any{"command": "ls", "timeout": "120000", "description": "list"}, false)
@@ -191,6 +256,14 @@ func TestGrokHookValidateBash(t *testing.T) {
 	}
 	if got := runGrokHook(t, cwd, hook.GrokToolMonitor, map[string]any{"command": "curl https://example.com", "persistent": "true"}, true); got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
 		t.Errorf("monitor with a non-whitelisted command: expected deny, got %+v", got)
+	}
+	// The daemon route's Shell runs in working_directory, which the check
+	// does not resolve paths from.
+	if got := runGrokHook(t, cwd, hook.GrokToolShell, map[string]any{"command": "ls", "working_directory": outside}, true); got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionDeny {
+		t.Errorf("Shell with working_directory: expected deny, got %+v", got)
+	}
+	if got := runGrokHook(t, cwd, hook.GrokToolShell, map[string]any{"command": "ls -la"}, true); got == nil || got.HookSpecificOutput.PermissionDecision != hook.DecisionAllow {
+		t.Errorf("Shell without working_directory: expected allow, got %+v", got)
 	}
 }
 

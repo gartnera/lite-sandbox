@@ -52,6 +52,9 @@ func TestConfigDir_EveryCommand(t *testing.T) {
 			if err := configCmdRun(t, configBackgroundLongTasksEnableCmd); err != nil {
 				t.Fatalf("background-long-tasks enable: %v", err)
 			}
+			if err := configCmdRun(t, configSkillsPreferNoSandboxEnableCmd); err != nil {
+				t.Fatalf("skills prefer-no-sandbox enable: %v", err)
+			}
 		})
 	})
 
@@ -62,11 +65,11 @@ func TestConfigDir_EveryCommand(t *testing.T) {
 
 	// Nothing landed in the global config.
 	if cfg.Git != nil || cfg.Profiles != nil || cfg.LocalBinaryExecution != nil ||
-		cfg.RejectRedundantCd != nil || cfg.Audit != nil || cfg.BackgroundLongTasks != nil {
+		cfg.RejectRedundantCd != nil || cfg.Audit != nil || cfg.BackgroundLongTasks != nil || cfg.Skills != nil {
 		t.Fatalf("global config changed: %+v", cfg)
 	}
 
-	// One scope carries all six sections.
+	// One scope carries all seven sections.
 	if len(cfg.Scopes) != 1 || cfg.Scopes[0].Path != dir {
 		t.Fatalf("scopes = %+v, want a single entry for %s", cfg.Scopes, dir)
 	}
@@ -90,10 +93,13 @@ func TestConfigDir_EveryCommand(t *testing.T) {
 	if !scoped.RequiresBackgroundLongTasks() {
 		t.Error("background_long_tasks should be on for the directory")
 	}
+	if !scoped.PrefersNoSandbox() {
+		t.Error("skills.prefer_no_sandbox should be on for the directory")
+	}
 
 	// Elsewhere the defaults still apply.
 	other := cfg.ForDirectory("/work/other")
-	if other.Git.GitRemoteWrite() || other.ProfileEnabled("go") || other.AuditEnabled() || other.RequiresBackgroundLongTasks() {
+	if other.Git.GitRemoteWrite() || other.ProfileEnabled("go") || other.AuditEnabled() || other.RequiresBackgroundLongTasks() || other.PrefersNoSandbox() {
 		t.Errorf("scope leaked outside %s: %+v", dir, other)
 	}
 }

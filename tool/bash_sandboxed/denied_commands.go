@@ -156,3 +156,21 @@ func nonFlagArgs(args []string) []string {
 	}
 	return out
 }
+
+// DeniedOrAsked reports whether the deny list or an ask entry
+// (commands entries with allow: false or ask: true) matches argv, the command
+// name first, in a mode that enforces it. The MCP server answers some
+// commands itself rather than running them here (`lite-sandbox skills`); it
+// leaves one this reports to the sandbox, so the user's deny and ask entries
+// hold for it as for any command.
+func (s *Sandbox) DeniedOrAsked(argv []string) bool {
+	if len(argv) == 0 {
+		return false
+	}
+	mode := s.getConfig().EffectiveMode()
+	if _, ok := s.deniedCommand(argv[0], argv[1:]); ok && ruleCommandDenylist.blockedIn(mode) {
+		return true
+	}
+	_, ok := matchCommandEntries(s.getAskCommands(), argv[0], argv[1:])
+	return ok && ruleCommandAsk.blockedIn(mode)
+}

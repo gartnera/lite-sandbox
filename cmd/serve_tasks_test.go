@@ -21,6 +21,7 @@ type taskTestServer struct {
 	t       *testing.T
 	sandbox *bash_sandboxed.Sandbox
 	srv     *server.MCPServer
+	client  string // clientInfo name
 	nextID  atomic.Int64
 }
 
@@ -28,7 +29,7 @@ func newTaskTestServer(t *testing.T) *taskTestServer {
 	t.Helper()
 	sb := bash_sandboxed.NewSandbox()
 	t.Cleanup(func() { sb.Close() })
-	return &taskTestServer{t: t, sandbox: sb, srv: newMCPServer(sb, serveOptions{})}
+	return &taskTestServer{t: t, sandbox: sb, srv: newMCPServer(sb, serveOptions{}), client: claudeCodeClientName}
 }
 
 // call sends method with params, declaring the tasks extension when tasks is
@@ -44,7 +45,7 @@ func (s *taskTestServer) call(method string, params map[string]any, tasks bool) 
 	}
 	params["_meta"] = map[string]any{
 		"io.modelcontextprotocol/protocolVersion":    "2026-07-28",
-		"io.modelcontextprotocol/clientInfo":         map[string]any{"name": "test-client", "version": "0.0.1"},
+		"io.modelcontextprotocol/clientInfo":         map[string]any{"name": s.client, "version": "0.0.1"},
 		"io.modelcontextprotocol/clientCapabilities": caps,
 	}
 	raw, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": s.nextID.Add(1), "method": method, "params": params})
@@ -128,7 +129,7 @@ func TestTasks_ControlToolsHidden(t *testing.T) {
 		t.Errorf("plain client: tools = %v, want bash, kill_shell, list_shells", got)
 	}
 
-	raw := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_shells","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}}}`
+	raw := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_shells","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude-code","version":"2.1.357"},"io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}}}`
 	reply, _ := json.Marshal(s.srv.HandleMessage(t.Context(), []byte(raw)))
 	if !strings.Contains(string(reply), `"error"`) {
 		t.Errorf("tasks client could call list_shells: %s", reply)
@@ -233,6 +234,25 @@ func TestTasks_PlainClientGetsShellID(t *testing.T) {
 	}
 	if text, _ := resultText(t, result); !strings.Contains(text, "shell id") {
 		t.Fatalf("expected a shell id reply, got %q", text)
+	}
+}
+
+// TestTasks_BlockingClientGetsShellID checks that a client that declares the
+// tasks extension but isn't known to give the agent control back while a task
+// runs, as Codex doesn't, keeps the shell id reply and the control tools: as a
+// task, a background command would block its agent until it exits.
+func TestTasks_BlockingClientGetsShellID(t *testing.T) {
+	s := newTaskTestServer(t)
+	s.client = "codex-mcp-client"
+	result := s.bash("sleep 30", true, true)
+	if result["resultType"] == "task" {
+		t.Fatalf("background call became a task: %v", result)
+	}
+	if text, _ := resultText(t, result); !strings.Contains(text, "shell id") {
+		t.Fatalf("expected a shell id reply, got %q", text)
+	}
+	if got := toolNames(s.call("tools/list", nil, true)); !slices.Equal(got, []string{"bash", "kill_shell", "list_shells"}) {
+		t.Errorf("tools = %v, want bash, kill_shell, list_shells", got)
 	}
 }
 

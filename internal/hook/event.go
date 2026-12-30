@@ -95,6 +95,10 @@ type Event struct {
 	// input object, so the arguments cannot be decoded.
 	ToolInputTruncated bool `json:"toolInputTruncated,omitempty"`
 
+	// ResolvedPath is the absolute path a Grok Build file tool opens, sent
+	// on the daemon route (--leader, features.shared_daemon) only.
+	ResolvedPath string `json:"resolvedPath,omitempty"`
+
 	// RawToolInput is the verbatim tool_input object, retained so callers can
 	// inspect fields we do not explicitly model.
 	RawToolInput json.RawMessage `json:"tool_input"`
@@ -178,6 +182,9 @@ func (e *Event) parseToolInput() error {
 		factories = antigravityToolInputFactories
 	}
 	factory, ok := factories[e.ToolName]
+	if f := grokToolInputFactories[e.ToolName]; f != nil && e.FromGrok() {
+		factory, ok = f, true
+	}
 	if !ok {
 		// Unmodeled tool (e.g. an MCP tool). Leave ToolInput nil; callers fall
 		// back to RawToolInput.

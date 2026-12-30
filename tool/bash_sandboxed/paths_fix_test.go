@@ -122,8 +122,11 @@ func TestPathBoundaryErrorNamesFix(t *testing.T) {
 		{"agent not installed yet", "echo x > " + home + "/.config/opencode/plugin/x.js", ""},
 		{"the running lite-sandbox binary", "echo x > " + exe, ""},
 	}
+	// The cases run in parallel with each other only (the HOME set above holds
+	// until they have all finished), each with its own sandbox and paths.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			internal := true
 			s := newTestSandboxWithConfig(&config.Config{Paths: []config.PathEntry{
 				{Path: filepath.Join(home, "internal-only"), Read: boolPtr(true), Internal: internal},

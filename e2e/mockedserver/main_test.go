@@ -86,11 +86,16 @@ func provision() error {
 	if err := os.MkdirAll(binDir, 0755); err != nil {
 		return err
 	}
-	if out, err := exec.Command("go", "build", "-o", bins.sandbox, "../..").CombinedOutput(); err != nil {
-		return fmt.Errorf("go build lite-sandbox: %v\n%s", err, out)
-	}
 
-	// The installs are independent downloads; run them concurrently.
+	// The build and the installs are independent (the installs are downloads);
+	// run them all concurrently.
+	var g errgroup.Group
+	g.Go(func() error {
+		if out, err := exec.Command("go", "build", "-o", bins.sandbox, "../..").CombinedOutput(); err != nil {
+			return fmt.Errorf("go build lite-sandbox: %v\n%s", err, out)
+		}
+		return nil
+	})
 	crushVersion := versionFromEnv("E2E_CRUSH_VERSION", CrushVersion)
 	codexVersion := versionFromEnv("E2E_CODEX_VERSION", CodexVersion)
 	claudeVersion := versionFromEnv("E2E_CLAUDE_CODE_VERSION", ClaudeCodeVersion)
@@ -107,7 +112,6 @@ func provision() error {
 	grokDir := filepath.Join(agentsDir, "grok", grokVersion)
 	piDir := filepath.Join(agentsDir, "pi", piVersion)
 	agyDir := filepath.Join(agentsDir, "antigravity", agyRelease)
-	var g errgroup.Group
 	bins.crush = filepath.Join(crushDir, "crush")
 	bins.codex = filepath.Join(codexDir, "codex")
 	bins.claude = filepath.Join(claudeDir, "claude")

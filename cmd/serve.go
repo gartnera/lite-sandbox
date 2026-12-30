@@ -22,6 +22,7 @@ import (
 	"github.com/gartnera/lite-sandbox/internal/configrequest"
 	"github.com/gartnera/lite-sandbox/internal/dockerproxy"
 	"github.com/gartnera/lite-sandbox/internal/incusproxy"
+	"github.com/gartnera/lite-sandbox/internal/skills"
 	"github.com/gartnera/lite-sandbox/internal/sshagent"
 	bash_sandboxed "github.com/gartnera/lite-sandbox/tool/bash_sandboxed"
 )
@@ -80,13 +81,26 @@ var backgroundControlTools = map[string]bool{"kill_shell": true, "list_shells": 
 // result of its MCP task carries; the rest stays in its output file.
 const taskOutputTailBytes = 8 << 10
 
-// clientRunsTasks reports whether the request comes from a client that
-// declared the MCP tasks extension (io.modelcontextprotocol/tasks) in this
-// request's capabilities. Such a client gets background commands as MCP
-// tasks: it follows them, is told when they finish, and stops them itself.
+// claudeCodeClientName is the clientInfo name Claude Code sends, in every app
+// that embeds it.
+const claudeCodeClientName = "claude-code"
+
+// clientRunsTasks reports whether the request comes from a client that gets
+// background commands as MCP tasks: one that declared the tasks extension
+// (io.modelcontextprotocol/tasks) in this request's capabilities, and that is
+// known to hand control back to the agent while a task runs, tell it when the
+// task finishes, and let it stop the task.
+//
+// The extension says nothing about that second part, and only Claude Code is
+// known to do it. Codex (0.180.0) declares the extension too, but waits for
+// the task inside the tool call, so a background command would block the
+// agent until it exits (a dev server, forever). Clients other than Claude Code
+// therefore get the shell id reply and the control tools, which work
+// everywhere.
 func clientRunsTasks(ctx context.Context) bool {
 	info := server.RequestProtocolInfoFromContext(ctx)
-	return info != nil && info.Modern && info.ClientCapabilities.HasExtension(mcp.ExtensionTasks)
+	return info != nil && info.Modern && info.ClientCapabilities.HasExtension(mcp.ExtensionTasks) &&
+		info.ClientInfo != nil && info.ClientInfo.Name == claudeCodeClientName
 }
 
 // agentTaskMetaKey is the _meta key of Claude Code's agent-task metadata. Its
@@ -95,8 +109,9 @@ func clientRunsTasks(ctx context.Context) bool {
 const agentTaskMetaKey = "com.anthropic/agent-task"
 
 // backgroundAsTask reports whether a bash call runs as an MCP task: a
-// run_in_background call from a client that runs tasks. Config requests never
-// run in the background, so they stay plain calls and are refused at once.
+// run_in_background call from a client that runs tasks. Config and skills
+// requests never run in the background, so they stay plain calls: a config
+// request is refused at once, a skills request answered at once.
 func (o serveOptions) backgroundAsTask(ctx context.Context, request mcp.CallToolRequest) bool {
 	if request.Params.Name != "bash" || !clientRunsTasks(ctx) {
 		return false
@@ -104,6 +119,9 @@ func (o serveOptions) backgroundAsTask(ctx context.Context, request mcp.CallTool
 	args, _ := request.Params.Arguments.(map[string]any)
 	command, background, ok := bashToolArgs(args)
 	if !ok || !background {
+		return false
+	}
+	if _, isSkills := skills.ParseRequest(command); isSkills {
 		return false
 	}
 	if o.configRequests {
@@ -281,8 +299,8 @@ func newMCPServer(sandbox *bash_sandboxed.Sandbox, opts serveOptions) *server.MC
 	s := server.NewMCPServer(
 		"lite-sandbox",
 		"0.1.0",
-		// Background commands run as MCP tasks for clients that declare the
-		// tasks extension; every other call is answered directly.
+		// Background commands run as MCP tasks for the clients
+		// clientRunsTasks names; every other call is answered directly.
 		server.WithTaskCapabilities(false, true, true),
 		server.WithTasksExtension(),
 		server.WithTaskStart(opts.startBackgroundTask(sandbox)),
@@ -336,6 +354,11 @@ func newMCPServer(sandbox *bash_sandboxed.Sandbox, opts serveOptions) *server.MC
 			return mcp.NewToolResultError("failed to get working directory: " + err.Error()), nil
 		}
 
+		// A skills request a deny or ask entry covers goes to the sandbox
+		// instead, which refuses it or holds it for the user's approval.
+		if argv, ok := skills.ParseRequest(command); ok && !sandbox.DeniedOrAsked(argv) {
+			return runSkillsRequest(ctx, cwd, argv[2:]), nil
+		}
 		if opts.configRequests {
 			if req, ok := configrequest.Parse(command); ok {
 				return runConfigRequest(ctx, sandbox, opts, cwd, req, runInBackground), nil

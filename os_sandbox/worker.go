@@ -66,6 +66,16 @@ func (r *procRegistry) kill(id uint64) {
 	})
 }
 
+// ExitCode is the shell's exit status for a command that failed with err:
+// its exit code, or 128 plus the signal that killed it (ExitCode alone
+// reports -1 for that, which a shell would read as 255).
+func ExitCode(err *exec.ExitError) int {
+	if ws, ok := err.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return 128 + int(ws.Signal())
+	}
+	return err.ExitCode()
+}
+
 // signalPids sends sig to each target, ignoring errors (a target may have
 // already exited). A negative target signals the process group led by its
 // absolute value (used on Linux); a positive target signals that one process
@@ -398,7 +408,7 @@ func streamCommand(enc *lockedEncoder[WorkerMsg], id uint64, req HostMsg, flow *
 	errStr := ""
 	if err := cmd.Wait(); err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
-			exitCode = exitErr.ExitCode()
+			exitCode = ExitCode(exitErr)
 		} else {
 			exitCode = 1
 			errStr = err.Error()
