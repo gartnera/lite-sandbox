@@ -78,7 +78,7 @@ find . -execdir cat {} \;
 find . -execdir ./x.sh {} \;
 find . -execdir timeout 5 ./x.sh {} \;
 find . -execdir env FOO=1 ./x.sh {} \;
-find . -execdir env FOO=1 /bin/cat {} \;
+find . -execdir env FOO=1 $ROOT/bin/cat {} \;
 find . -execdir timeout 5 git status \;
 find . -execdir timeout 5 mktemp \;
 find . -execdir cat ../x \;
@@ -140,10 +140,10 @@ find . -exec sh -c ls \;
 fd -x awk 1 x
 xcrun python3
 timeout 5 cp x .claude/settings.json
-env FOO=1 nice cp x /etc/passwd
+env FOO=1 nice cp x $ROOT/etc/passwd
 find . -exec cp {} .claude/settings.json \;
 fd -x cp {} .claude/x x
-xcrun cp x /etc/x
+xcrun cp x $ROOT/etc/x
 ./x.sh
 timeout 5 ./x.sh
 env FOO=1 nice ./x.sh

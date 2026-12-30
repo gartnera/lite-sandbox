@@ -27,7 +27,12 @@ func TestWrapperChainsGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := t.TempDir()
+	// The root's symlinks are resolved (macOS's /var is /private/var), so
+	// the paths in messages are the ones $ROOT stands for.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	workDir := filepath.Join(root, "wd")
 	if err := os.Mkdir(workDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -52,14 +57,19 @@ func TestWrapperChainsGolden(t *testing.T) {
 		return strings.ReplaceAll(err.Error(), root, "$ROOT")
 	}
 	var out strings.Builder
+	// A command line names files outside the working directory under
+	// $ROOT, never the host's own (/bin/cat resolves differently per
+	// system).
 	for _, cmd := range strings.Split(strings.TrimSpace(string(corpus)), "\n") {
-		fmt.Fprintf(&out, "allow  %s\n\t%s\n", cmd, clean(allow.ValidateCommand(cmd, workDir, paths, paths)))
-		fmt.Fprintf(&out, "deny   %s\n\t%s\n", cmd, clean(deny.ValidateCommand(cmd, workDir, paths, paths)))
+		line := cmd
+		cmd = strings.ReplaceAll(cmd, "$ROOT", root)
+		fmt.Fprintf(&out, "allow  %s\n\t%s\n", line, clean(allow.ValidateCommand(cmd, workDir, paths, paths)))
+		fmt.Fprintf(&out, "deny   %s\n\t%s\n", line, clean(deny.ValidateCommand(cmd, workDir, paths, paths)))
 		// The argv a wrapper would exec: the corpus's last pipeline stage,
 		// split on blanks.
 		stages := strings.Split(cmd, "|")
 		argv := strings.Fields(stages[len(stages)-1])
-		fmt.Fprintf(&out, "unwrap %q\n", unwrapWrapperArgs(argv))
+		fmt.Fprintf(&out, "unwrap %s\n", strings.ReplaceAll(fmt.Sprintf("%q", unwrapWrapperArgs(argv)), root, "$ROOT"))
 		fmt.Fprintf(&out, "route  %v\n", allow.execIsUnsandboxedIn(func() string { return workDir }, argv))
 	}
 	golden := filepath.Join("testdata", "wrapper_layers.golden")

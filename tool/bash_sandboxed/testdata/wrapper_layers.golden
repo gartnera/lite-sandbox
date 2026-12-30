@@ -478,11 +478,11 @@ deny   find . -execdir env FOO=1 ./x.sh {} \;
 	find -execdir: relative command "./x.sh" is run from the directory of each file found, not the one checked; use -exec
 unwrap ["find" "." "-execdir" "env" "FOO=1" "./x.sh" "{}" "\\;"]
 route  false
-allow  find . -execdir env FOO=1 /bin/cat {} \;
-	find -execdir: command "/bin/cat" is not allowed; the user can allow it with `lite-sandbox config commands allow /bin/cat`
-deny   find . -execdir env FOO=1 /bin/cat {} \;
-	path "/bin/cat" resolves to "/usr/bin/cat" which is outside allowed directories
-unwrap ["find" "." "-execdir" "env" "FOO=1" "/bin/cat" "{}" "\\;"]
+allow  find . -execdir env FOO=1 $ROOT/bin/cat {} \;
+	find -execdir: command "$ROOT/bin/cat" is not allowed; the user can allow it with `lite-sandbox config commands allow $ROOT/bin/cat`
+deny   find . -execdir env FOO=1 $ROOT/bin/cat {} \;
+	ok
+unwrap ["find" "." "-execdir" "env" "FOO=1" "$ROOT/bin/cat" "{}" "\\;"]
 route  false
 allow  find . -execdir timeout 5 git status \;
 	find -execdir: git is not allowed here: its writes are checked from the directory it runs in, which is each file's, not one the checks see; use -exec
@@ -850,11 +850,11 @@ deny   timeout 5 cp x .claude/settings.json
 	path ".claude/settings.json" is inside a .claude directory, a coding agent's configuration, which is read-only in the sandbox; ask the user to make this change
 unwrap ["cp" "x" ".claude/settings.json"]
 route  false
-allow  env FOO=1 nice cp x /etc/passwd
-	path "/etc/passwd" resolves to "/etc/passwd" which is outside allowed directories
-deny   env FOO=1 nice cp x /etc/passwd
-	path "/etc/passwd" resolves to "/etc/passwd" which is outside allowed directories
-unwrap ["cp" "x" "/etc/passwd"]
+allow  env FOO=1 nice cp x $ROOT/etc/passwd
+	path "$ROOT/etc/passwd" resolves to "$ROOT/etc/passwd" which is outside allowed directories; if it is needed, the user can allow it with `lite-sandbox config paths allow $ROOT/etc --write`
+deny   env FOO=1 nice cp x $ROOT/etc/passwd
+	path "$ROOT/etc/passwd" resolves to "$ROOT/etc/passwd" which is outside allowed directories; if it is needed, the user can allow it with `lite-sandbox config paths allow $ROOT/etc --write`
+unwrap ["cp" "x" "$ROOT/etc/passwd"]
 route  false
 allow  find . -exec cp {} .claude/settings.json \;
 	find -exec: path ".claude/settings.json" is inside a .claude directory, a coding agent's configuration, which is read-only in the sandbox; ask the user to make this change
@@ -868,11 +868,11 @@ deny   fd -x cp {} .claude/x x
 	ok
 unwrap ["fd" "-x" "cp" "{}" ".claude/x" "x"]
 route  false
-allow  xcrun cp x /etc/x
-	path "/etc/x" resolves to "/etc/x" which is outside allowed directories
-deny   xcrun cp x /etc/x
-	path "/etc/x" resolves to "/etc/x" which is outside allowed directories
-unwrap ["cp" "x" "/etc/x"]
+allow  xcrun cp x $ROOT/etc/x
+	path "$ROOT/etc/x" resolves to "$ROOT/etc/x" which is outside allowed directories; if it is needed, the user can allow it with `lite-sandbox config paths allow $ROOT/etc --write`
+deny   xcrun cp x $ROOT/etc/x
+	path "$ROOT/etc/x" resolves to "$ROOT/etc/x" which is outside allowed directories; if it is needed, the user can allow it with `lite-sandbox config paths allow $ROOT/etc --write`
+unwrap ["cp" "x" "$ROOT/etc/x"]
 route  false
 allow  ./x.sh
 	ok
