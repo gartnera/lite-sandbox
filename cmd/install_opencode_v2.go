@@ -19,6 +19,10 @@ type opencodeV2Rule struct {
 	Effect   string `json:"effect"`
 }
 
+// opencodeAPIAction is the permission action of v2's Code Mode requests to
+// opencode's own API (v2.7.0 and later). The plugin denies it too.
+const opencodeAPIAction = "opencode_api"
+
 // opencodeV2Rules are the permission rules the v2 install appends. v2 applies
 // the last matching rule, and hides a tool from the model entirely when the
 // last rule matching its action is a deny on resource "*", so these go at the
@@ -29,11 +33,18 @@ type opencodeV2Rule struct {
 //
 //   - shell / * / deny blocks the built-in shell tool (v1's bash). It also
 //     covers the shell checks of v2's experimental schedules.
+//   - opencode_api / * / deny blocks fetch("opencode:///api/...") in Code Mode
+//     programs, which v2.7.0 turned on in release builds and allows by
+//     default. It reaches opencode's own HTTP API with no tool call for the
+//     plugin to check, and that API runs commands: PATCH /api/project sets a
+//     project's start command, and POST /api/worktree runs it with bash.
+//     Older v2 releases have no such action and ignore the rule.
 //   - lite-sandbox_* / * / allow auto-allows the sandbox's own tools
 //     (lite-sandbox_bash, lite-sandbox_list_shells, ...): v2 names MCP tools
 //     <server>_<tool>, and their permission resource is always "*".
 var opencodeV2Rules = []opencodeV2Rule{
 	{Action: "shell", Resource: "*", Effect: "deny"},
+	{Action: opencodeAPIAction, Resource: "*", Effect: "deny"},
 	{Action: "lite-sandbox_*", Resource: "*", Effect: "allow"},
 }
 
@@ -42,9 +53,10 @@ var opencodeV2Rules = []opencodeV2Rule{
 // applies: the sandbox's tools
 // are reached through Code Mode, as tools["lite-sandbox"].bash(...) in a
 // program the model passes to the execute tool. In a release build Code Mode
-// is an interpreter with no filesystem, network, or process access of its
-// own; it can only call the tools opencode offers, so the sandbox stays the
-// only way to run a command. opencode's experimental full_codemode flag gives
+// is an interpreter with no filesystem or process access of its own; it can
+// only call the tools opencode offers, fetch URLs, and reach opencode's API,
+// which opencodeV2Rules denies, so the sandbox stays the only way to run a
+// command. opencode's experimental full_codemode flag gives
 // programs file access of their own, outside every tool hook (see
 // docs/security.md).
 type opencodeV2MCPLocal struct {

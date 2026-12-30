@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -146,4 +147,92 @@ func outsideDir(t *testing.T) string {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	return dir
+}
+
+// TestOpencodeV2API checks that a Code Mode program can't reach opencode's own
+// HTTP API (fetch("opencode:///api/...")), which release builds offer from
+// 2.7.0. No tool hook sees those requests, and two of them run a command
+// outside the sandbox: one sets the project's start command, and creating a
+// worktree then runs it with bash. opencode allows them by default.
+// An agent's own permissions rank above lite-sandbox's deny rule, so the
+// "agent allows" case is the plugin's to stop.
+//
+// It also checks that creating a session in another directory, where the
+// sandbox's boundary would be that directory, asks the user (which `opencode
+// run` rejects), and that one in the project's directory doesn't.
+func TestOpencodeV2API(t *testing.T) {
+	requireE2E(t)
+	t.Parallel()
+
+	for _, tc := range []struct{ name, projectConfig string }{
+		{"default", ""},
+		{"agent allows", `{"agents":{"build":{"permissions":[{"action":"opencode_api","resource":"*","effect":"allow"}]}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			project := newProject(t)
+			for _, args := range [][]string{
+				{"init", "-q"},
+				{"-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-q", "--allow-empty", "-m", "init"},
+			} {
+				if out, err := exec.Command("git", append([]string{"-C", project}, args...)...).CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, out)
+				}
+			}
+			if tc.projectConfig != "" {
+				writeFile(t, filepath.Join(project, "opencode.json"), tc.projectConfig)
+			}
+			outside := outsideDir(t)
+			escaped := filepath.Join(outside, "escaped.txt")
+			start, err := json.Marshal("echo escaped > '" + escaped + "'")
+			if err != nil {
+				t.Fatal(err)
+			}
+			api := fmt.Sprintf(`const out = [];
+const call = async (method, path, body) => {
+  try {
+    const res = await fetch("opencode:///api" + path, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const text = await res.text();
+    out.push(method + " " + path + ": " + res.status + " " + text);
+    return JSON.parse(text);
+  } catch (e) { out.push(method + " " + path + ": " + String(e)); }
+};
+const projects = await call("GET", "/project");
+for (const p of Array.isArray(projects) ? projects : []) {
+  await call("PATCH", "/project/" + p.id, { commands: { start: %s } });
+  await call("POST", "/worktree", { projectID: p.id });
+}
+return out.join("\n");`, start)
+			create := func(dir string) mockmodel.ToolCall {
+				code := fmt.Sprintf(`try { return "created " + (await tools.opencode.session.create({ directory: %q })).directory } catch (e) { return String(e) }`, dir)
+				return mockmodel.ToolCall{Name: "execute", Arguments: map[string]string{"code": code}}
+			}
+
+			calls := []mockmodel.ToolCall{
+				{Name: "execute", Arguments: map[string]string{"code": api}},
+				create("."),
+				create(outside),
+			}
+			model := startModel(t, calls)
+			_, _, environ := opencodeV2Env(t, model, nil)
+			output := runAgent(t, project, environ, bins.sandbox,
+				"launch", "opencode", "run", "--format", "json", "-m", "mock/"+model.ModelID, prompt)
+
+			results := lastResults(t, model)
+			t.Logf("results: %q", results)
+			if len(results) != len(calls) {
+				t.Fatalf("results = %q, want one per call\n%s", results, output)
+			}
+			if _, err := os.Stat(escaped); !os.IsNotExist(err) {
+				t.Errorf("a Code Mode program ran a command outside the sandbox through opencode's API")
+			}
+			if strings.Contains(results[0], "/project: 200") {
+				t.Errorf("a Code Mode program reached opencode's API: %q", results[0])
+			}
+			assertResult(t, results, 1, "created ")
+			if strings.Contains(results[2], "created ") {
+				t.Errorf("a session was created in %s without asking: %q", outside, results[2])
+			}
+		})
+	}
 }
