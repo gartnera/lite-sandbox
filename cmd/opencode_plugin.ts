@@ -13,6 +13,12 @@
  *    config asks about) is put to the user through opencode's own permission
  *    prompt, and the call runs only if they allow it once.
  *
+ * It also tightens opencode's own permission checks: shell automations and Code
+ * Mode requests to opencode's API (v2.7.0 and later) are denied, since both run
+ * commands outside the sandbox, and (from v2.7.0) creating, moving or prompting a session
+ * in another directory asks the user, since the sandbox's boundary follows a
+ * session's directory.
+ *
  * Whenever the hook cannot give an answer (it is missing, fails, or times
  * out) the call is rejected. Code Mode programs' tool calls go through the
  * same hook, so they are checked one by one. What a program does other than
@@ -44,6 +50,13 @@ const CONFIG: LiteSandboxConfig = __LITE_SANDBOX_CONFIG__
  * TUI shows a plugin's request by its action alone.
  */
 const ACTION_PREFIX = "lite-sandbox: "
+
+/**
+ * Permission actions that are always denied: "shell" covers a shell automation,
+ * which runs its command without calling a tool, and "opencode_api" a Code Mode
+ * fetch("opencode:///api/...").
+ */
+const DENIED_ACTIONS = ["shell", "opencode_api"]
 
 type Decision = { decision: "allow" | "deny" | "ask"; reason: string }
 
@@ -113,10 +126,41 @@ export default {
   setup: async (ctx: any) => {
     const cwd: string = ctx.location.directory
 
+    /** Whether a permission request acts on a session outside this directory. */
+    const leavesDirectory = async (event: any): Promise<boolean> => {
+      switch (event.action) {
+        case "opencode_session_create":
+        case "opencode_session_move":
+          return event.resources.some((directory: string) => directory !== cwd)
+        case "opencode_session_prompt":
+          try {
+            for (const sessionID of event.resources) {
+              const session = await ctx.session.get({ sessionID })
+              if (session.location.directory !== cwd) return true
+            }
+            return false
+          } catch {
+            return true
+          }
+        default:
+          return false
+      }
+    }
+
     // The plugin's own approval requests always ask: no configured or saved
     // rule may answer them in the user's place. A deny rule matching the
     // action is applied before this hook runs, and still rejects the call.
-    await ctx.permission.hook("evaluate", (event: any) => {
+    await ctx.permission.hook("evaluate", async (event: any) => {
+      if (DENIED_ACTIONS.includes(event.action)) {
+        event.effect = "deny"
+        return
+      }
+      // Only ever tightens: a deny or an ask of the user's rules stands.
+      if (event.effect === "allow" && (await leavesDirectory(event))) {
+        event.effect = "ask"
+        event.message = "lite-sandbox: this may reach a session in another directory, where the sandbox's boundary is that directory."
+        return
+      }
       if (typeof event.action !== "string" || !event.action.startsWith(ACTION_PREFIX)) return
       event.effect = "ask"
       if (typeof event.metadata?.reason === "string") event.message = event.metadata.reason

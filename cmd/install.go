@@ -69,10 +69,11 @@ Per agent:
              ~/.codex/config.toml (honoring CODEX_HOME) and adds a usage
              directive to ~/.codex/AGENTS.md; Codex has no permission deny, so
              the hook is what blocks the built-in shell
-  opencode — registers the MCP server, denies the built-in shell tool, and
-             auto-allows the sandbox tools in ~/.config/opencode/opencode.json
-             (honoring XDG_CONFIG_HOME, and OPENCODE_CONFIG_DIR for v2), and
-             adds a usage directive to ~/.config/opencode/AGENTS.md; writes
+  opencode — registers the MCP server, denies the built-in shell tool (and
+             v2's access to opencode's own API), and auto-allows the sandbox
+             tools in ~/.config/opencode/opencode.json (honoring
+             XDG_CONFIG_HOME, and OPENCODE_CONFIG_DIR for v2), and adds a usage
+             directive to ~/.config/opencode/AGENTS.md; writes
              opencode v2's config format when ` + "`opencode --version`" + ` reports v2
              (or the config already uses it), else v1's, which v2 also reads
   crush    — registers the MCP server, hides the built-in bash and terminal

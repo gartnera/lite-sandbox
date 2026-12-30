@@ -21,13 +21,22 @@ func TestReadSubtreeAndSignal(t *testing.T) {
 	go func() { _ = cmd.Wait(); close(done) }()
 	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
 
-	tree, err := Read(os.Getpid())
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, ok := tree.Procs[cmd.Process.Pid]
-	if !ok {
-		t.Fatalf("child %d not in this process's tree", cmd.Process.Pid)
+	// Start returns once exec closes its close-on-exec pipe, a moment before
+	// the kernel maps the new command line, so an early read can find it empty.
+	var tree *Tree
+	var p *Proc
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		var err error
+		if tree, err = Read(os.Getpid()); err != nil {
+			t.Fatal(err)
+		}
+		var ok bool
+		if p, ok = tree.Procs[cmd.Process.Pid]; !ok {
+			t.Fatalf("child %d not in this process's tree", cmd.Process.Pid)
+		}
+		if len(p.Args) > 0 || time.Now().After(deadline) {
+			break
+		}
 	}
 	if p.PPID != os.Getpid() || len(p.Args) < 2 || p.Args[1] != "30" {
 		t.Errorf("child read as %+v", p)
