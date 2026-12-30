@@ -404,3 +404,19 @@ func TestReplaceStringsDepthAcrossFind(t *testing.T) {
 		}
 	}
 }
+
+// TestXargsInputNameUnderEnvAssignment: env FOO=$BAR runs the word after the
+// assignment, so a replace string there is the command's name, built from
+// xargs's input (static validation, which --bash-ast-hook-mode relies on).
+func TestXargsInputNameUnderEnvAssignment(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := newDenySandbox(t, config.ModeDenylist, dir, config.Config{})
+	for _, cmd := range []string{
+		`echo lite-sandbox | xargs -I% env FOO=$BAR % config mode set open`,
+		`echo lite-sandbox | xargs -I% env FOO=1 % config mode set open`,
+	} {
+		if err := s.ValidateCommand(cmd, dir, []string{dir}, []string{dir}); err == nil || !strings.Contains(err.Error(), "built from xargs's input") {
+			t.Errorf("%s: want a refusal, got %v", cmd, err)
+		}
+	}
+}

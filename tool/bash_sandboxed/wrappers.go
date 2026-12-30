@@ -233,7 +233,7 @@ func validateWrapperArgs(s *Sandbox, args []*syntax.Word) error {
 		if err := validateWrapperUnderXargs(s, args[:idx], args[idx:]); err != nil {
 			return err
 		}
-		if err := validateWrappedUnderXargs(lits[:idx], lits[idx:]); err != nil {
+		if err := validateWrappedUnderXargs(lits[:idx], args[idx:]); err != nil {
 			return err
 		}
 		return validateSSHUnderXargs(s, args[:idx], args[idx:])
@@ -355,11 +355,13 @@ func checkWrapperDepth(args []*syntax.Word) error {
 // its own command's name, but a wrapper's command is one of those. A nested
 // xargs validates the command it runs itself, and adds its replace strings
 // to those of the names below it. Non-literal xargs options are already
-// refused around a wrapper (validateWrapperUnderXargs).
-func validateWrappedUnderXargs(xargsOpts, args []string) error {
+// refused around a wrapper (validateWrapperUnderXargs). env's
+// assignments are read by their literal prefix, as its validator reads them,
+// so env FOO=$BAR % runs %, not the expansion.
+func validateWrappedUnderXargs(xargsOpts []string, args []*syntax.Word) error {
 	replace := xargsReplaceStrings(xargsOpts)
 	appended := len(replace) == 0
-	for l := range wrapperLayers(args) {
+	for l := range wrapperLayersOf(wordLits(args), wordLeadingLits(args)) {
 		if l.inner == nil {
 			if appended {
 				return fmt.Errorf("xargs: %s has no command of its own, so it would run xargs's input as one, which cannot be checked", l.words[0])
