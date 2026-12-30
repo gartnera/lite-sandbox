@@ -42,7 +42,6 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/mattn/go-runewidth v0.0.31 // indirect
-	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
 	github.com/spf13/cast v1.7.1 // indirect
 	github.com/tetratelabs/wazero v1.11.0 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
@@ -52,6 +51,8 @@ replace github.com/fugue-labs/monty-go => github.com/gartnera/monty-go v0.0.0-20
 
 // TODO: drop this fork once a mcp-go release supports the SEP-2663 tasks
 // extension (io.modelcontextprotocol/tasks, mark3labs/mcp-go#987) and
-// per-request task starts (server.WithTaskStart). The fork's lite-sandbox
-// branch is upstream main + #987 + WithTaskDecision + WithTaskStart.
-replace github.com/mark3labs/mcp-go => github.com/gartnera/mcp-go v0.0.0-20261107005320-73c7475eb500
+// per-request task starts (server.WithTaskStart). The fork's main branch is
+// upstream main + #987 + WithTaskDecision + WithTaskStart +
+// server/schemavalidation (keeps jsonschema/v6's costly init out of every
+// lite-sandbox process).
+replace github.com/mark3labs/mcp-go => github.com/gartnera/mcp-go v0.0.0-20261230031225-cddc7d7dd058
