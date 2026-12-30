@@ -8,7 +8,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/gartnera/lite-sandbox/internal/skills"
 )
 
 func TestConfigureMCPServer(t *testing.T) {
@@ -665,5 +668,74 @@ func testRunInstallClaudeHonorsConfigDir(t *testing.T, files []string) {
 	}
 	if !detectClaude() {
 		t.Error("detectClaude should see the CLAUDE_CONFIG_DIR directory")
+	}
+}
+
+// TestConfigureCLAUDEMDReplacesSupersededDirective checks that an install
+// over an earlier release's CLAUDE.md rewrites its config request directive
+// in place, keeping the user's own text, instead of adding the new one beside
+// it, and removes any further copy without leaving blank lines behind.
+func TestConfigureCLAUDEMDReplacesSupersededDirective(t *testing.T) {
+	old, cur := supersededClaudeDirectives[0], claudeDirectives[1]
+	first := claudeDirectives[0]
+	for _, c := range []struct{ name, before, want string }{
+		{"in place", "# Mine\n\n" + first + "\n\n" + old + "\n\nMore of mine.\n",
+			"# Mine\n\n" + first + "\n\n" + cur + "\n\nMore of mine.\n"},
+		{"two old copies", first + "\n\n" + old + "\n\nMine.\n\n" + old + "\n",
+			first + "\n\n" + cur + "\n\nMine.\n"},
+		{"old beside new", first + "\n\n" + old + "\n\nMine.\n\n" + cur + "\n",
+			first + "\n\nMine.\n\n" + cur + "\n"},
+		{"old copies around new", old + "\n\n" + first + "\n\n" + cur + "\n\n" + old + "\n\n" + old,
+			first + "\n\n" + cur + "\n"},
+		{"no trailing newline", first + "\n\n" + old, first + "\n\n" + cur},
+		{"CRLF", "# Mine\r\n\r\n" + first + "\r\n\r\n" + old + "\r\n",
+			"# Mine\r\n\r\n" + first + "\r\n\r\n" + cur + "\r\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "CLAUDE.md")
+			if err := os.WriteFile(path, []byte(c.before), 0644); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := configureCLAUDEMD(dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := string(data); got != c.want {
+				t.Errorf("CLAUDE.md =\n%q\nwant\n%q", got, c.want)
+			}
+		})
+	}
+}
+
+// TestSupersededClaudeDirectivesAreNotInCurrent checks that no superseded
+// directive is part of the current one: replaceDirectives would otherwise cut
+// it out of the directive it has just written.
+func TestSupersededClaudeDirectivesAreNotInCurrent(t *testing.T) {
+	for _, o := range supersededClaudeDirectives {
+		for _, d := range claudeDirectives {
+			if strings.Contains(d, o) {
+				t.Errorf("superseded directive %q is part of a current one", o)
+			}
+		}
+	}
+}
+
+// TestClaudeConfigRequestDirectiveLoadsGuide checks that the config request
+// directive names the command that loads the sandbox-guide skill's text,
+// exactly as the MCP server recognizes it, so it works with or without the
+// skill installed.
+func TestClaudeConfigRequestDirectiveLoadsGuide(t *testing.T) {
+	cmd := "lite-sandbox skills " + skills.SandboxGuide
+	if !strings.Contains(claudeDirectives[1], "`"+cmd+"`") {
+		t.Errorf("directive doesn't name `%s`: %s", cmd, claudeDirectives[1])
+	}
+	if argv, ok := skills.ParseRequest(cmd); !ok || len(argv) != 3 {
+		t.Errorf("the MCP server doesn't answer %q as a skills request", cmd)
 	}
 }

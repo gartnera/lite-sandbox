@@ -30,11 +30,47 @@ func TestRender(t *testing.T) {
 			t.Errorf("guide has unrendered template syntax:\n%s", text)
 		}
 	}
-	if !strings.Contains(def, "only when the command cannot work\n  inside the OS sandbox") || strings.Contains(def, "prefers commands to run on the host") {
-		t.Errorf("default guide should steer to a confined allow:\n%s", def)
+	// Both variants climb the same ladder above rung 1; only rung 1 differs.
+	// (That the quoted errors are the sandbox's own is checked in
+	// tool/bash_sandboxed, which emits them.)
+	for _, text := range []string{def, pref} {
+		flat := strings.Join(strings.Fields(text), " ")
+		for _, want := range []string{
+			"2. **Read**: `lite-sandbox config paths allow P`",
+			"3. **Internal write**: `lite-sandbox config paths allow P --internal --write`",
+			"4. **Write**: `lite-sandbox config paths allow P --write`",
+			"prints warnings has worked, so that is no reason to move up",
+			"Use your judgement: skip rungs that clearly won't help",
+			"For a write, though, grant the directory the program writes in",
+			"A grant replaces any earlier entry on the same path",
+			"don't ask for a path the user denied",
+			"An error that names none refuses on purpose",
+			"Never ask for an allow the error doesn't name",
+			"an agent's configuration (`~/.claude`",
+			"When the error names no `paths allow`, the sandbox refuses that path on purpose",
+			"never ask for your home directory or a directory above it",
+			"never as a plain grant to every command",
+		} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("guide is missing %q", want)
+			}
+		}
 	}
-	if !strings.Contains(pref, "prefers commands to run on the host") || !strings.Contains(pref, "allow <command> --no-sandbox") {
-		t.Errorf("prefer_no_sandbox guide should steer to --no-sandbox:\n%s", pref)
+	if !strings.Contains(def, "1. **Allow the program, with paths granted to it alone**") ||
+		!strings.Contains(def, "paths allow P --commands X") || strings.Contains(def, "1. **Run the program on the host**") {
+		t.Errorf("default guide's rung 1 should be a confined allow with command-scoped paths:\n%s", def)
+	}
+	// Neither variant's --no-sandbox advice may lift an allowed program's
+	// argument checks unqualified.
+	for name, text := range map[string]string{"default": def, "prefer_no_sandbox": pref} {
+		if !strings.Contains(strings.Join(strings.Fields(text), " "), "lifts the checks") &&
+			!strings.Contains(strings.Join(strings.Fields(text), " "), "lift the checks") {
+			t.Errorf("%s guide's --no-sandbox advice doesn't warn that it lifts argument checks", name)
+		}
+	}
+	if !strings.Contains(pref, "1. **Run the program on the host**") || !strings.Contains(pref, "commands allow X --no-sandbox") ||
+		strings.Contains(pref, "paths allow P --commands X") {
+		t.Errorf("prefer_no_sandbox guide's rung 1 should be --no-sandbox:\n%s", pref)
 	}
 	// A nil config renders the defaults.
 	if got, err := Render(SandboxGuide, nil); err != nil || got != def {
