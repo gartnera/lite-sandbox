@@ -95,7 +95,7 @@ func TestRunHookSessionDirective(t *testing.T) {
 			t.Errorf("%s: hookEventName = %q", event, dec.HookSpecificOutput.HookEventName)
 		}
 		tool := claudePluginMCPToolPrefix + "bash"
-		want := strings.Join(append(claudeDirectivesFor(tool), claudeREPLDirective(tool)), "\n\n")
+		want := strings.Join([]string{claudeDirectivesFor(tool)[0], claudePluginConfigRequestDirective(tool), claudeREPLDirective(tool)}, "\n\n")
 		if got := dec.HookSpecificOutput.AdditionalContext; got != want {
 			t.Errorf("%s: additionalContext = %q, want %q", event, got, want)
 		}

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/gartnera/lite-sandbox/internal/hook"
+	"github.com/gartnera/lite-sandbox/internal/skills"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -167,6 +168,22 @@ func claudeDirectivesFor(tool string) []string {
 		`ALWAYS use the ` + tool + ` tool for running shell commands. The built-in Bash tool is denied and will not run. The sandboxed tool is pre-approved and requires no permission prompts.`,
 		`If lite-sandbox blocks a command you need and its error names a ` + "`lite-sandbox config ...`" + ` fix, run that command with ` + tool + `, as a command of its own: the user is asked to approve the change.`,
 	}
+}
+
+// claudePluginConfigRequestDirective replaces claudeDirectivesFor's config
+// request directive in lite-sandbox's Claude Code plugin, which ships the
+// sandbox-guide skill: it has the agent load the skill before asking for a
+// change, so it picks the narrowest change rather than the one the error
+// names, and spot a file the OS sandbox hides, which reads as missing. Tried
+// against real models, without it the agent rarely loaded the skill: it ran
+// the error's fix, and reported a hidden file to the user as missing.
+func claudePluginConfigRequestDirective(tool string) string {
+	return `If lite-sandbox blocks a command you need, or a program fails on a path outside the project with ` +
+		`"No such file or directory", "Permission denied" or "Read-only file system" (the OS sandbox hides most of ` +
+		"`$HOME`" + `, so a file that exists there reads as missing), load the ` + skills.SandboxGuide + ` skill before ` +
+		`you ask for a ` + "`lite-sandbox config ...`" + ` change or tell the user the file is missing: it says which ` +
+		`change to ask for, often a narrower one than the error names. Run each change with ` + tool + `, as a ` +
+		`command of its own: the user is asked to approve it.`
 }
 
 // claudeREPLDirective tells Claude Code how to reach the sandbox bash tool,

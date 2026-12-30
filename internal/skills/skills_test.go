@@ -41,6 +41,7 @@ func TestRender(t *testing.T) {
 			"4. **Write**: `lite-sandbox config paths allow P --write`",
 			"prints warnings has worked, so that is no reason to move up",
 			"Use your judgement: skip rungs that clearly won't help",
+			"For a write, though, grant the directory the program writes in",
 			"`path \"P\" resolves to \"R\" which is outside allowed directories`",
 			"`command \"X\" is not allowed`",
 		} {

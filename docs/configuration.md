@@ -988,7 +988,10 @@ without a prompt, like a
 [read-only config request](#config-requests-the-agent-runs-lite-sandbox-config-with-your-approval),
 when it is a single `lite-sandbox skills` invocation with literal arguments.
 Run it yourself to see what the agent is told. It is left out of
-`lite-sandbox --help`, being meant for agents.
+`lite-sandbox --help`, being meant for agents. The plugin's usage directive
+has the agent load the skill before it asks for a config change, and when a
+program fails on a file outside the project that may be one the OS sandbox
+hides.
 
 ```yaml
 skills:
@@ -1011,6 +1014,9 @@ or write grant the error suggests, since nothing lower can fix that. The rungs:
 3. `paths allow <path> --internal --write`: programs commands start may write
    it; the agent may only read it.
 4. `paths allow <path> --write`.
+
+For a write it grants the directory the program writes in rather than one
+file, since programs create and replace files there.
 
 Each change is a config request you approve. The options change only what the agent is told, never what the sandbox
 enforces.

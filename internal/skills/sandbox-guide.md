@@ -102,7 +102,10 @@ Where to start:
   reaches only the programs a command starts.
 
 Within a rung, keep the change narrow: project scope (the default) over
-`--global`, and a specific path over a parent directory.
+`--global`, and a specific path over a parent directory. For a write, though,
+grant the directory the program writes in: programs create and replace files
+there, which a grant on one file (especially one that doesn't exist yet)
+doesn't cover.
 
 - `--dir` is refused in a config request, and so are commands that work on the
   config file as a whole (`config edit`, `config path`, `config overrides ...`).
