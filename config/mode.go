@@ -194,7 +194,6 @@ func AgentConfigDirs() []string {
 		codexHome(home),
 		filepath.Join(xdg, "opencode"),
 		filepath.Join(home, ".opencode"),
-		filepath.Join(xdg, "crush"),
 		GrokHome(home),
 		PiAgentDir(home),
 		AntigravityConfigDir(home),
@@ -203,7 +202,7 @@ func AgentConfigDirs() []string {
 	if d := os.Getenv("OPENCODE_CONFIG_DIR"); d != "" {
 		out = append(out, d)
 	}
-	return out
+	return append(out, crushConfigDirs(home)...)
 }
 
 // DefaultDeniedWritePaths returns the built-in set of paths sandboxed commands
@@ -306,12 +305,14 @@ func DefaultDeniedWritePaths() []DeniedPath {
 			out = append(out, dir(filepath.Join(oc, sub)))
 		}
 	}
-	if cr := filepath.Join(xdg, "crush"); dirExists(cr) {
-		out = append(out,
-			file(filepath.Join(cr, "crushrc")),
-			file(filepath.Join(cr, "crush.json")),
-			file(filepath.Join(cr, "CRUSH.md")),
-		)
+	for _, cr := range crushConfigDirs(home) {
+		if dirExists(cr) {
+			out = append(out,
+				file(filepath.Join(cr, "crushrc")),
+				file(filepath.Join(cr, "crush.json")),
+				file(filepath.Join(cr, "CRUSH.md")),
+			)
+		}
 	}
 	// Grok Build: its config (MCP server, permission rules), the hook
 	// directory and the files that add or disable hooks, the rules directory
@@ -550,6 +551,29 @@ func GrokHome(home string) string {
 		return d
 	}
 	return filepath.Join(home, ".grok")
+}
+
+// CrushConfigDir mirrors Crush's own resolution of its global configuration
+// directory: $CRUSH_GLOBAL_CONFIG when set, otherwise <XDG config home>/crush
+// (Crush uses the XDG layout on every platform). The Crush installer resolves
+// it through here too, so it and the deny lists always agree.
+func CrushConfigDir(home string) string {
+	if d := os.Getenv("CRUSH_GLOBAL_CONFIG"); d != "" {
+		return d
+	}
+	return filepath.Join(xdgConfigHome(home), "crush")
+}
+
+// crushConfigDirs is what the deny lists protect for Crush: the XDG directory
+// and, when set, $CRUSH_GLOBAL_CONFIG. The XDG one stays listed when the
+// variable moves Crush elsewhere, since `launch crush` points it at a
+// generated directory that loads the user's own config from there.
+func crushConfigDirs(home string) []string {
+	out := []string{filepath.Join(xdgConfigHome(home), "crush")}
+	if d := CrushConfigDir(home); d != out[0] {
+		out = append(out, d)
+	}
+	return out
 }
 
 // AntigravityConfigDir is the configuration directory Antigravity's App, IDE

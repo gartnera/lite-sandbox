@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gartnera/lite-sandbox/config"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -78,21 +79,13 @@ const (
 const crushSchemaURL = "https://charm.land/crush.json"
 
 // crushConfigDir returns Crush's global configuration directory, resolved the
-// way Crush itself does: $CRUSH_GLOBAL_CONFIG when set, otherwise
-// $XDG_CONFIG_HOME/crush, otherwise ~/.config/crush. Crush uses the XDG layout
-// on every platform (including macOS and Windows).
+// way Crush itself does (config.CrushConfigDir).
 func crushConfigDir() (string, error) {
-	if d := os.Getenv("CRUSH_GLOBAL_CONFIG"); d != "" {
-		return d, nil
-	}
-	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
-		return filepath.Join(x, "crush"), nil
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("failed to get home directory: %w", err)
 	}
-	return filepath.Join(home, ".config", "crush"), nil
+	return config.CrushConfigDir(home), nil
 }
 
 func detectCrush() bool {

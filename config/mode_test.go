@@ -252,8 +252,8 @@ func TestDefaultDeniedPaths_Antigravity(t *testing.T) {
 
 func TestDefaultDeniedPaths_HonorAgentEnv(t *testing.T) {
 	root := t.TempDir()
-	cc, cx, gk, xdg, oc, pi := filepath.Join(root, "cc"), filepath.Join(root, "cx"), filepath.Join(root, "gk"), filepath.Join(root, "xdg"), filepath.Join(root, "oc"), filepath.Join(root, "pi")
-	for _, d := range []string{cc, cx, gk, oc, pi, filepath.Join(xdg, "opencode"), filepath.Join(xdg, "crush")} {
+	cc, cx, gk, xdg, oc, pi, cr := filepath.Join(root, "cc"), filepath.Join(root, "cx"), filepath.Join(root, "gk"), filepath.Join(root, "xdg"), filepath.Join(root, "oc"), filepath.Join(root, "pi"), filepath.Join(root, "cr")
+	for _, d := range []string{cc, cx, gk, oc, pi, cr, filepath.Join(xdg, "opencode"), filepath.Join(xdg, "crush")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -264,6 +264,7 @@ func TestDefaultDeniedPaths_HonorAgentEnv(t *testing.T) {
 	t.Setenv("PI_CODING_AGENT_DIR", pi)
 	t.Setenv("XDG_CONFIG_HOME", xdg)
 	t.Setenv("OPENCODE_CONFIG_DIR", oc)
+	t.Setenv("CRUSH_GLOBAL_CONFIG", cr)
 	read := deniedPathStrings(DefaultDeniedReadPaths())
 	for _, want := range []string{cc + "/.claude.json", cc + "/.credentials.json", cx + "/auth.json", gk + "/auth.json", gk + "/mcp_credentials.json", pi + "/auth.json", pi + "/mcp-auth.json", xdg + "/gh"} {
 		if !slices.Contains(read, want) {
@@ -271,10 +272,13 @@ func TestDefaultDeniedPaths_HonorAgentEnv(t *testing.T) {
 		}
 	}
 	write := deniedPathStrings(DefaultDeniedWritePaths())
-	for _, want := range []string{cc + "/settings.json", cx + "/config.toml", cx + "/hooks.json", gk + "/config.toml", gk + "/hooks", gk + "/disabled-hooks", gk + "/rules", xdg + "/opencode/opencode.json", xdg + "/opencode/plugins", xdg + "/opencode/agents", xdg + "/opencode/tools", oc + "/opencode.json", oc + "/AGENTS.md", oc + "/plugins", pi, xdg + "/crush/crushrc", xdg + "/git/config"} {
+	for _, want := range []string{cc + "/settings.json", cx + "/config.toml", cx + "/hooks.json", gk + "/config.toml", gk + "/hooks", gk + "/disabled-hooks", gk + "/rules", xdg + "/opencode/opencode.json", xdg + "/opencode/plugins", xdg + "/opencode/agents", xdg + "/opencode/tools", oc + "/opencode.json", oc + "/AGENTS.md", oc + "/plugins", pi, xdg + "/crush/crushrc", cr + "/crushrc", cr + "/crush.json", xdg + "/git/config"} {
 		if !slices.Contains(write, want) {
 			t.Errorf("write-denied defaults missing %s: %v", want, write)
 		}
+	}
+	if dirs := AgentConfigDirs(); !slices.Contains(dirs, cr) || !slices.Contains(dirs, filepath.Join(xdg, "crush")) {
+		t.Errorf("AgentConfigDirs lacks a Crush directory: %v", dirs)
 	}
 }
 
