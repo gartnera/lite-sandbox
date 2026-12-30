@@ -139,7 +139,12 @@ var agentTraitTable = map[hook.Agent]agentTraits{
 		isSandboxBashTool: func(event *hook.Event, _ hookOptions) bool {
 			return event.ToolName == piMCPToolPrefix+"bash"
 		},
-		shellRedirect: func(event *hook.Event, _ hookOptions) string {
+		shellRedirect: func(event *hook.Event, opts hookOptions) string {
+			if event.Agents().Has(hook.AgentOpencode) {
+				// An event carrying opencode's marker too names opencode's
+				// tool, as the redirect always has.
+				return opencodeShellRedirect(event, opts)
+			}
 			if event.ToolName == hook.PiToolPowerShell {
 				return "Use the " + piMCPToolPrefix + "bash tool instead (it runs bash, not PowerShell)."
 			}
@@ -160,10 +165,7 @@ var agentTraitTable = map[hook.Agent]agentTraits{
 		isSandboxBashTool: func(event *hook.Event, _ hookOptions) bool {
 			return event.ToolName == opencodeMCPToolPrefix+"bash"
 		},
-		shellRedirect: func(*hook.Event, hookOptions) string {
-			return "Use the `bash` tool of the `lite-sandbox` MCP server instead " +
-				"(in Code Mode, call `tools[\"lite-sandbox\"].bash({ command })` from `execute`)."
-		},
+		shellRedirect: opencodeShellRedirect,
 	},
 	hook.AgentAntigravity: {
 		redirectShell:     alwaysRedirect,
@@ -290,6 +292,12 @@ func claudeShellRedirect(event *hook.Event, opts hookOptions) string {
 			"read the output file it names to follow progress."
 	}
 	return "Use the " + tool + " tool instead."
+}
+
+// opencodeShellRedirect points opencode's shell at the sandbox's bash tool.
+func opencodeShellRedirect(*hook.Event, hookOptions) string {
+	return "Use the `bash` tool of the `lite-sandbox` MCP server instead " +
+		"(in Code Mode, call `tools[\"lite-sandbox\"].bash({ command })` from `execute`)."
 }
 
 // grokShellRedirect is Grok Build's whole denial of a built-in shell tool:

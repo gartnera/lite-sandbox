@@ -22,6 +22,9 @@ const (
 	AgentPi
 	AgentOpencode
 	AgentAntigravity
+
+	// numAgents follows the last agent; add new agents above it.
+	numAgents
 )
 
 // Agents lists every agent classification can produce, in AgentSet's

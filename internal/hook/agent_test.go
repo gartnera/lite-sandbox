@@ -2,6 +2,7 @@ package hook
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -41,6 +42,23 @@ func TestAgentClassification(t *testing.T) {
 		if got := tc.event.Agents().List(); !reflect.DeepEqual(got, tc.all) {
 			t.Errorf("%s: Agents() = %v, want %v", tc.name, got, tc.all)
 		}
+	}
+}
+
+// TestAgentListsComplete checks every Agent constant after AgentUnknown is in
+// Agents (which Agents().List, the combination of markers, and the row tests
+// iterate) and in agentPrecedence.
+func TestAgentListsComplete(t *testing.T) {
+	for a := AgentUnknown + 1; a < numAgents; a++ {
+		if !slices.Contains(Agents, a) || !slices.Contains(agentPrecedence, a) {
+			t.Errorf("%v missing from Agents or agentPrecedence", a)
+		}
+		if a.String() == AgentUnknown.String() {
+			t.Errorf("Agent %d has no name", a)
+		}
+	}
+	if len(Agents) != int(numAgents)-1 || len(agentPrecedence) != int(numAgents)-1 {
+		t.Errorf("Agents or agentPrecedence lists an agent twice")
 	}
 }
 
