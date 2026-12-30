@@ -1,0 +1,1248 @@
+allowlist lbe=false approved=false hook        "frobnicate x"                     REFUSED static/command_denylist!
+allowlist lbe=false approved=false hook-static "frobnicate x"                     REFUSED static/command_denylist!
+allowlist lbe=false approved=false exec        "frobnicate x"                     REFUSED static/command_denylist!
+allowlist lbe=false approved=false dynamic     "frobnicate x"                     REFUSED runtime/command_denylist!
+allowlist lbe=false approved=false hook        "ls secret"                        REFUSED static/command_denylist!
+allowlist lbe=false approved=false hook-static "ls secret"                        REFUSED static/command_denylist!
+allowlist lbe=false approved=false exec        "ls secret"                        REFUSED static/command_denylist!
+allowlist lbe=false approved=false dynamic     "ls secret"                        REFUSED runtime/command_denylist!
+allowlist lbe=false approved=false hook        "ls"                               - none
+allowlist lbe=false approved=false hook-static "ls"                               - none
+allowlist lbe=false approved=false exec        "ls"                               - none
+allowlist lbe=false approved=false dynamic     "ls"                               - none
+allowlist lbe=false approved=false hook        "unknowncmd"                       REFUSED static/command_whitelist!
+allowlist lbe=false approved=false hook-static "unknowncmd"                       REFUSED static/command_whitelist!
+allowlist lbe=false approved=false exec        "unknowncmd"                       REFUSED static/command_whitelist!
+allowlist lbe=false approved=false dynamic     "unknowncmd"                       REFUSED runtime/command_whitelist!
+allowlist lbe=false approved=false hook        "asker"                            REFUSED static/command_ask!
+allowlist lbe=false approved=false hook-static "asker"                            REFUSED static/command_ask!
+allowlist lbe=false approved=false exec        "asker"                            REFUSED static/command_ask!
+allowlist lbe=false approved=false dynamic     "asker"                            REFUSED runtime/command_ask!
+allowlist lbe=false approved=false hook        "cat f"                            REFUSED static/command_ask!
+allowlist lbe=false approved=false hook-static "cat f"                            REFUSED static/command_ask!
+allowlist lbe=false approved=false exec        "cat f"                            REFUSED static/command_ask!
+allowlist lbe=false approved=false dynamic     "cat f"                            REFUSED runtime/command_ask!
+allowlist lbe=false approved=false hook        "both x"                           REFUSED static/command_denylist!
+allowlist lbe=false approved=false hook-static "both x"                           REFUSED static/command_denylist!
+allowlist lbe=false approved=false exec        "both x"                           REFUSED static/command_denylist!
+allowlist lbe=false approved=false dynamic     "both x"                           REFUSED runtime/command_denylist!
+allowlist lbe=false approved=false hook        "zzfvm x"                          - none
+allowlist lbe=false approved=false hook-static "zzfvm x"                          - none
+allowlist lbe=false approved=false exec        "zzfvm x"                          - none
+allowlist lbe=false approved=false dynamic     "zzfvm x"                          - none
+allowlist lbe=false approved=false hook        "zzpnpx prettier ."                - none
+allowlist lbe=false approved=false hook-static "zzpnpx prettier ."                - none
+allowlist lbe=false approved=false exec        "zzpnpx prettier ."                - none
+allowlist lbe=false approved=false dynamic     "zzpnpx prettier ."                - none
+allowlist lbe=false approved=false hook        "zzpnpx eslint ."                  REFUSED static/command_whitelist!
+allowlist lbe=false approved=false hook-static "zzpnpx eslint ."                  REFUSED static/command_whitelist!
+allowlist lbe=false approved=false exec        "zzpnpx eslint ."                  REFUSED static/command_whitelist!
+allowlist lbe=false approved=false dynamic     "zzpnpx eslint ."                  REFUSED runtime/command_whitelist!
+allowlist lbe=false approved=false hook        "zzpnpx"                           - none
+allowlist lbe=false approved=false hook-static "zzpnpx"                           - none
+allowlist lbe=false approved=false exec        "zzpnpx"                           - none
+allowlist lbe=false approved=false dynamic     "zzpnpx"                           - none
+allowlist lbe=false approved=false hook        "./run.sh"                         REFUSED static/local_binary!
+allowlist lbe=false approved=false hook-static "./run.sh"                         REFUSED static/local_binary!
+allowlist lbe=false approved=false exec        "./run.sh"                         REFUSED static/local_binary!
+allowlist lbe=false approved=false dynamic     "./run.sh"                         REFUSED runtime/local_binary!
+allowlist lbe=false approved=false hook        "./allowed.sh"                     - none
+allowlist lbe=false approved=false hook-static "./allowed.sh"                     - none
+allowlist lbe=false approved=false exec        "./allowed.sh"                     - none
+allowlist lbe=false approved=false dynamic     "./allowed.sh"                     - none
+allowlist lbe=false approved=false hook        "./gradlew build"                  REFUSED static/local_binary!
+allowlist lbe=false approved=false hook-static "./gradlew build"                  REFUSED static/local_binary!
+allowlist lbe=false approved=false exec        "./gradlew build"                  REFUSED static/local_binary!
+allowlist lbe=false approved=false dynamic     "./gradlew build"                  REFUSED runtime/local_binary!
+allowlist lbe=false approved=false hook        "./gradlew clean"                  REFUSED static/local_binary!
+allowlist lbe=false approved=false hook-static "./gradlew clean"                  REFUSED static/local_binary!
+allowlist lbe=false approved=false exec        "./gradlew clean"                  REFUSED static/local_binary!
+allowlist lbe=false approved=false dynamic     "./gradlew clean"                  REFUSED runtime/local_binary!
+allowlist lbe=false approved=false hook        "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+allowlist lbe=false approved=false hook-static "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+allowlist lbe=false approved=false exec        "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+allowlist lbe=false approved=false dynamic     "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+allowlist lbe=false approved=false hook        "pkill -0 nomatch"                 - none
+allowlist lbe=false approved=false hook-static "pkill -0 nomatch"                 REFUSED static/command_whitelist!
+allowlist lbe=false approved=false exec        "pkill -0 nomatch"                 - none
+allowlist lbe=false approved=false dynamic     "pkill -0 nomatch"                 - none
+allowlist lbe=false approved=false hook        "jobs"                             - none
+allowlist lbe=false approved=false hook-static "jobs"                             REFUSED static/command_whitelist!
+allowlist lbe=false approved=false exec        "jobs"                             - none
+allowlist lbe=false approved=false dynamic     "jobs"                             - none
+allowlist lbe=false approved=false hook        "umask"                            - none
+allowlist lbe=false approved=false hook-static "umask"                            REFUSED static/command_whitelist!
+allowlist lbe=false approved=false exec        "umask"                            - none
+allowlist lbe=false approved=false dynamic     "umask"                            - none
+allowlist lbe=false approved=false hook        "shopt"                            REFUSED static/command_whitelist!
+allowlist lbe=false approved=false hook-static "shopt"                            REFUSED static/command_whitelist!
+allowlist lbe=false approved=false exec        "shopt"                            REFUSED static/command_whitelist!
+allowlist lbe=false approved=false dynamic     "shopt"                            REFUSED runtime/command_whitelist!
+allowlist lbe=false approved=false hook        "eval :"                           REFUSED static/command_denylist!
+allowlist lbe=false approved=false hook-static "eval :"                           REFUSED static/command_denylist!
+allowlist lbe=false approved=false exec        "eval :"                           REFUSED static/command_denylist!
+allowlist lbe=false approved=false dynamic     "eval :"                           REFUSED runtime/command_denylist!
+allowlist lbe=false approved=false hook        "builtin eval :"                   - none
+allowlist lbe=false approved=false hook-static "builtin eval :"                   - none
+allowlist lbe=false approved=false exec        "builtin eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=false approved=false dynamic     "builtin eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=false approved=false hook        "command eval :"                   - none
+allowlist lbe=false approved=false hook-static "command eval :"                   - none
+allowlist lbe=false approved=false exec        "command eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=false approved=false dynamic     "command eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=false approved=false hook        "type ls"                          REFUSED static/command_ask!
+allowlist lbe=false approved=false hook-static "type ls"                          REFUSED static/command_ask!
+allowlist lbe=false approved=false exec        "type ls"                          REFUSED static/command_ask!
+allowlist lbe=false approved=false dynamic     "type ls"                          REFUSED runtime/command_ask!
+allowlist lbe=false approved=false hook        "f() { :; }; f"                    - none
+allowlist lbe=false approved=false hook-static "f() { :; }; f"                    - none
+allowlist lbe=false approved=false exec        "f() { :; }; f"                    - none
+allowlist lbe=false approved=false dynamic     "f() { :; }; f"                    - none
+allowlist lbe=false approved=false hook        "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=false approved=false hook-static "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=false approved=false exec        "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=false approved=false dynamic     "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=false approved=true hook        "frobnicate x"                     REFUSED static/command_denylist!
+allowlist lbe=false approved=true hook-static "frobnicate x"                     REFUSED static/command_denylist!
+allowlist lbe=false approved=true exec        "frobnicate x"                     REFUSED static/command_denylist!
+allowlist lbe=false approved=true dynamic     "frobnicate x"                     REFUSED runtime/command_denylist!
+allowlist lbe=false approved=true hook        "ls secret"                        REFUSED static/command_denylist!
+allowlist lbe=false approved=true hook-static "ls secret"                        REFUSED static/command_denylist!
+allowlist lbe=false approved=true exec        "ls secret"                        REFUSED static/command_denylist!
+allowlist lbe=false approved=true dynamic     "ls secret"                        REFUSED runtime/command_denylist!
+allowlist lbe=false approved=true hook        "ls"                               - none
+allowlist lbe=false approved=true hook-static "ls"                               - none
+allowlist lbe=false approved=true exec        "ls"                               - none
+allowlist lbe=false approved=true dynamic     "ls"                               - none
+allowlist lbe=false approved=true hook        "unknowncmd"                       REFUSED static/command_whitelist!
+allowlist lbe=false approved=true hook-static "unknowncmd"                       REFUSED static/command_whitelist!
+allowlist lbe=false approved=true exec        "unknowncmd"                       REFUSED static/command_whitelist!
+allowlist lbe=false approved=true dynamic     "unknowncmd"                       REFUSED runtime/command_whitelist!
+allowlist lbe=false approved=true hook        "asker"                            - none
+allowlist lbe=false approved=true hook-static "asker"                            - none
+allowlist lbe=false approved=true exec        "asker"                            - none
+allowlist lbe=false approved=true dynamic     "asker"                            - none
+allowlist lbe=false approved=true hook        "cat f"                            - none
+allowlist lbe=false approved=true hook-static "cat f"                            - none
+allowlist lbe=false approved=true exec        "cat f"                            - none
+allowlist lbe=false approved=true dynamic     "cat f"                            - none
+allowlist lbe=false approved=true hook        "both x"                           REFUSED static/command_denylist!
+allowlist lbe=false approved=true hook-static "both x"                           REFUSED static/command_denylist!
+allowlist lbe=false approved=true exec        "both x"                           REFUSED static/command_denylist!
+allowlist lbe=false approved=true dynamic     "both x"                           REFUSED runtime/command_denylist!
+allowlist lbe=false approved=true hook        "zzfvm x"                          - none
+allowlist lbe=false approved=true hook-static "zzfvm x"                          - none
+allowlist lbe=false approved=true exec        "zzfvm x"                          - none
+allowlist lbe=false approved=true dynamic     "zzfvm x"                          - none
+allowlist lbe=false approved=true hook        "zzpnpx prettier ."                - none
+allowlist lbe=false approved=true hook-static "zzpnpx prettier ."                - none
+allowlist lbe=false approved=true exec        "zzpnpx prettier ."                - none
+allowlist lbe=false approved=true dynamic     "zzpnpx prettier ."                - none
+allowlist lbe=false approved=true hook        "zzpnpx eslint ."                  REFUSED static/command_whitelist!
+allowlist lbe=false approved=true hook-static "zzpnpx eslint ."                  REFUSED static/command_whitelist!
+allowlist lbe=false approved=true exec        "zzpnpx eslint ."                  REFUSED static/command_whitelist!
+allowlist lbe=false approved=true dynamic     "zzpnpx eslint ."                  REFUSED runtime/command_whitelist!
+allowlist lbe=false approved=true hook        "zzpnpx"                           - none
+allowlist lbe=false approved=true hook-static "zzpnpx"                           - none
+allowlist lbe=false approved=true exec        "zzpnpx"                           - none
+allowlist lbe=false approved=true dynamic     "zzpnpx"                           - none
+allowlist lbe=false approved=true hook        "./run.sh"                         REFUSED static/local_binary!
+allowlist lbe=false approved=true hook-static "./run.sh"                         REFUSED static/local_binary!
+allowlist lbe=false approved=true exec        "./run.sh"                         REFUSED static/local_binary!
+allowlist lbe=false approved=true dynamic     "./run.sh"                         REFUSED runtime/local_binary!
+allowlist lbe=false approved=true hook        "./allowed.sh"                     - none
+allowlist lbe=false approved=true hook-static "./allowed.sh"                     - none
+allowlist lbe=false approved=true exec        "./allowed.sh"                     - none
+allowlist lbe=false approved=true dynamic     "./allowed.sh"                     - none
+allowlist lbe=false approved=true hook        "./gradlew build"                  REFUSED static/local_binary!
+allowlist lbe=false approved=true hook-static "./gradlew build"                  REFUSED static/local_binary!
+allowlist lbe=false approved=true exec        "./gradlew build"                  REFUSED static/local_binary!
+allowlist lbe=false approved=true dynamic     "./gradlew build"                  REFUSED runtime/local_binary!
+allowlist lbe=false approved=true hook        "./gradlew clean"                  REFUSED static/local_binary!
+allowlist lbe=false approved=true hook-static "./gradlew clean"                  REFUSED static/local_binary!
+allowlist lbe=false approved=true exec        "./gradlew clean"                  REFUSED static/local_binary!
+allowlist lbe=false approved=true dynamic     "./gradlew clean"                  REFUSED runtime/local_binary!
+allowlist lbe=false approved=true hook        "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist,static/local_binary
+allowlist lbe=false approved=true hook-static "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist,static/local_binary
+allowlist lbe=false approved=true exec        "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_whitelist,static/local_binary,static/command_denylist,static/command_whitelist,static/command_ask!
+allowlist lbe=false approved=true dynamic     "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+allowlist lbe=false approved=true hook        "pkill -0 nomatch"                 - none
+allowlist lbe=false approved=true hook-static "pkill -0 nomatch"                 REFUSED static/command_whitelist!
+allowlist lbe=false approved=true exec        "pkill -0 nomatch"                 - none
+allowlist lbe=false approved=true dynamic     "pkill -0 nomatch"                 - none
+allowlist lbe=false approved=true hook        "jobs"                             - none
+allowlist lbe=false approved=true hook-static "jobs"                             REFUSED static/command_whitelist!
+allowlist lbe=false approved=true exec        "jobs"                             - none
+allowlist lbe=false approved=true dynamic     "jobs"                             - none
+allowlist lbe=false approved=true hook        "umask"                            - none
+allowlist lbe=false approved=true hook-static "umask"                            REFUSED static/command_whitelist!
+allowlist lbe=false approved=true exec        "umask"                            - none
+allowlist lbe=false approved=true dynamic     "umask"                            - none
+allowlist lbe=false approved=true hook        "shopt"                            REFUSED static/command_whitelist!
+allowlist lbe=false approved=true hook-static "shopt"                            REFUSED static/command_whitelist!
+allowlist lbe=false approved=true exec        "shopt"                            REFUSED static/command_whitelist!
+allowlist lbe=false approved=true dynamic     "shopt"                            REFUSED runtime/command_whitelist!
+allowlist lbe=false approved=true hook        "eval :"                           REFUSED static/command_denylist!
+allowlist lbe=false approved=true hook-static "eval :"                           REFUSED static/command_denylist!
+allowlist lbe=false approved=true exec        "eval :"                           REFUSED static/command_denylist!
+allowlist lbe=false approved=true dynamic     "eval :"                           REFUSED runtime/command_denylist!
+allowlist lbe=false approved=true hook        "builtin eval :"                   - none
+allowlist lbe=false approved=true hook-static "builtin eval :"                   - none
+allowlist lbe=false approved=true exec        "builtin eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=false approved=true dynamic     "builtin eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=false approved=true hook        "command eval :"                   - none
+allowlist lbe=false approved=true hook-static "command eval :"                   - none
+allowlist lbe=false approved=true exec        "command eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=false approved=true dynamic     "command eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=false approved=true hook        "type ls"                          - none
+allowlist lbe=false approved=true hook-static "type ls"                          - none
+allowlist lbe=false approved=true exec        "type ls"                          - none
+allowlist lbe=false approved=true dynamic     "type ls"                          - none
+allowlist lbe=false approved=true hook        "f() { :; }; f"                    - none
+allowlist lbe=false approved=true hook-static "f() { :; }; f"                    - none
+allowlist lbe=false approved=true exec        "f() { :; }; f"                    - none
+allowlist lbe=false approved=true dynamic     "f() { :; }; f"                    - none
+allowlist lbe=false approved=true hook        "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=false approved=true hook-static "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=false approved=true exec        "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=false approved=true dynamic     "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=true approved=false hook        "frobnicate x"                     REFUSED static/command_denylist!
+allowlist lbe=true approved=false hook-static "frobnicate x"                     REFUSED static/command_denylist!
+allowlist lbe=true approved=false exec        "frobnicate x"                     REFUSED static/command_denylist!
+allowlist lbe=true approved=false dynamic     "frobnicate x"                     REFUSED runtime/command_denylist!
+allowlist lbe=true approved=false hook        "ls secret"                        REFUSED static/command_denylist!
+allowlist lbe=true approved=false hook-static "ls secret"                        REFUSED static/command_denylist!
+allowlist lbe=true approved=false exec        "ls secret"                        REFUSED static/command_denylist!
+allowlist lbe=true approved=false dynamic     "ls secret"                        REFUSED runtime/command_denylist!
+allowlist lbe=true approved=false hook        "ls"                               - none
+allowlist lbe=true approved=false hook-static "ls"                               - none
+allowlist lbe=true approved=false exec        "ls"                               - none
+allowlist lbe=true approved=false dynamic     "ls"                               - none
+allowlist lbe=true approved=false hook        "unknowncmd"                       REFUSED static/command_whitelist!
+allowlist lbe=true approved=false hook-static "unknowncmd"                       REFUSED static/command_whitelist!
+allowlist lbe=true approved=false exec        "unknowncmd"                       REFUSED static/command_whitelist!
+allowlist lbe=true approved=false dynamic     "unknowncmd"                       REFUSED runtime/command_whitelist!
+allowlist lbe=true approved=false hook        "asker"                            REFUSED static/command_ask!
+allowlist lbe=true approved=false hook-static "asker"                            REFUSED static/command_ask!
+allowlist lbe=true approved=false exec        "asker"                            REFUSED static/command_ask!
+allowlist lbe=true approved=false dynamic     "asker"                            REFUSED runtime/command_ask!
+allowlist lbe=true approved=false hook        "cat f"                            REFUSED static/command_ask!
+allowlist lbe=true approved=false hook-static "cat f"                            REFUSED static/command_ask!
+allowlist lbe=true approved=false exec        "cat f"                            REFUSED static/command_ask!
+allowlist lbe=true approved=false dynamic     "cat f"                            REFUSED runtime/command_ask!
+allowlist lbe=true approved=false hook        "both x"                           REFUSED static/command_denylist!
+allowlist lbe=true approved=false hook-static "both x"                           REFUSED static/command_denylist!
+allowlist lbe=true approved=false exec        "both x"                           REFUSED static/command_denylist!
+allowlist lbe=true approved=false dynamic     "both x"                           REFUSED runtime/command_denylist!
+allowlist lbe=true approved=false hook        "zzfvm x"                          - none
+allowlist lbe=true approved=false hook-static "zzfvm x"                          - none
+allowlist lbe=true approved=false exec        "zzfvm x"                          - none
+allowlist lbe=true approved=false dynamic     "zzfvm x"                          - none
+allowlist lbe=true approved=false hook        "zzpnpx prettier ."                - none
+allowlist lbe=true approved=false hook-static "zzpnpx prettier ."                - none
+allowlist lbe=true approved=false exec        "zzpnpx prettier ."                - none
+allowlist lbe=true approved=false dynamic     "zzpnpx prettier ."                - none
+allowlist lbe=true approved=false hook        "zzpnpx eslint ."                  REFUSED static/command_whitelist!
+allowlist lbe=true approved=false hook-static "zzpnpx eslint ."                  REFUSED static/command_whitelist!
+allowlist lbe=true approved=false exec        "zzpnpx eslint ."                  REFUSED static/command_whitelist!
+allowlist lbe=true approved=false dynamic     "zzpnpx eslint ."                  REFUSED runtime/command_whitelist!
+allowlist lbe=true approved=false hook        "zzpnpx"                           - none
+allowlist lbe=true approved=false hook-static "zzpnpx"                           - none
+allowlist lbe=true approved=false exec        "zzpnpx"                           - none
+allowlist lbe=true approved=false dynamic     "zzpnpx"                           - none
+allowlist lbe=true approved=false hook        "./run.sh"                         - none
+allowlist lbe=true approved=false hook-static "./run.sh"                         - none
+allowlist lbe=true approved=false exec        "./run.sh"                         - none
+allowlist lbe=true approved=false dynamic     "./run.sh"                         - none
+allowlist lbe=true approved=false hook        "./allowed.sh"                     - none
+allowlist lbe=true approved=false hook-static "./allowed.sh"                     - none
+allowlist lbe=true approved=false exec        "./allowed.sh"                     - none
+allowlist lbe=true approved=false dynamic     "./allowed.sh"                     - none
+allowlist lbe=true approved=false hook        "./gradlew build"                  - none
+allowlist lbe=true approved=false hook-static "./gradlew build"                  - none
+allowlist lbe=true approved=false exec        "./gradlew build"                  - none
+allowlist lbe=true approved=false dynamic     "./gradlew build"                  - none
+allowlist lbe=true approved=false hook        "./gradlew clean"                  - none
+allowlist lbe=true approved=false hook-static "./gradlew clean"                  - none
+allowlist lbe=true approved=false exec        "./gradlew clean"                  - none
+allowlist lbe=true approved=false dynamic     "./gradlew clean"                  - none
+allowlist lbe=true approved=false hook        "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+allowlist lbe=true approved=false hook-static "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+allowlist lbe=true approved=false exec        "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+allowlist lbe=true approved=false dynamic     "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+allowlist lbe=true approved=false hook        "pkill -0 nomatch"                 - none
+allowlist lbe=true approved=false hook-static "pkill -0 nomatch"                 REFUSED static/command_whitelist!
+allowlist lbe=true approved=false exec        "pkill -0 nomatch"                 - none
+allowlist lbe=true approved=false dynamic     "pkill -0 nomatch"                 - none
+allowlist lbe=true approved=false hook        "jobs"                             - none
+allowlist lbe=true approved=false hook-static "jobs"                             REFUSED static/command_whitelist!
+allowlist lbe=true approved=false exec        "jobs"                             - none
+allowlist lbe=true approved=false dynamic     "jobs"                             - none
+allowlist lbe=true approved=false hook        "umask"                            - none
+allowlist lbe=true approved=false hook-static "umask"                            REFUSED static/command_whitelist!
+allowlist lbe=true approved=false exec        "umask"                            - none
+allowlist lbe=true approved=false dynamic     "umask"                            - none
+allowlist lbe=true approved=false hook        "shopt"                            REFUSED static/command_whitelist!
+allowlist lbe=true approved=false hook-static "shopt"                            REFUSED static/command_whitelist!
+allowlist lbe=true approved=false exec        "shopt"                            REFUSED static/command_whitelist!
+allowlist lbe=true approved=false dynamic     "shopt"                            REFUSED runtime/command_whitelist!
+allowlist lbe=true approved=false hook        "eval :"                           REFUSED static/command_denylist!
+allowlist lbe=true approved=false hook-static "eval :"                           REFUSED static/command_denylist!
+allowlist lbe=true approved=false exec        "eval :"                           REFUSED static/command_denylist!
+allowlist lbe=true approved=false dynamic     "eval :"                           REFUSED runtime/command_denylist!
+allowlist lbe=true approved=false hook        "builtin eval :"                   - none
+allowlist lbe=true approved=false hook-static "builtin eval :"                   - none
+allowlist lbe=true approved=false exec        "builtin eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=true approved=false dynamic     "builtin eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=true approved=false hook        "command eval :"                   - none
+allowlist lbe=true approved=false hook-static "command eval :"                   - none
+allowlist lbe=true approved=false exec        "command eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=true approved=false dynamic     "command eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=true approved=false hook        "type ls"                          REFUSED static/command_ask!
+allowlist lbe=true approved=false hook-static "type ls"                          REFUSED static/command_ask!
+allowlist lbe=true approved=false exec        "type ls"                          REFUSED static/command_ask!
+allowlist lbe=true approved=false dynamic     "type ls"                          REFUSED runtime/command_ask!
+allowlist lbe=true approved=false hook        "f() { :; }; f"                    - none
+allowlist lbe=true approved=false hook-static "f() { :; }; f"                    - none
+allowlist lbe=true approved=false exec        "f() { :; }; f"                    - none
+allowlist lbe=true approved=false dynamic     "f() { :; }; f"                    - none
+allowlist lbe=true approved=false hook        "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=true approved=false hook-static "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=true approved=false exec        "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=true approved=false dynamic     "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=true approved=true hook        "frobnicate x"                     REFUSED static/command_denylist!
+allowlist lbe=true approved=true hook-static "frobnicate x"                     REFUSED static/command_denylist!
+allowlist lbe=true approved=true exec        "frobnicate x"                     REFUSED static/command_denylist!
+allowlist lbe=true approved=true dynamic     "frobnicate x"                     REFUSED runtime/command_denylist!
+allowlist lbe=true approved=true hook        "ls secret"                        REFUSED static/command_denylist!
+allowlist lbe=true approved=true hook-static "ls secret"                        REFUSED static/command_denylist!
+allowlist lbe=true approved=true exec        "ls secret"                        REFUSED static/command_denylist!
+allowlist lbe=true approved=true dynamic     "ls secret"                        REFUSED runtime/command_denylist!
+allowlist lbe=true approved=true hook        "ls"                               - none
+allowlist lbe=true approved=true hook-static "ls"                               - none
+allowlist lbe=true approved=true exec        "ls"                               - none
+allowlist lbe=true approved=true dynamic     "ls"                               - none
+allowlist lbe=true approved=true hook        "unknowncmd"                       REFUSED static/command_whitelist!
+allowlist lbe=true approved=true hook-static "unknowncmd"                       REFUSED static/command_whitelist!
+allowlist lbe=true approved=true exec        "unknowncmd"                       REFUSED static/command_whitelist!
+allowlist lbe=true approved=true dynamic     "unknowncmd"                       REFUSED runtime/command_whitelist!
+allowlist lbe=true approved=true hook        "asker"                            - none
+allowlist lbe=true approved=true hook-static "asker"                            - none
+allowlist lbe=true approved=true exec        "asker"                            - none
+allowlist lbe=true approved=true dynamic     "asker"                            - none
+allowlist lbe=true approved=true hook        "cat f"                            - none
+allowlist lbe=true approved=true hook-static "cat f"                            - none
+allowlist lbe=true approved=true exec        "cat f"                            - none
+allowlist lbe=true approved=true dynamic     "cat f"                            - none
+allowlist lbe=true approved=true hook        "both x"                           REFUSED static/command_denylist!
+allowlist lbe=true approved=true hook-static "both x"                           REFUSED static/command_denylist!
+allowlist lbe=true approved=true exec        "both x"                           REFUSED static/command_denylist!
+allowlist lbe=true approved=true dynamic     "both x"                           REFUSED runtime/command_denylist!
+allowlist lbe=true approved=true hook        "zzfvm x"                          - none
+allowlist lbe=true approved=true hook-static "zzfvm x"                          - none
+allowlist lbe=true approved=true exec        "zzfvm x"                          - none
+allowlist lbe=true approved=true dynamic     "zzfvm x"                          - none
+allowlist lbe=true approved=true hook        "zzpnpx prettier ."                - none
+allowlist lbe=true approved=true hook-static "zzpnpx prettier ."                - none
+allowlist lbe=true approved=true exec        "zzpnpx prettier ."                - none
+allowlist lbe=true approved=true dynamic     "zzpnpx prettier ."                - none
+allowlist lbe=true approved=true hook        "zzpnpx eslint ."                  REFUSED static/command_whitelist!
+allowlist lbe=true approved=true hook-static "zzpnpx eslint ."                  REFUSED static/command_whitelist!
+allowlist lbe=true approved=true exec        "zzpnpx eslint ."                  REFUSED static/command_whitelist!
+allowlist lbe=true approved=true dynamic     "zzpnpx eslint ."                  REFUSED runtime/command_whitelist!
+allowlist lbe=true approved=true hook        "zzpnpx"                           - none
+allowlist lbe=true approved=true hook-static "zzpnpx"                           - none
+allowlist lbe=true approved=true exec        "zzpnpx"                           - none
+allowlist lbe=true approved=true dynamic     "zzpnpx"                           - none
+allowlist lbe=true approved=true hook        "./run.sh"                         - none
+allowlist lbe=true approved=true hook-static "./run.sh"                         - none
+allowlist lbe=true approved=true exec        "./run.sh"                         - none
+allowlist lbe=true approved=true dynamic     "./run.sh"                         - none
+allowlist lbe=true approved=true hook        "./allowed.sh"                     - none
+allowlist lbe=true approved=true hook-static "./allowed.sh"                     - none
+allowlist lbe=true approved=true exec        "./allowed.sh"                     - none
+allowlist lbe=true approved=true dynamic     "./allowed.sh"                     - none
+allowlist lbe=true approved=true hook        "./gradlew build"                  - none
+allowlist lbe=true approved=true hook-static "./gradlew build"                  - none
+allowlist lbe=true approved=true exec        "./gradlew build"                  - none
+allowlist lbe=true approved=true dynamic     "./gradlew build"                  - none
+allowlist lbe=true approved=true hook        "./gradlew clean"                  - none
+allowlist lbe=true approved=true hook-static "./gradlew clean"                  - none
+allowlist lbe=true approved=true exec        "./gradlew clean"                  - none
+allowlist lbe=true approved=true dynamic     "./gradlew clean"                  - none
+allowlist lbe=true approved=true hook        "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist
+allowlist lbe=true approved=true hook-static "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist
+allowlist lbe=true approved=true exec        "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_whitelist,static/command_denylist,static/command_whitelist,static/command_ask!
+allowlist lbe=true approved=true dynamic     "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+allowlist lbe=true approved=true hook        "pkill -0 nomatch"                 - none
+allowlist lbe=true approved=true hook-static "pkill -0 nomatch"                 REFUSED static/command_whitelist!
+allowlist lbe=true approved=true exec        "pkill -0 nomatch"                 - none
+allowlist lbe=true approved=true dynamic     "pkill -0 nomatch"                 - none
+allowlist lbe=true approved=true hook        "jobs"                             - none
+allowlist lbe=true approved=true hook-static "jobs"                             REFUSED static/command_whitelist!
+allowlist lbe=true approved=true exec        "jobs"                             - none
+allowlist lbe=true approved=true dynamic     "jobs"                             - none
+allowlist lbe=true approved=true hook        "umask"                            - none
+allowlist lbe=true approved=true hook-static "umask"                            REFUSED static/command_whitelist!
+allowlist lbe=true approved=true exec        "umask"                            - none
+allowlist lbe=true approved=true dynamic     "umask"                            - none
+allowlist lbe=true approved=true hook        "shopt"                            REFUSED static/command_whitelist!
+allowlist lbe=true approved=true hook-static "shopt"                            REFUSED static/command_whitelist!
+allowlist lbe=true approved=true exec        "shopt"                            REFUSED static/command_whitelist!
+allowlist lbe=true approved=true dynamic     "shopt"                            REFUSED runtime/command_whitelist!
+allowlist lbe=true approved=true hook        "eval :"                           REFUSED static/command_denylist!
+allowlist lbe=true approved=true hook-static "eval :"                           REFUSED static/command_denylist!
+allowlist lbe=true approved=true exec        "eval :"                           REFUSED static/command_denylist!
+allowlist lbe=true approved=true dynamic     "eval :"                           REFUSED runtime/command_denylist!
+allowlist lbe=true approved=true hook        "builtin eval :"                   - none
+allowlist lbe=true approved=true hook-static "builtin eval :"                   - none
+allowlist lbe=true approved=true exec        "builtin eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=true approved=true dynamic     "builtin eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=true approved=true hook        "command eval :"                   - none
+allowlist lbe=true approved=true hook-static "command eval :"                   - none
+allowlist lbe=true approved=true exec        "command eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=true approved=true dynamic     "command eval :"                   REFUSED runtime/command_denylist!
+allowlist lbe=true approved=true hook        "type ls"                          - none
+allowlist lbe=true approved=true hook-static "type ls"                          - none
+allowlist lbe=true approved=true exec        "type ls"                          - none
+allowlist lbe=true approved=true dynamic     "type ls"                          - none
+allowlist lbe=true approved=true hook        "f() { :; }; f"                    - none
+allowlist lbe=true approved=true hook-static "f() { :; }; f"                    - none
+allowlist lbe=true approved=true exec        "f() { :; }; f"                    - none
+allowlist lbe=true approved=true dynamic     "f() { :; }; f"                    - none
+allowlist lbe=true approved=true hook        "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=true approved=true hook-static "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=true approved=true exec        "unknowncmd() { :; }; unknowncmd"  - none
+allowlist lbe=true approved=true dynamic     "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=false approved=false hook        "frobnicate x"                     REFUSED static/command_denylist!
+denylist lbe=false approved=false hook-static "frobnicate x"                     REFUSED static/command_denylist!
+denylist lbe=false approved=false exec        "frobnicate x"                     REFUSED static/command_denylist!
+denylist lbe=false approved=false dynamic     "frobnicate x"                     REFUSED runtime/command_denylist!
+denylist lbe=false approved=false hook        "ls secret"                        REFUSED static/command_denylist!
+denylist lbe=false approved=false hook-static "ls secret"                        REFUSED static/command_denylist!
+denylist lbe=false approved=false exec        "ls secret"                        REFUSED static/command_denylist!
+denylist lbe=false approved=false dynamic     "ls secret"                        REFUSED runtime/command_denylist!
+denylist lbe=false approved=false hook        "ls"                               - none
+denylist lbe=false approved=false hook-static "ls"                               - none
+denylist lbe=false approved=false exec        "ls"                               - none
+denylist lbe=false approved=false dynamic     "ls"                               - none
+denylist lbe=false approved=false hook        "unknowncmd"                       - static/command_whitelist
+denylist lbe=false approved=false hook-static "unknowncmd"                       - static/command_whitelist
+denylist lbe=false approved=false exec        "unknowncmd"                       - static/command_whitelist,runtime/command_whitelist
+denylist lbe=false approved=false dynamic     "unknowncmd"                       - runtime/command_whitelist
+denylist lbe=false approved=false hook        "asker"                            REFUSED static/command_ask!
+denylist lbe=false approved=false hook-static "asker"                            REFUSED static/command_ask!
+denylist lbe=false approved=false exec        "asker"                            REFUSED static/command_ask!
+denylist lbe=false approved=false dynamic     "asker"                            REFUSED runtime/command_ask!
+denylist lbe=false approved=false hook        "cat f"                            REFUSED static/command_ask!
+denylist lbe=false approved=false hook-static "cat f"                            REFUSED static/command_ask!
+denylist lbe=false approved=false exec        "cat f"                            REFUSED static/command_ask!
+denylist lbe=false approved=false dynamic     "cat f"                            REFUSED runtime/command_ask!
+denylist lbe=false approved=false hook        "both x"                           REFUSED static/command_denylist!
+denylist lbe=false approved=false hook-static "both x"                           REFUSED static/command_denylist!
+denylist lbe=false approved=false exec        "both x"                           REFUSED static/command_denylist!
+denylist lbe=false approved=false dynamic     "both x"                           REFUSED runtime/command_denylist!
+denylist lbe=false approved=false hook        "zzfvm x"                          - none
+denylist lbe=false approved=false hook-static "zzfvm x"                          - none
+denylist lbe=false approved=false exec        "zzfvm x"                          - none
+denylist lbe=false approved=false dynamic     "zzfvm x"                          - none
+denylist lbe=false approved=false hook        "zzpnpx prettier ."                - none
+denylist lbe=false approved=false hook-static "zzpnpx prettier ."                - none
+denylist lbe=false approved=false exec        "zzpnpx prettier ."                - none
+denylist lbe=false approved=false dynamic     "zzpnpx prettier ."                - none
+denylist lbe=false approved=false hook        "zzpnpx eslint ."                  - static/command_whitelist
+denylist lbe=false approved=false hook-static "zzpnpx eslint ."                  - static/command_whitelist
+denylist lbe=false approved=false exec        "zzpnpx eslint ."                  - static/command_whitelist,runtime/command_whitelist
+denylist lbe=false approved=false dynamic     "zzpnpx eslint ."                  - runtime/command_whitelist
+denylist lbe=false approved=false hook        "zzpnpx"                           - none
+denylist lbe=false approved=false hook-static "zzpnpx"                           - none
+denylist lbe=false approved=false exec        "zzpnpx"                           - none
+denylist lbe=false approved=false dynamic     "zzpnpx"                           - none
+denylist lbe=false approved=false hook        "./run.sh"                         - static/local_binary
+denylist lbe=false approved=false hook-static "./run.sh"                         - static/local_binary
+denylist lbe=false approved=false exec        "./run.sh"                         - static/local_binary,runtime/local_binary
+denylist lbe=false approved=false dynamic     "./run.sh"                         - runtime/local_binary
+denylist lbe=false approved=false hook        "./allowed.sh"                     - none
+denylist lbe=false approved=false hook-static "./allowed.sh"                     - none
+denylist lbe=false approved=false exec        "./allowed.sh"                     - none
+denylist lbe=false approved=false dynamic     "./allowed.sh"                     - none
+denylist lbe=false approved=false hook        "./gradlew build"                  - static/local_binary
+denylist lbe=false approved=false hook-static "./gradlew build"                  - static/local_binary
+denylist lbe=false approved=false exec        "./gradlew build"                  - static/local_binary,runtime/local_binary
+denylist lbe=false approved=false dynamic     "./gradlew build"                  - runtime/local_binary
+denylist lbe=false approved=false hook        "./gradlew clean"                  - static/local_binary
+denylist lbe=false approved=false hook-static "./gradlew clean"                  - static/local_binary
+denylist lbe=false approved=false exec        "./gradlew clean"                  - static/local_binary,runtime/local_binary,runtime/local_binary
+denylist lbe=false approved=false dynamic     "./gradlew clean"                  - runtime/local_binary,runtime/local_binary
+denylist lbe=false approved=false hook        "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+denylist lbe=false approved=false hook-static "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+denylist lbe=false approved=false exec        "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+denylist lbe=false approved=false dynamic     "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+denylist lbe=false approved=false hook        "pkill -0 nomatch"                 - none
+denylist lbe=false approved=false hook-static "pkill -0 nomatch"                 - static/command_whitelist
+denylist lbe=false approved=false exec        "pkill -0 nomatch"                 - none
+denylist lbe=false approved=false dynamic     "pkill -0 nomatch"                 - none
+denylist lbe=false approved=false hook        "jobs"                             - none
+denylist lbe=false approved=false hook-static "jobs"                             - static/command_whitelist
+denylist lbe=false approved=false exec        "jobs"                             - none
+denylist lbe=false approved=false dynamic     "jobs"                             - none
+denylist lbe=false approved=false hook        "umask"                            - none
+denylist lbe=false approved=false hook-static "umask"                            - static/command_whitelist
+denylist lbe=false approved=false exec        "umask"                            - none
+denylist lbe=false approved=false dynamic     "umask"                            - none
+denylist lbe=false approved=false hook        "shopt"                            - static/command_whitelist
+denylist lbe=false approved=false hook-static "shopt"                            - static/command_whitelist
+denylist lbe=false approved=false exec        "shopt"                            - static/command_whitelist,runtime/command_whitelist
+denylist lbe=false approved=false dynamic     "shopt"                            - runtime/command_whitelist
+denylist lbe=false approved=false hook        "eval :"                           REFUSED static/command_denylist!
+denylist lbe=false approved=false hook-static "eval :"                           REFUSED static/command_denylist!
+denylist lbe=false approved=false exec        "eval :"                           REFUSED static/command_denylist!
+denylist lbe=false approved=false dynamic     "eval :"                           REFUSED runtime/command_denylist!
+denylist lbe=false approved=false hook        "builtin eval :"                   - none
+denylist lbe=false approved=false hook-static "builtin eval :"                   - none
+denylist lbe=false approved=false exec        "builtin eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=false approved=false dynamic     "builtin eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=false approved=false hook        "command eval :"                   - none
+denylist lbe=false approved=false hook-static "command eval :"                   - none
+denylist lbe=false approved=false exec        "command eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=false approved=false dynamic     "command eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=false approved=false hook        "type ls"                          REFUSED static/command_ask!
+denylist lbe=false approved=false hook-static "type ls"                          REFUSED static/command_ask!
+denylist lbe=false approved=false exec        "type ls"                          REFUSED static/command_ask!
+denylist lbe=false approved=false dynamic     "type ls"                          REFUSED runtime/command_ask!
+denylist lbe=false approved=false hook        "f() { :; }; f"                    - none
+denylist lbe=false approved=false hook-static "f() { :; }; f"                    - none
+denylist lbe=false approved=false exec        "f() { :; }; f"                    - none
+denylist lbe=false approved=false dynamic     "f() { :; }; f"                    - none
+denylist lbe=false approved=false hook        "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=false approved=false hook-static "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=false approved=false exec        "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=false approved=false dynamic     "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=false approved=true hook        "frobnicate x"                     REFUSED static/command_denylist!
+denylist lbe=false approved=true hook-static "frobnicate x"                     REFUSED static/command_denylist!
+denylist lbe=false approved=true exec        "frobnicate x"                     REFUSED static/command_denylist!
+denylist lbe=false approved=true dynamic     "frobnicate x"                     REFUSED runtime/command_denylist!
+denylist lbe=false approved=true hook        "ls secret"                        REFUSED static/command_denylist!
+denylist lbe=false approved=true hook-static "ls secret"                        REFUSED static/command_denylist!
+denylist lbe=false approved=true exec        "ls secret"                        REFUSED static/command_denylist!
+denylist lbe=false approved=true dynamic     "ls secret"                        REFUSED runtime/command_denylist!
+denylist lbe=false approved=true hook        "ls"                               - none
+denylist lbe=false approved=true hook-static "ls"                               - none
+denylist lbe=false approved=true exec        "ls"                               - none
+denylist lbe=false approved=true dynamic     "ls"                               - none
+denylist lbe=false approved=true hook        "unknowncmd"                       - static/command_whitelist
+denylist lbe=false approved=true hook-static "unknowncmd"                       - static/command_whitelist
+denylist lbe=false approved=true exec        "unknowncmd"                       - static/command_whitelist,runtime/command_whitelist
+denylist lbe=false approved=true dynamic     "unknowncmd"                       - runtime/command_whitelist
+denylist lbe=false approved=true hook        "asker"                            - none
+denylist lbe=false approved=true hook-static "asker"                            - none
+denylist lbe=false approved=true exec        "asker"                            - none
+denylist lbe=false approved=true dynamic     "asker"                            - none
+denylist lbe=false approved=true hook        "cat f"                            - none
+denylist lbe=false approved=true hook-static "cat f"                            - none
+denylist lbe=false approved=true exec        "cat f"                            - none
+denylist lbe=false approved=true dynamic     "cat f"                            - none
+denylist lbe=false approved=true hook        "both x"                           REFUSED static/command_denylist!
+denylist lbe=false approved=true hook-static "both x"                           REFUSED static/command_denylist!
+denylist lbe=false approved=true exec        "both x"                           REFUSED static/command_denylist!
+denylist lbe=false approved=true dynamic     "both x"                           REFUSED runtime/command_denylist!
+denylist lbe=false approved=true hook        "zzfvm x"                          - none
+denylist lbe=false approved=true hook-static "zzfvm x"                          - none
+denylist lbe=false approved=true exec        "zzfvm x"                          - none
+denylist lbe=false approved=true dynamic     "zzfvm x"                          - none
+denylist lbe=false approved=true hook        "zzpnpx prettier ."                - none
+denylist lbe=false approved=true hook-static "zzpnpx prettier ."                - none
+denylist lbe=false approved=true exec        "zzpnpx prettier ."                - none
+denylist lbe=false approved=true dynamic     "zzpnpx prettier ."                - none
+denylist lbe=false approved=true hook        "zzpnpx eslint ."                  - static/command_whitelist
+denylist lbe=false approved=true hook-static "zzpnpx eslint ."                  - static/command_whitelist
+denylist lbe=false approved=true exec        "zzpnpx eslint ."                  - static/command_whitelist,runtime/command_whitelist
+denylist lbe=false approved=true dynamic     "zzpnpx eslint ."                  - runtime/command_whitelist
+denylist lbe=false approved=true hook        "zzpnpx"                           - none
+denylist lbe=false approved=true hook-static "zzpnpx"                           - none
+denylist lbe=false approved=true exec        "zzpnpx"                           - none
+denylist lbe=false approved=true dynamic     "zzpnpx"                           - none
+denylist lbe=false approved=true hook        "./run.sh"                         - static/local_binary
+denylist lbe=false approved=true hook-static "./run.sh"                         - static/local_binary
+denylist lbe=false approved=true exec        "./run.sh"                         - static/local_binary,runtime/local_binary
+denylist lbe=false approved=true dynamic     "./run.sh"                         - runtime/local_binary
+denylist lbe=false approved=true hook        "./allowed.sh"                     - none
+denylist lbe=false approved=true hook-static "./allowed.sh"                     - none
+denylist lbe=false approved=true exec        "./allowed.sh"                     - none
+denylist lbe=false approved=true dynamic     "./allowed.sh"                     - none
+denylist lbe=false approved=true hook        "./gradlew build"                  - static/local_binary
+denylist lbe=false approved=true hook-static "./gradlew build"                  - static/local_binary
+denylist lbe=false approved=true exec        "./gradlew build"                  - static/local_binary,runtime/local_binary
+denylist lbe=false approved=true dynamic     "./gradlew build"                  - runtime/local_binary
+denylist lbe=false approved=true hook        "./gradlew clean"                  - static/local_binary
+denylist lbe=false approved=true hook-static "./gradlew clean"                  - static/local_binary
+denylist lbe=false approved=true exec        "./gradlew clean"                  - static/local_binary,runtime/local_binary,runtime/local_binary
+denylist lbe=false approved=true dynamic     "./gradlew clean"                  - runtime/local_binary,runtime/local_binary
+denylist lbe=false approved=true hook        "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist,static/local_binary
+denylist lbe=false approved=true hook-static "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist,static/local_binary
+denylist lbe=false approved=true exec        "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_whitelist,static/local_binary,static/command_denylist,static/command_whitelist,static/command_ask!
+denylist lbe=false approved=true dynamic     "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+denylist lbe=false approved=true hook        "pkill -0 nomatch"                 - none
+denylist lbe=false approved=true hook-static "pkill -0 nomatch"                 - static/command_whitelist
+denylist lbe=false approved=true exec        "pkill -0 nomatch"                 - none
+denylist lbe=false approved=true dynamic     "pkill -0 nomatch"                 - none
+denylist lbe=false approved=true hook        "jobs"                             - none
+denylist lbe=false approved=true hook-static "jobs"                             - static/command_whitelist
+denylist lbe=false approved=true exec        "jobs"                             - none
+denylist lbe=false approved=true dynamic     "jobs"                             - none
+denylist lbe=false approved=true hook        "umask"                            - none
+denylist lbe=false approved=true hook-static "umask"                            - static/command_whitelist
+denylist lbe=false approved=true exec        "umask"                            - none
+denylist lbe=false approved=true dynamic     "umask"                            - none
+denylist lbe=false approved=true hook        "shopt"                            - static/command_whitelist
+denylist lbe=false approved=true hook-static "shopt"                            - static/command_whitelist
+denylist lbe=false approved=true exec        "shopt"                            - static/command_whitelist,runtime/command_whitelist
+denylist lbe=false approved=true dynamic     "shopt"                            - runtime/command_whitelist
+denylist lbe=false approved=true hook        "eval :"                           REFUSED static/command_denylist!
+denylist lbe=false approved=true hook-static "eval :"                           REFUSED static/command_denylist!
+denylist lbe=false approved=true exec        "eval :"                           REFUSED static/command_denylist!
+denylist lbe=false approved=true dynamic     "eval :"                           REFUSED runtime/command_denylist!
+denylist lbe=false approved=true hook        "builtin eval :"                   - none
+denylist lbe=false approved=true hook-static "builtin eval :"                   - none
+denylist lbe=false approved=true exec        "builtin eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=false approved=true dynamic     "builtin eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=false approved=true hook        "command eval :"                   - none
+denylist lbe=false approved=true hook-static "command eval :"                   - none
+denylist lbe=false approved=true exec        "command eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=false approved=true dynamic     "command eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=false approved=true hook        "type ls"                          - none
+denylist lbe=false approved=true hook-static "type ls"                          - none
+denylist lbe=false approved=true exec        "type ls"                          - none
+denylist lbe=false approved=true dynamic     "type ls"                          - none
+denylist lbe=false approved=true hook        "f() { :; }; f"                    - none
+denylist lbe=false approved=true hook-static "f() { :; }; f"                    - none
+denylist lbe=false approved=true exec        "f() { :; }; f"                    - none
+denylist lbe=false approved=true dynamic     "f() { :; }; f"                    - none
+denylist lbe=false approved=true hook        "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=false approved=true hook-static "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=false approved=true exec        "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=false approved=true dynamic     "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=true approved=false hook        "frobnicate x"                     REFUSED static/command_denylist!
+denylist lbe=true approved=false hook-static "frobnicate x"                     REFUSED static/command_denylist!
+denylist lbe=true approved=false exec        "frobnicate x"                     REFUSED static/command_denylist!
+denylist lbe=true approved=false dynamic     "frobnicate x"                     REFUSED runtime/command_denylist!
+denylist lbe=true approved=false hook        "ls secret"                        REFUSED static/command_denylist!
+denylist lbe=true approved=false hook-static "ls secret"                        REFUSED static/command_denylist!
+denylist lbe=true approved=false exec        "ls secret"                        REFUSED static/command_denylist!
+denylist lbe=true approved=false dynamic     "ls secret"                        REFUSED runtime/command_denylist!
+denylist lbe=true approved=false hook        "ls"                               - none
+denylist lbe=true approved=false hook-static "ls"                               - none
+denylist lbe=true approved=false exec        "ls"                               - none
+denylist lbe=true approved=false dynamic     "ls"                               - none
+denylist lbe=true approved=false hook        "unknowncmd"                       - static/command_whitelist
+denylist lbe=true approved=false hook-static "unknowncmd"                       - static/command_whitelist
+denylist lbe=true approved=false exec        "unknowncmd"                       - static/command_whitelist,runtime/command_whitelist
+denylist lbe=true approved=false dynamic     "unknowncmd"                       - runtime/command_whitelist
+denylist lbe=true approved=false hook        "asker"                            REFUSED static/command_ask!
+denylist lbe=true approved=false hook-static "asker"                            REFUSED static/command_ask!
+denylist lbe=true approved=false exec        "asker"                            REFUSED static/command_ask!
+denylist lbe=true approved=false dynamic     "asker"                            REFUSED runtime/command_ask!
+denylist lbe=true approved=false hook        "cat f"                            REFUSED static/command_ask!
+denylist lbe=true approved=false hook-static "cat f"                            REFUSED static/command_ask!
+denylist lbe=true approved=false exec        "cat f"                            REFUSED static/command_ask!
+denylist lbe=true approved=false dynamic     "cat f"                            REFUSED runtime/command_ask!
+denylist lbe=true approved=false hook        "both x"                           REFUSED static/command_denylist!
+denylist lbe=true approved=false hook-static "both x"                           REFUSED static/command_denylist!
+denylist lbe=true approved=false exec        "both x"                           REFUSED static/command_denylist!
+denylist lbe=true approved=false dynamic     "both x"                           REFUSED runtime/command_denylist!
+denylist lbe=true approved=false hook        "zzfvm x"                          - none
+denylist lbe=true approved=false hook-static "zzfvm x"                          - none
+denylist lbe=true approved=false exec        "zzfvm x"                          - none
+denylist lbe=true approved=false dynamic     "zzfvm x"                          - none
+denylist lbe=true approved=false hook        "zzpnpx prettier ."                - none
+denylist lbe=true approved=false hook-static "zzpnpx prettier ."                - none
+denylist lbe=true approved=false exec        "zzpnpx prettier ."                - none
+denylist lbe=true approved=false dynamic     "zzpnpx prettier ."                - none
+denylist lbe=true approved=false hook        "zzpnpx eslint ."                  - static/command_whitelist
+denylist lbe=true approved=false hook-static "zzpnpx eslint ."                  - static/command_whitelist
+denylist lbe=true approved=false exec        "zzpnpx eslint ."                  - static/command_whitelist,runtime/command_whitelist
+denylist lbe=true approved=false dynamic     "zzpnpx eslint ."                  - runtime/command_whitelist
+denylist lbe=true approved=false hook        "zzpnpx"                           - none
+denylist lbe=true approved=false hook-static "zzpnpx"                           - none
+denylist lbe=true approved=false exec        "zzpnpx"                           - none
+denylist lbe=true approved=false dynamic     "zzpnpx"                           - none
+denylist lbe=true approved=false hook        "./run.sh"                         - none
+denylist lbe=true approved=false hook-static "./run.sh"                         - none
+denylist lbe=true approved=false exec        "./run.sh"                         - none
+denylist lbe=true approved=false dynamic     "./run.sh"                         - none
+denylist lbe=true approved=false hook        "./allowed.sh"                     - none
+denylist lbe=true approved=false hook-static "./allowed.sh"                     - none
+denylist lbe=true approved=false exec        "./allowed.sh"                     - none
+denylist lbe=true approved=false dynamic     "./allowed.sh"                     - none
+denylist lbe=true approved=false hook        "./gradlew build"                  - none
+denylist lbe=true approved=false hook-static "./gradlew build"                  - none
+denylist lbe=true approved=false exec        "./gradlew build"                  - none
+denylist lbe=true approved=false dynamic     "./gradlew build"                  - none
+denylist lbe=true approved=false hook        "./gradlew clean"                  - none
+denylist lbe=true approved=false hook-static "./gradlew clean"                  - none
+denylist lbe=true approved=false exec        "./gradlew clean"                  - none
+denylist lbe=true approved=false dynamic     "./gradlew clean"                  - none
+denylist lbe=true approved=false hook        "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+denylist lbe=true approved=false hook-static "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+denylist lbe=true approved=false exec        "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+denylist lbe=true approved=false dynamic     "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+denylist lbe=true approved=false hook        "pkill -0 nomatch"                 - none
+denylist lbe=true approved=false hook-static "pkill -0 nomatch"                 - static/command_whitelist
+denylist lbe=true approved=false exec        "pkill -0 nomatch"                 - none
+denylist lbe=true approved=false dynamic     "pkill -0 nomatch"                 - none
+denylist lbe=true approved=false hook        "jobs"                             - none
+denylist lbe=true approved=false hook-static "jobs"                             - static/command_whitelist
+denylist lbe=true approved=false exec        "jobs"                             - none
+denylist lbe=true approved=false dynamic     "jobs"                             - none
+denylist lbe=true approved=false hook        "umask"                            - none
+denylist lbe=true approved=false hook-static "umask"                            - static/command_whitelist
+denylist lbe=true approved=false exec        "umask"                            - none
+denylist lbe=true approved=false dynamic     "umask"                            - none
+denylist lbe=true approved=false hook        "shopt"                            - static/command_whitelist
+denylist lbe=true approved=false hook-static "shopt"                            - static/command_whitelist
+denylist lbe=true approved=false exec        "shopt"                            - static/command_whitelist,runtime/command_whitelist
+denylist lbe=true approved=false dynamic     "shopt"                            - runtime/command_whitelist
+denylist lbe=true approved=false hook        "eval :"                           REFUSED static/command_denylist!
+denylist lbe=true approved=false hook-static "eval :"                           REFUSED static/command_denylist!
+denylist lbe=true approved=false exec        "eval :"                           REFUSED static/command_denylist!
+denylist lbe=true approved=false dynamic     "eval :"                           REFUSED runtime/command_denylist!
+denylist lbe=true approved=false hook        "builtin eval :"                   - none
+denylist lbe=true approved=false hook-static "builtin eval :"                   - none
+denylist lbe=true approved=false exec        "builtin eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=true approved=false dynamic     "builtin eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=true approved=false hook        "command eval :"                   - none
+denylist lbe=true approved=false hook-static "command eval :"                   - none
+denylist lbe=true approved=false exec        "command eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=true approved=false dynamic     "command eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=true approved=false hook        "type ls"                          REFUSED static/command_ask!
+denylist lbe=true approved=false hook-static "type ls"                          REFUSED static/command_ask!
+denylist lbe=true approved=false exec        "type ls"                          REFUSED static/command_ask!
+denylist lbe=true approved=false dynamic     "type ls"                          REFUSED runtime/command_ask!
+denylist lbe=true approved=false hook        "f() { :; }; f"                    - none
+denylist lbe=true approved=false hook-static "f() { :; }; f"                    - none
+denylist lbe=true approved=false exec        "f() { :; }; f"                    - none
+denylist lbe=true approved=false dynamic     "f() { :; }; f"                    - none
+denylist lbe=true approved=false hook        "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=true approved=false hook-static "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=true approved=false exec        "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=true approved=false dynamic     "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=true approved=true hook        "frobnicate x"                     REFUSED static/command_denylist!
+denylist lbe=true approved=true hook-static "frobnicate x"                     REFUSED static/command_denylist!
+denylist lbe=true approved=true exec        "frobnicate x"                     REFUSED static/command_denylist!
+denylist lbe=true approved=true dynamic     "frobnicate x"                     REFUSED runtime/command_denylist!
+denylist lbe=true approved=true hook        "ls secret"                        REFUSED static/command_denylist!
+denylist lbe=true approved=true hook-static "ls secret"                        REFUSED static/command_denylist!
+denylist lbe=true approved=true exec        "ls secret"                        REFUSED static/command_denylist!
+denylist lbe=true approved=true dynamic     "ls secret"                        REFUSED runtime/command_denylist!
+denylist lbe=true approved=true hook        "ls"                               - none
+denylist lbe=true approved=true hook-static "ls"                               - none
+denylist lbe=true approved=true exec        "ls"                               - none
+denylist lbe=true approved=true dynamic     "ls"                               - none
+denylist lbe=true approved=true hook        "unknowncmd"                       - static/command_whitelist
+denylist lbe=true approved=true hook-static "unknowncmd"                       - static/command_whitelist
+denylist lbe=true approved=true exec        "unknowncmd"                       - static/command_whitelist,runtime/command_whitelist
+denylist lbe=true approved=true dynamic     "unknowncmd"                       - runtime/command_whitelist
+denylist lbe=true approved=true hook        "asker"                            - none
+denylist lbe=true approved=true hook-static "asker"                            - none
+denylist lbe=true approved=true exec        "asker"                            - none
+denylist lbe=true approved=true dynamic     "asker"                            - none
+denylist lbe=true approved=true hook        "cat f"                            - none
+denylist lbe=true approved=true hook-static "cat f"                            - none
+denylist lbe=true approved=true exec        "cat f"                            - none
+denylist lbe=true approved=true dynamic     "cat f"                            - none
+denylist lbe=true approved=true hook        "both x"                           REFUSED static/command_denylist!
+denylist lbe=true approved=true hook-static "both x"                           REFUSED static/command_denylist!
+denylist lbe=true approved=true exec        "both x"                           REFUSED static/command_denylist!
+denylist lbe=true approved=true dynamic     "both x"                           REFUSED runtime/command_denylist!
+denylist lbe=true approved=true hook        "zzfvm x"                          - none
+denylist lbe=true approved=true hook-static "zzfvm x"                          - none
+denylist lbe=true approved=true exec        "zzfvm x"                          - none
+denylist lbe=true approved=true dynamic     "zzfvm x"                          - none
+denylist lbe=true approved=true hook        "zzpnpx prettier ."                - none
+denylist lbe=true approved=true hook-static "zzpnpx prettier ."                - none
+denylist lbe=true approved=true exec        "zzpnpx prettier ."                - none
+denylist lbe=true approved=true dynamic     "zzpnpx prettier ."                - none
+denylist lbe=true approved=true hook        "zzpnpx eslint ."                  - static/command_whitelist
+denylist lbe=true approved=true hook-static "zzpnpx eslint ."                  - static/command_whitelist
+denylist lbe=true approved=true exec        "zzpnpx eslint ."                  - static/command_whitelist,runtime/command_whitelist
+denylist lbe=true approved=true dynamic     "zzpnpx eslint ."                  - runtime/command_whitelist
+denylist lbe=true approved=true hook        "zzpnpx"                           - none
+denylist lbe=true approved=true hook-static "zzpnpx"                           - none
+denylist lbe=true approved=true exec        "zzpnpx"                           - none
+denylist lbe=true approved=true dynamic     "zzpnpx"                           - none
+denylist lbe=true approved=true hook        "./run.sh"                         - none
+denylist lbe=true approved=true hook-static "./run.sh"                         - none
+denylist lbe=true approved=true exec        "./run.sh"                         - none
+denylist lbe=true approved=true dynamic     "./run.sh"                         - none
+denylist lbe=true approved=true hook        "./allowed.sh"                     - none
+denylist lbe=true approved=true hook-static "./allowed.sh"                     - none
+denylist lbe=true approved=true exec        "./allowed.sh"                     - none
+denylist lbe=true approved=true dynamic     "./allowed.sh"                     - none
+denylist lbe=true approved=true hook        "./gradlew build"                  - none
+denylist lbe=true approved=true hook-static "./gradlew build"                  - none
+denylist lbe=true approved=true exec        "./gradlew build"                  - none
+denylist lbe=true approved=true dynamic     "./gradlew build"                  - none
+denylist lbe=true approved=true hook        "./gradlew clean"                  - none
+denylist lbe=true approved=true hook-static "./gradlew clean"                  - none
+denylist lbe=true approved=true exec        "./gradlew clean"                  - none
+denylist lbe=true approved=true dynamic     "./gradlew clean"                  - none
+denylist lbe=true approved=true hook        "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist
+denylist lbe=true approved=true hook-static "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist
+denylist lbe=true approved=true exec        "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_whitelist,static/command_denylist,static/command_whitelist,static/command_ask!
+denylist lbe=true approved=true dynamic     "./trusted.sh"                     REFUSED static/command_denylist,static/command_whitelist,static/command_ask!
+denylist lbe=true approved=true hook        "pkill -0 nomatch"                 - none
+denylist lbe=true approved=true hook-static "pkill -0 nomatch"                 - static/command_whitelist
+denylist lbe=true approved=true exec        "pkill -0 nomatch"                 - none
+denylist lbe=true approved=true dynamic     "pkill -0 nomatch"                 - none
+denylist lbe=true approved=true hook        "jobs"                             - none
+denylist lbe=true approved=true hook-static "jobs"                             - static/command_whitelist
+denylist lbe=true approved=true exec        "jobs"                             - none
+denylist lbe=true approved=true dynamic     "jobs"                             - none
+denylist lbe=true approved=true hook        "umask"                            - none
+denylist lbe=true approved=true hook-static "umask"                            - static/command_whitelist
+denylist lbe=true approved=true exec        "umask"                            - none
+denylist lbe=true approved=true dynamic     "umask"                            - none
+denylist lbe=true approved=true hook        "shopt"                            - static/command_whitelist
+denylist lbe=true approved=true hook-static "shopt"                            - static/command_whitelist
+denylist lbe=true approved=true exec        "shopt"                            - static/command_whitelist,runtime/command_whitelist
+denylist lbe=true approved=true dynamic     "shopt"                            - runtime/command_whitelist
+denylist lbe=true approved=true hook        "eval :"                           REFUSED static/command_denylist!
+denylist lbe=true approved=true hook-static "eval :"                           REFUSED static/command_denylist!
+denylist lbe=true approved=true exec        "eval :"                           REFUSED static/command_denylist!
+denylist lbe=true approved=true dynamic     "eval :"                           REFUSED runtime/command_denylist!
+denylist lbe=true approved=true hook        "builtin eval :"                   - none
+denylist lbe=true approved=true hook-static "builtin eval :"                   - none
+denylist lbe=true approved=true exec        "builtin eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=true approved=true dynamic     "builtin eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=true approved=true hook        "command eval :"                   - none
+denylist lbe=true approved=true hook-static "command eval :"                   - none
+denylist lbe=true approved=true exec        "command eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=true approved=true dynamic     "command eval :"                   REFUSED runtime/command_denylist!
+denylist lbe=true approved=true hook        "type ls"                          - none
+denylist lbe=true approved=true hook-static "type ls"                          - none
+denylist lbe=true approved=true exec        "type ls"                          - none
+denylist lbe=true approved=true dynamic     "type ls"                          - none
+denylist lbe=true approved=true hook        "f() { :; }; f"                    - none
+denylist lbe=true approved=true hook-static "f() { :; }; f"                    - none
+denylist lbe=true approved=true exec        "f() { :; }; f"                    - none
+denylist lbe=true approved=true dynamic     "f() { :; }; f"                    - none
+denylist lbe=true approved=true hook        "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=true approved=true hook-static "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=true approved=true exec        "unknowncmd() { :; }; unknowncmd"  - none
+denylist lbe=true approved=true dynamic     "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=false approved=false hook        "frobnicate x"                     - static/command_denylist,static/command_whitelist
+open lbe=false approved=false hook-static "frobnicate x"                     - static/command_denylist,static/command_whitelist
+open lbe=false approved=false exec        "frobnicate x"                     - static/command_denylist,static/command_whitelist,runtime/command_denylist,runtime/command_whitelist
+open lbe=false approved=false dynamic     "frobnicate x"                     - runtime/command_denylist,runtime/command_whitelist
+open lbe=false approved=false hook        "ls secret"                        - static/command_denylist
+open lbe=false approved=false hook-static "ls secret"                        - static/command_denylist
+open lbe=false approved=false exec        "ls secret"                        - static/command_denylist,runtime/command_denylist
+open lbe=false approved=false dynamic     "ls secret"                        - runtime/command_denylist
+open lbe=false approved=false hook        "ls"                               - none
+open lbe=false approved=false hook-static "ls"                               - none
+open lbe=false approved=false exec        "ls"                               - none
+open lbe=false approved=false dynamic     "ls"                               - none
+open lbe=false approved=false hook        "unknowncmd"                       - static/command_whitelist
+open lbe=false approved=false hook-static "unknowncmd"                       - static/command_whitelist
+open lbe=false approved=false exec        "unknowncmd"                       - static/command_whitelist,runtime/command_whitelist
+open lbe=false approved=false dynamic     "unknowncmd"                       - runtime/command_whitelist
+open lbe=false approved=false hook        "asker"                            - static/command_ask,static/command_whitelist
+open lbe=false approved=false hook-static "asker"                            - static/command_ask,static/command_whitelist
+open lbe=false approved=false exec        "asker"                            - static/command_ask,static/command_whitelist,runtime/command_ask,runtime/command_whitelist
+open lbe=false approved=false dynamic     "asker"                            - runtime/command_ask,runtime/command_whitelist
+open lbe=false approved=false hook        "cat f"                            - static/command_ask
+open lbe=false approved=false hook-static "cat f"                            - static/command_ask
+open lbe=false approved=false exec        "cat f"                            - static/command_ask,runtime/command_ask
+open lbe=false approved=false dynamic     "cat f"                            - runtime/command_ask
+open lbe=false approved=false hook        "both x"                           - static/command_denylist,static/command_ask,static/command_whitelist
+open lbe=false approved=false hook-static "both x"                           - static/command_denylist,static/command_ask,static/command_whitelist
+open lbe=false approved=false exec        "both x"                           - static/command_denylist,static/command_ask,static/command_whitelist,runtime/command_denylist,runtime/command_ask,runtime/command_whitelist
+open lbe=false approved=false dynamic     "both x"                           - runtime/command_denylist,runtime/command_ask,runtime/command_whitelist
+open lbe=false approved=false hook        "zzfvm x"                          - none
+open lbe=false approved=false hook-static "zzfvm x"                          - none
+open lbe=false approved=false exec        "zzfvm x"                          - none
+open lbe=false approved=false dynamic     "zzfvm x"                          - none
+open lbe=false approved=false hook        "zzpnpx prettier ."                - none
+open lbe=false approved=false hook-static "zzpnpx prettier ."                - none
+open lbe=false approved=false exec        "zzpnpx prettier ."                - none
+open lbe=false approved=false dynamic     "zzpnpx prettier ."                - none
+open lbe=false approved=false hook        "zzpnpx eslint ."                  - static/command_whitelist
+open lbe=false approved=false hook-static "zzpnpx eslint ."                  - static/command_whitelist
+open lbe=false approved=false exec        "zzpnpx eslint ."                  - static/command_whitelist,runtime/command_whitelist
+open lbe=false approved=false dynamic     "zzpnpx eslint ."                  - runtime/command_whitelist
+open lbe=false approved=false hook        "zzpnpx"                           - none
+open lbe=false approved=false hook-static "zzpnpx"                           - none
+open lbe=false approved=false exec        "zzpnpx"                           - none
+open lbe=false approved=false dynamic     "zzpnpx"                           - none
+open lbe=false approved=false hook        "./run.sh"                         - static/local_binary
+open lbe=false approved=false hook-static "./run.sh"                         - static/local_binary
+open lbe=false approved=false exec        "./run.sh"                         - static/local_binary,runtime/local_binary
+open lbe=false approved=false dynamic     "./run.sh"                         - runtime/local_binary
+open lbe=false approved=false hook        "./allowed.sh"                     - none
+open lbe=false approved=false hook-static "./allowed.sh"                     - none
+open lbe=false approved=false exec        "./allowed.sh"                     - none
+open lbe=false approved=false dynamic     "./allowed.sh"                     - none
+open lbe=false approved=false hook        "./gradlew build"                  - static/local_binary
+open lbe=false approved=false hook-static "./gradlew build"                  - static/local_binary
+open lbe=false approved=false exec        "./gradlew build"                  - static/local_binary,runtime/local_binary
+open lbe=false approved=false dynamic     "./gradlew build"                  - runtime/local_binary
+open lbe=false approved=false hook        "./gradlew clean"                  - static/local_binary
+open lbe=false approved=false hook-static "./gradlew clean"                  - static/local_binary
+open lbe=false approved=false exec        "./gradlew clean"                  - static/local_binary,runtime/local_binary,runtime/local_binary
+open lbe=false approved=false dynamic     "./gradlew clean"                  - runtime/local_binary,runtime/local_binary
+open lbe=false approved=false hook        "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist,static/local_binary
+open lbe=false approved=false hook-static "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist,static/local_binary
+open lbe=false approved=false exec        "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist,static/local_binary,static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist,static/local_binary,runtime/command_denylist,runtime/command_whitelist,runtime/command_ask,runtime/command_whitelist,runtime/command_whitelist,runtime/local_binary
+open lbe=false approved=false dynamic     "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist,static/local_binary,runtime/command_denylist,runtime/command_whitelist,runtime/command_ask,runtime/command_whitelist,runtime/command_whitelist,runtime/local_binary
+open lbe=false approved=false hook        "pkill -0 nomatch"                 - none
+open lbe=false approved=false hook-static "pkill -0 nomatch"                 - static/command_whitelist
+open lbe=false approved=false exec        "pkill -0 nomatch"                 - none
+open lbe=false approved=false dynamic     "pkill -0 nomatch"                 - none
+open lbe=false approved=false hook        "jobs"                             - none
+open lbe=false approved=false hook-static "jobs"                             - static/command_whitelist
+open lbe=false approved=false exec        "jobs"                             - none
+open lbe=false approved=false dynamic     "jobs"                             - none
+open lbe=false approved=false hook        "umask"                            - none
+open lbe=false approved=false hook-static "umask"                            - static/command_whitelist
+open lbe=false approved=false exec        "umask"                            - none
+open lbe=false approved=false dynamic     "umask"                            - none
+open lbe=false approved=false hook        "shopt"                            - static/command_whitelist
+open lbe=false approved=false hook-static "shopt"                            - static/command_whitelist
+open lbe=false approved=false exec        "shopt"                            - static/command_whitelist,runtime/command_whitelist
+open lbe=false approved=false dynamic     "shopt"                            - runtime/command_whitelist
+open lbe=false approved=false hook        "eval :"                           - static/command_denylist
+open lbe=false approved=false hook-static "eval :"                           - static/command_denylist
+open lbe=false approved=false exec        "eval :"                           - static/command_denylist,runtime/command_denylist
+open lbe=false approved=false dynamic     "eval :"                           - runtime/command_denylist
+open lbe=false approved=false hook        "builtin eval :"                   - none
+open lbe=false approved=false hook-static "builtin eval :"                   - none
+open lbe=false approved=false exec        "builtin eval :"                   - runtime/command_denylist
+open lbe=false approved=false dynamic     "builtin eval :"                   - runtime/command_denylist
+open lbe=false approved=false hook        "command eval :"                   - none
+open lbe=false approved=false hook-static "command eval :"                   - none
+open lbe=false approved=false exec        "command eval :"                   - runtime/command_denylist
+open lbe=false approved=false dynamic     "command eval :"                   - runtime/command_denylist
+open lbe=false approved=false hook        "type ls"                          - static/command_ask
+open lbe=false approved=false hook-static "type ls"                          - static/command_ask
+open lbe=false approved=false exec        "type ls"                          - static/command_ask,runtime/command_ask
+open lbe=false approved=false dynamic     "type ls"                          - runtime/command_ask
+open lbe=false approved=false hook        "f() { :; }; f"                    - none
+open lbe=false approved=false hook-static "f() { :; }; f"                    - none
+open lbe=false approved=false exec        "f() { :; }; f"                    - none
+open lbe=false approved=false dynamic     "f() { :; }; f"                    - none
+open lbe=false approved=false hook        "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=false approved=false hook-static "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=false approved=false exec        "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=false approved=false dynamic     "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=false approved=true hook        "frobnicate x"                     - static/command_denylist,static/command_whitelist
+open lbe=false approved=true hook-static "frobnicate x"                     - static/command_denylist,static/command_whitelist
+open lbe=false approved=true exec        "frobnicate x"                     - static/command_denylist,static/command_whitelist,runtime/command_denylist,runtime/command_whitelist
+open lbe=false approved=true dynamic     "frobnicate x"                     - runtime/command_denylist,runtime/command_whitelist
+open lbe=false approved=true hook        "ls secret"                        - static/command_denylist
+open lbe=false approved=true hook-static "ls secret"                        - static/command_denylist
+open lbe=false approved=true exec        "ls secret"                        - static/command_denylist,runtime/command_denylist
+open lbe=false approved=true dynamic     "ls secret"                        - runtime/command_denylist
+open lbe=false approved=true hook        "ls"                               - none
+open lbe=false approved=true hook-static "ls"                               - none
+open lbe=false approved=true exec        "ls"                               - none
+open lbe=false approved=true dynamic     "ls"                               - none
+open lbe=false approved=true hook        "unknowncmd"                       - static/command_whitelist
+open lbe=false approved=true hook-static "unknowncmd"                       - static/command_whitelist
+open lbe=false approved=true exec        "unknowncmd"                       - static/command_whitelist,runtime/command_whitelist
+open lbe=false approved=true dynamic     "unknowncmd"                       - runtime/command_whitelist
+open lbe=false approved=true hook        "asker"                            - none
+open lbe=false approved=true hook-static "asker"                            - none
+open lbe=false approved=true exec        "asker"                            - none
+open lbe=false approved=true dynamic     "asker"                            - none
+open lbe=false approved=true hook        "cat f"                            - none
+open lbe=false approved=true hook-static "cat f"                            - none
+open lbe=false approved=true exec        "cat f"                            - none
+open lbe=false approved=true dynamic     "cat f"                            - none
+open lbe=false approved=true hook        "both x"                           - static/command_denylist
+open lbe=false approved=true hook-static "both x"                           - static/command_denylist
+open lbe=false approved=true exec        "both x"                           - static/command_denylist,runtime/command_denylist
+open lbe=false approved=true dynamic     "both x"                           - runtime/command_denylist
+open lbe=false approved=true hook        "zzfvm x"                          - none
+open lbe=false approved=true hook-static "zzfvm x"                          - none
+open lbe=false approved=true exec        "zzfvm x"                          - none
+open lbe=false approved=true dynamic     "zzfvm x"                          - none
+open lbe=false approved=true hook        "zzpnpx prettier ."                - none
+open lbe=false approved=true hook-static "zzpnpx prettier ."                - none
+open lbe=false approved=true exec        "zzpnpx prettier ."                - none
+open lbe=false approved=true dynamic     "zzpnpx prettier ."                - none
+open lbe=false approved=true hook        "zzpnpx eslint ."                  - static/command_whitelist
+open lbe=false approved=true hook-static "zzpnpx eslint ."                  - static/command_whitelist
+open lbe=false approved=true exec        "zzpnpx eslint ."                  - static/command_whitelist,runtime/command_whitelist
+open lbe=false approved=true dynamic     "zzpnpx eslint ."                  - runtime/command_whitelist
+open lbe=false approved=true hook        "zzpnpx"                           - none
+open lbe=false approved=true hook-static "zzpnpx"                           - none
+open lbe=false approved=true exec        "zzpnpx"                           - none
+open lbe=false approved=true dynamic     "zzpnpx"                           - none
+open lbe=false approved=true hook        "./run.sh"                         - static/local_binary
+open lbe=false approved=true hook-static "./run.sh"                         - static/local_binary
+open lbe=false approved=true exec        "./run.sh"                         - static/local_binary,runtime/local_binary
+open lbe=false approved=true dynamic     "./run.sh"                         - runtime/local_binary
+open lbe=false approved=true hook        "./allowed.sh"                     - none
+open lbe=false approved=true hook-static "./allowed.sh"                     - none
+open lbe=false approved=true exec        "./allowed.sh"                     - none
+open lbe=false approved=true dynamic     "./allowed.sh"                     - none
+open lbe=false approved=true hook        "./gradlew build"                  - static/local_binary
+open lbe=false approved=true hook-static "./gradlew build"                  - static/local_binary
+open lbe=false approved=true exec        "./gradlew build"                  - static/local_binary,runtime/local_binary
+open lbe=false approved=true dynamic     "./gradlew build"                  - runtime/local_binary
+open lbe=false approved=true hook        "./gradlew clean"                  - static/local_binary
+open lbe=false approved=true hook-static "./gradlew clean"                  - static/local_binary
+open lbe=false approved=true exec        "./gradlew clean"                  - static/local_binary,runtime/local_binary,runtime/local_binary
+open lbe=false approved=true dynamic     "./gradlew clean"                  - runtime/local_binary,runtime/local_binary
+open lbe=false approved=true hook        "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist,static/local_binary
+open lbe=false approved=true hook-static "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist,static/local_binary
+open lbe=false approved=true exec        "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist,static/local_binary,static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist,static/local_binary,runtime/command_denylist,runtime/command_whitelist,runtime/command_ask,runtime/command_whitelist,runtime/command_whitelist,runtime/local_binary
+open lbe=false approved=true dynamic     "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist,static/local_binary,runtime/command_denylist,runtime/command_whitelist,runtime/command_ask,runtime/command_whitelist,runtime/command_whitelist,runtime/local_binary
+open lbe=false approved=true hook        "pkill -0 nomatch"                 - none
+open lbe=false approved=true hook-static "pkill -0 nomatch"                 - static/command_whitelist
+open lbe=false approved=true exec        "pkill -0 nomatch"                 - none
+open lbe=false approved=true dynamic     "pkill -0 nomatch"                 - none
+open lbe=false approved=true hook        "jobs"                             - none
+open lbe=false approved=true hook-static "jobs"                             - static/command_whitelist
+open lbe=false approved=true exec        "jobs"                             - none
+open lbe=false approved=true dynamic     "jobs"                             - none
+open lbe=false approved=true hook        "umask"                            - none
+open lbe=false approved=true hook-static "umask"                            - static/command_whitelist
+open lbe=false approved=true exec        "umask"                            - none
+open lbe=false approved=true dynamic     "umask"                            - none
+open lbe=false approved=true hook        "shopt"                            - static/command_whitelist
+open lbe=false approved=true hook-static "shopt"                            - static/command_whitelist
+open lbe=false approved=true exec        "shopt"                            - static/command_whitelist,runtime/command_whitelist
+open lbe=false approved=true dynamic     "shopt"                            - runtime/command_whitelist
+open lbe=false approved=true hook        "eval :"                           - static/command_denylist
+open lbe=false approved=true hook-static "eval :"                           - static/command_denylist
+open lbe=false approved=true exec        "eval :"                           - static/command_denylist,runtime/command_denylist
+open lbe=false approved=true dynamic     "eval :"                           - runtime/command_denylist
+open lbe=false approved=true hook        "builtin eval :"                   - none
+open lbe=false approved=true hook-static "builtin eval :"                   - none
+open lbe=false approved=true exec        "builtin eval :"                   - runtime/command_denylist
+open lbe=false approved=true dynamic     "builtin eval :"                   - runtime/command_denylist
+open lbe=false approved=true hook        "command eval :"                   - none
+open lbe=false approved=true hook-static "command eval :"                   - none
+open lbe=false approved=true exec        "command eval :"                   - runtime/command_denylist
+open lbe=false approved=true dynamic     "command eval :"                   - runtime/command_denylist
+open lbe=false approved=true hook        "type ls"                          - none
+open lbe=false approved=true hook-static "type ls"                          - none
+open lbe=false approved=true exec        "type ls"                          - none
+open lbe=false approved=true dynamic     "type ls"                          - none
+open lbe=false approved=true hook        "f() { :; }; f"                    - none
+open lbe=false approved=true hook-static "f() { :; }; f"                    - none
+open lbe=false approved=true exec        "f() { :; }; f"                    - none
+open lbe=false approved=true dynamic     "f() { :; }; f"                    - none
+open lbe=false approved=true hook        "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=false approved=true hook-static "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=false approved=true exec        "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=false approved=true dynamic     "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=true approved=false hook        "frobnicate x"                     - static/command_denylist,static/command_whitelist
+open lbe=true approved=false hook-static "frobnicate x"                     - static/command_denylist,static/command_whitelist
+open lbe=true approved=false exec        "frobnicate x"                     - static/command_denylist,static/command_whitelist,runtime/command_denylist,runtime/command_whitelist
+open lbe=true approved=false dynamic     "frobnicate x"                     - runtime/command_denylist,runtime/command_whitelist
+open lbe=true approved=false hook        "ls secret"                        - static/command_denylist
+open lbe=true approved=false hook-static "ls secret"                        - static/command_denylist
+open lbe=true approved=false exec        "ls secret"                        - static/command_denylist,runtime/command_denylist
+open lbe=true approved=false dynamic     "ls secret"                        - runtime/command_denylist
+open lbe=true approved=false hook        "ls"                               - none
+open lbe=true approved=false hook-static "ls"                               - none
+open lbe=true approved=false exec        "ls"                               - none
+open lbe=true approved=false dynamic     "ls"                               - none
+open lbe=true approved=false hook        "unknowncmd"                       - static/command_whitelist
+open lbe=true approved=false hook-static "unknowncmd"                       - static/command_whitelist
+open lbe=true approved=false exec        "unknowncmd"                       - static/command_whitelist,runtime/command_whitelist
+open lbe=true approved=false dynamic     "unknowncmd"                       - runtime/command_whitelist
+open lbe=true approved=false hook        "asker"                            - static/command_ask,static/command_whitelist
+open lbe=true approved=false hook-static "asker"                            - static/command_ask,static/command_whitelist
+open lbe=true approved=false exec        "asker"                            - static/command_ask,static/command_whitelist,runtime/command_ask,runtime/command_whitelist
+open lbe=true approved=false dynamic     "asker"                            - runtime/command_ask,runtime/command_whitelist
+open lbe=true approved=false hook        "cat f"                            - static/command_ask
+open lbe=true approved=false hook-static "cat f"                            - static/command_ask
+open lbe=true approved=false exec        "cat f"                            - static/command_ask,runtime/command_ask
+open lbe=true approved=false dynamic     "cat f"                            - runtime/command_ask
+open lbe=true approved=false hook        "both x"                           - static/command_denylist,static/command_ask,static/command_whitelist
+open lbe=true approved=false hook-static "both x"                           - static/command_denylist,static/command_ask,static/command_whitelist
+open lbe=true approved=false exec        "both x"                           - static/command_denylist,static/command_ask,static/command_whitelist,runtime/command_denylist,runtime/command_ask,runtime/command_whitelist
+open lbe=true approved=false dynamic     "both x"                           - runtime/command_denylist,runtime/command_ask,runtime/command_whitelist
+open lbe=true approved=false hook        "zzfvm x"                          - none
+open lbe=true approved=false hook-static "zzfvm x"                          - none
+open lbe=true approved=false exec        "zzfvm x"                          - none
+open lbe=true approved=false dynamic     "zzfvm x"                          - none
+open lbe=true approved=false hook        "zzpnpx prettier ."                - none
+open lbe=true approved=false hook-static "zzpnpx prettier ."                - none
+open lbe=true approved=false exec        "zzpnpx prettier ."                - none
+open lbe=true approved=false dynamic     "zzpnpx prettier ."                - none
+open lbe=true approved=false hook        "zzpnpx eslint ."                  - static/command_whitelist
+open lbe=true approved=false hook-static "zzpnpx eslint ."                  - static/command_whitelist
+open lbe=true approved=false exec        "zzpnpx eslint ."                  - static/command_whitelist,runtime/command_whitelist
+open lbe=true approved=false dynamic     "zzpnpx eslint ."                  - runtime/command_whitelist
+open lbe=true approved=false hook        "zzpnpx"                           - none
+open lbe=true approved=false hook-static "zzpnpx"                           - none
+open lbe=true approved=false exec        "zzpnpx"                           - none
+open lbe=true approved=false dynamic     "zzpnpx"                           - none
+open lbe=true approved=false hook        "./run.sh"                         - none
+open lbe=true approved=false hook-static "./run.sh"                         - none
+open lbe=true approved=false exec        "./run.sh"                         - none
+open lbe=true approved=false dynamic     "./run.sh"                         - none
+open lbe=true approved=false hook        "./allowed.sh"                     - none
+open lbe=true approved=false hook-static "./allowed.sh"                     - none
+open lbe=true approved=false exec        "./allowed.sh"                     - none
+open lbe=true approved=false dynamic     "./allowed.sh"                     - none
+open lbe=true approved=false hook        "./gradlew build"                  - none
+open lbe=true approved=false hook-static "./gradlew build"                  - none
+open lbe=true approved=false exec        "./gradlew build"                  - none
+open lbe=true approved=false dynamic     "./gradlew build"                  - none
+open lbe=true approved=false hook        "./gradlew clean"                  - none
+open lbe=true approved=false hook-static "./gradlew clean"                  - none
+open lbe=true approved=false exec        "./gradlew clean"                  - none
+open lbe=true approved=false dynamic     "./gradlew clean"                  - none
+open lbe=true approved=false hook        "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist
+open lbe=true approved=false hook-static "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist
+open lbe=true approved=false exec        "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist,static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist,runtime/command_denylist,runtime/command_whitelist,runtime/command_ask,runtime/command_whitelist,runtime/command_whitelist
+open lbe=true approved=false dynamic     "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist,runtime/command_denylist,runtime/command_whitelist,runtime/command_ask,runtime/command_whitelist,runtime/command_whitelist
+open lbe=true approved=false hook        "pkill -0 nomatch"                 - none
+open lbe=true approved=false hook-static "pkill -0 nomatch"                 - static/command_whitelist
+open lbe=true approved=false exec        "pkill -0 nomatch"                 - none
+open lbe=true approved=false dynamic     "pkill -0 nomatch"                 - none
+open lbe=true approved=false hook        "jobs"                             - none
+open lbe=true approved=false hook-static "jobs"                             - static/command_whitelist
+open lbe=true approved=false exec        "jobs"                             - none
+open lbe=true approved=false dynamic     "jobs"                             - none
+open lbe=true approved=false hook        "umask"                            - none
+open lbe=true approved=false hook-static "umask"                            - static/command_whitelist
+open lbe=true approved=false exec        "umask"                            - none
+open lbe=true approved=false dynamic     "umask"                            - none
+open lbe=true approved=false hook        "shopt"                            - static/command_whitelist
+open lbe=true approved=false hook-static "shopt"                            - static/command_whitelist
+open lbe=true approved=false exec        "shopt"                            - static/command_whitelist,runtime/command_whitelist
+open lbe=true approved=false dynamic     "shopt"                            - runtime/command_whitelist
+open lbe=true approved=false hook        "eval :"                           - static/command_denylist
+open lbe=true approved=false hook-static "eval :"                           - static/command_denylist
+open lbe=true approved=false exec        "eval :"                           - static/command_denylist,runtime/command_denylist
+open lbe=true approved=false dynamic     "eval :"                           - runtime/command_denylist
+open lbe=true approved=false hook        "builtin eval :"                   - none
+open lbe=true approved=false hook-static "builtin eval :"                   - none
+open lbe=true approved=false exec        "builtin eval :"                   - runtime/command_denylist
+open lbe=true approved=false dynamic     "builtin eval :"                   - runtime/command_denylist
+open lbe=true approved=false hook        "command eval :"                   - none
+open lbe=true approved=false hook-static "command eval :"                   - none
+open lbe=true approved=false exec        "command eval :"                   - runtime/command_denylist
+open lbe=true approved=false dynamic     "command eval :"                   - runtime/command_denylist
+open lbe=true approved=false hook        "type ls"                          - static/command_ask
+open lbe=true approved=false hook-static "type ls"                          - static/command_ask
+open lbe=true approved=false exec        "type ls"                          - static/command_ask,runtime/command_ask
+open lbe=true approved=false dynamic     "type ls"                          - runtime/command_ask
+open lbe=true approved=false hook        "f() { :; }; f"                    - none
+open lbe=true approved=false hook-static "f() { :; }; f"                    - none
+open lbe=true approved=false exec        "f() { :; }; f"                    - none
+open lbe=true approved=false dynamic     "f() { :; }; f"                    - none
+open lbe=true approved=false hook        "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=true approved=false hook-static "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=true approved=false exec        "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=true approved=false dynamic     "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=true approved=true hook        "frobnicate x"                     - static/command_denylist,static/command_whitelist
+open lbe=true approved=true hook-static "frobnicate x"                     - static/command_denylist,static/command_whitelist
+open lbe=true approved=true exec        "frobnicate x"                     - static/command_denylist,static/command_whitelist,runtime/command_denylist,runtime/command_whitelist
+open lbe=true approved=true dynamic     "frobnicate x"                     - runtime/command_denylist,runtime/command_whitelist
+open lbe=true approved=true hook        "ls secret"                        - static/command_denylist
+open lbe=true approved=true hook-static "ls secret"                        - static/command_denylist
+open lbe=true approved=true exec        "ls secret"                        - static/command_denylist,runtime/command_denylist
+open lbe=true approved=true dynamic     "ls secret"                        - runtime/command_denylist
+open lbe=true approved=true hook        "ls"                               - none
+open lbe=true approved=true hook-static "ls"                               - none
+open lbe=true approved=true exec        "ls"                               - none
+open lbe=true approved=true dynamic     "ls"                               - none
+open lbe=true approved=true hook        "unknowncmd"                       - static/command_whitelist
+open lbe=true approved=true hook-static "unknowncmd"                       - static/command_whitelist
+open lbe=true approved=true exec        "unknowncmd"                       - static/command_whitelist,runtime/command_whitelist
+open lbe=true approved=true dynamic     "unknowncmd"                       - runtime/command_whitelist
+open lbe=true approved=true hook        "asker"                            - none
+open lbe=true approved=true hook-static "asker"                            - none
+open lbe=true approved=true exec        "asker"                            - none
+open lbe=true approved=true dynamic     "asker"                            - none
+open lbe=true approved=true hook        "cat f"                            - none
+open lbe=true approved=true hook-static "cat f"                            - none
+open lbe=true approved=true exec        "cat f"                            - none
+open lbe=true approved=true dynamic     "cat f"                            - none
+open lbe=true approved=true hook        "both x"                           - static/command_denylist
+open lbe=true approved=true hook-static "both x"                           - static/command_denylist
+open lbe=true approved=true exec        "both x"                           - static/command_denylist,runtime/command_denylist
+open lbe=true approved=true dynamic     "both x"                           - runtime/command_denylist
+open lbe=true approved=true hook        "zzfvm x"                          - none
+open lbe=true approved=true hook-static "zzfvm x"                          - none
+open lbe=true approved=true exec        "zzfvm x"                          - none
+open lbe=true approved=true dynamic     "zzfvm x"                          - none
+open lbe=true approved=true hook        "zzpnpx prettier ."                - none
+open lbe=true approved=true hook-static "zzpnpx prettier ."                - none
+open lbe=true approved=true exec        "zzpnpx prettier ."                - none
+open lbe=true approved=true dynamic     "zzpnpx prettier ."                - none
+open lbe=true approved=true hook        "zzpnpx eslint ."                  - static/command_whitelist
+open lbe=true approved=true hook-static "zzpnpx eslint ."                  - static/command_whitelist
+open lbe=true approved=true exec        "zzpnpx eslint ."                  - static/command_whitelist,runtime/command_whitelist
+open lbe=true approved=true dynamic     "zzpnpx eslint ."                  - runtime/command_whitelist
+open lbe=true approved=true hook        "zzpnpx"                           - none
+open lbe=true approved=true hook-static "zzpnpx"                           - none
+open lbe=true approved=true exec        "zzpnpx"                           - none
+open lbe=true approved=true dynamic     "zzpnpx"                           - none
+open lbe=true approved=true hook        "./run.sh"                         - none
+open lbe=true approved=true hook-static "./run.sh"                         - none
+open lbe=true approved=true exec        "./run.sh"                         - none
+open lbe=true approved=true dynamic     "./run.sh"                         - none
+open lbe=true approved=true hook        "./allowed.sh"                     - none
+open lbe=true approved=true hook-static "./allowed.sh"                     - none
+open lbe=true approved=true exec        "./allowed.sh"                     - none
+open lbe=true approved=true dynamic     "./allowed.sh"                     - none
+open lbe=true approved=true hook        "./gradlew build"                  - none
+open lbe=true approved=true hook-static "./gradlew build"                  - none
+open lbe=true approved=true exec        "./gradlew build"                  - none
+open lbe=true approved=true dynamic     "./gradlew build"                  - none
+open lbe=true approved=true hook        "./gradlew clean"                  - none
+open lbe=true approved=true hook-static "./gradlew clean"                  - none
+open lbe=true approved=true exec        "./gradlew clean"                  - none
+open lbe=true approved=true dynamic     "./gradlew clean"                  - none
+open lbe=true approved=true hook        "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist
+open lbe=true approved=true hook-static "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist
+open lbe=true approved=true exec        "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_whitelist,static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist,runtime/command_denylist,runtime/command_whitelist,runtime/command_ask,runtime/command_whitelist,runtime/command_whitelist
+open lbe=true approved=true dynamic     "./trusted.sh"                     - static/command_denylist,static/command_whitelist,static/command_ask,static/command_whitelist,static/command_whitelist,runtime/command_denylist,runtime/command_whitelist,runtime/command_ask,runtime/command_whitelist,runtime/command_whitelist
+open lbe=true approved=true hook        "pkill -0 nomatch"                 - none
+open lbe=true approved=true hook-static "pkill -0 nomatch"                 - static/command_whitelist
+open lbe=true approved=true exec        "pkill -0 nomatch"                 - none
+open lbe=true approved=true dynamic     "pkill -0 nomatch"                 - none
+open lbe=true approved=true hook        "jobs"                             - none
+open lbe=true approved=true hook-static "jobs"                             - static/command_whitelist
+open lbe=true approved=true exec        "jobs"                             - none
+open lbe=true approved=true dynamic     "jobs"                             - none
+open lbe=true approved=true hook        "umask"                            - none
+open lbe=true approved=true hook-static "umask"                            - static/command_whitelist
+open lbe=true approved=true exec        "umask"                            - none
+open lbe=true approved=true dynamic     "umask"                            - none
+open lbe=true approved=true hook        "shopt"                            - static/command_whitelist
+open lbe=true approved=true hook-static "shopt"                            - static/command_whitelist
+open lbe=true approved=true exec        "shopt"                            - static/command_whitelist,runtime/command_whitelist
+open lbe=true approved=true dynamic     "shopt"                            - runtime/command_whitelist
+open lbe=true approved=true hook        "eval :"                           - static/command_denylist
+open lbe=true approved=true hook-static "eval :"                           - static/command_denylist
+open lbe=true approved=true exec        "eval :"                           - static/command_denylist,runtime/command_denylist
+open lbe=true approved=true dynamic     "eval :"                           - runtime/command_denylist
+open lbe=true approved=true hook        "builtin eval :"                   - none
+open lbe=true approved=true hook-static "builtin eval :"                   - none
+open lbe=true approved=true exec        "builtin eval :"                   - runtime/command_denylist
+open lbe=true approved=true dynamic     "builtin eval :"                   - runtime/command_denylist
+open lbe=true approved=true hook        "command eval :"                   - none
+open lbe=true approved=true hook-static "command eval :"                   - none
+open lbe=true approved=true exec        "command eval :"                   - runtime/command_denylist
+open lbe=true approved=true dynamic     "command eval :"                   - runtime/command_denylist
+open lbe=true approved=true hook        "type ls"                          - none
+open lbe=true approved=true hook-static "type ls"                          - none
+open lbe=true approved=true exec        "type ls"                          - none
+open lbe=true approved=true dynamic     "type ls"                          - none
+open lbe=true approved=true hook        "f() { :; }; f"                    - none
+open lbe=true approved=true hook-static "f() { :; }; f"                    - none
+open lbe=true approved=true exec        "f() { :; }; f"                    - none
+open lbe=true approved=true dynamic     "f() { :; }; f"                    - none
+open lbe=true approved=true hook        "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=true approved=true hook-static "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=true approved=true exec        "unknowncmd() { :; }; unknowncmd"  - none
+open lbe=true approved=true dynamic     "unknowncmd() { :; }; unknowncmd"  - none
