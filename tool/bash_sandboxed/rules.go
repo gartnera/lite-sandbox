@@ -335,3 +335,38 @@ func (s *Sandbox) commandNotAllowedErr(cmdName string) error {
 	}
 	return commandNotAllowed(cmdName)
 }
+
+// commandGate is the command gate every pass that names a command runs on
+// it — the static walk on a literal invocation, and at runtime the
+// ExecHandler (execArgv) and the CallHandler's builtin check (checkBuiltin) —
+// in order: the deny list, ask entries, then the whitelist and local-binary
+// gates (commandNotAllowedErr). args are the invocation's arguments (argv[1:];
+// statically the words' literal values, "" for a word only known after
+// expansion). Each finding goes through report at layer, so the mode decides
+// whether it is enforced; the first enforced one is returned.
+//
+// allowed is the pass's own way past the whitelist besides the built-in one:
+// the config's allows as that pass matches them, plus any exemption only that
+// pass grants (declared functions and job-control builtins in the static
+// walk, pkill and killall in the ExecHandler). It is consulted only for a
+// command that is neither whitelisted nor ask-approved. The deny list and ask
+// entries apply whatever it says: an allow never lifts them.
+func (s *Sandbox) commandGate(ctx context.Context, layer, name string, args []string, allowed func() bool) error {
+	if entry, denied := s.deniedCommand(name, args); denied {
+		if err := s.report(ctx, layer, ruleCommandDenylist, commandDeniedError(name, entry)); err != nil {
+			return err
+		}
+	}
+	// A prompted invocation runs only in an approved call, and once approved
+	// counts as whitelisted.
+	askApproved, askErr := s.checkAsk(ctx, name, args)
+	if err := s.report(ctx, layer, ruleCommandAsk, askErr); err != nil {
+		return err
+	}
+	if !askApproved && !s.commandWhitelisted(name) && !allowed() {
+		// Whitelist and local-binary gates are allowlist-only rules: in
+		// denylist/open mode the finding is audited and the caller carries on.
+		return s.report(ctx, layer, ruleCommandWhitelist, s.commandNotAllowedErr(name))
+	}
+	return nil
+}

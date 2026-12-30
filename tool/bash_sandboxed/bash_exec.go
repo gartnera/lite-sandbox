@@ -508,33 +508,19 @@ func (s *Sandbox) execArgv(ctx context.Context, args []string, useOSSandbox bool
 	}
 	extra := s.getExtraCommands()
 	cmdName := args[0]
-	// Runtime deny-list check, before every other gate and every dispatch
-	// (bash, awk, python, scripts, the OS sandbox worker): this is where a
-	// dynamically-named or script-launched denied command is caught, since its
-	// real name and arguments are only concrete here.
-	if entry, denied := s.deniedCommand(cmdName, args[1:]); denied {
-		if err := s.report(ctx, layerRuntime, ruleCommandDenylist, commandDeniedError(cmdName, entry)); err != nil {
-			return err
-		}
-	}
-	// Runtime ask check, alongside the deny list: a prompted invocation
-	// whose name was dynamic, or that a script runs, is caught here.
-	askApproved, askErr := s.checkAsk(ctx, cmdName, args[1:])
-	if err := s.report(ctx, layerRuntime, ruleCommandAsk, askErr); err != nil {
-		return err
-	}
-	// Runtime command whitelist check — catches blocked commands
-	// introduced via source/. or other dynamic execution paths.
-	// pkill and killall run in-process (their commandSpec's run), over the
-	// sandbox's own processes, with or without the OS sandbox.
-	signalCmd := processSignalCommands[cmdName]
+	// Runtime command gate (deny list, ask entries, whitelist), before every
+	// other gate and every dispatch (bash, awk, python, scripts, the OS
+	// sandbox worker): this is where a dynamically-named or script-launched
+	// command is caught — including blocked commands introduced via source/.
+	// or other dynamic execution paths — since its real name and arguments
+	// are only concrete here. pkill and killall run in-process (their
+	// commandSpec's run), over the sandbox's own processes, with or without
+	// the OS sandbox.
 	bareScript := s.bareAllowsScript(cmdName, interp.HandlerCtx(ctx).Dir)
-	if !s.commandWhitelisted(cmdName) && !s.extraAllowsArgs(cmdName, args[1:]) && !bareScript && !signalCmd && !askApproved {
-		// Whitelist and local-binary gates are allowlist-only rules: in
-		// denylist/open mode the finding is audited and the command runs.
-		if err := s.report(ctx, layerRuntime, ruleCommandWhitelist, s.commandNotAllowedErr(cmdName)); err != nil {
-			return err
-		}
+	if err := s.commandGate(ctx, layerRuntime, cmdName, args[1:], func() bool {
+		return s.extraAllowsArgs(cmdName, args[1:]) || bareScript || processSignalCommands[cmdName]
+	}); err != nil {
+		return err
 	}
 	// Runtime per-command argument validation on the fully expanded
 	// argv (bash/sh/awk are skipped: they are dispatched to dedicated
@@ -689,21 +675,14 @@ func (s *Sandbox) runtimeArgValidator(ctx context.Context, name string, args []s
 // validator, and, for eval, the script it runs (validateEvalText).
 func (s *Sandbox) checkBuiltin(ctx context.Context, args []string) error {
 	name := args[0]
-	if entry, denied := s.deniedCommand(name, args[1:]); denied {
-		if err := s.report(ctx, layerRuntime, ruleCommandDenylist, commandDeniedError(name, entry)); err != nil {
-			return err
-		}
-	}
-	askApproved, askErr := s.checkAsk(ctx, name, args[1:])
-	if err := s.report(ctx, layerRuntime, ruleCommandAsk, askErr); err != nil {
-		return err
-	}
 	// Only reached for a name the interpreter runs as its builtin (or a
-	// function), so a job-control one reaches only the shell's own jobs.
-	if !s.commandWhitelisted(name) && !s.extraAllowsArgs(name, args[1:]) && !jobControlBuiltins[name] && !askApproved {
-		if err := s.report(ctx, layerRuntime, ruleCommandWhitelist, commandNotAllowed(name)); err != nil {
-			return err
-		}
+	// function), so a job-control one reaches only the shell's own jobs. A
+	// builtin's name has no "/", so the gate's whitelist error is
+	// commandNotAllowed's, never the local-binary one.
+	if err := s.commandGate(ctx, layerRuntime, name, args[1:], func() bool {
+		return s.extraAllowsArgs(name, args[1:]) || jobControlBuiltins[name]
+	}); err != nil {
+		return err
 	}
 	if err := s.runtimeArgValidator(ctx, name, args); err != nil {
 		return err

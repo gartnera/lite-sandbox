@@ -1159,21 +1159,6 @@ func (s *Sandbox) validateWithFunctionsCtx(ctx context.Context, f *syntax.File, 
 				// walking so nested commands in the arguments (command/process
 				// substitutions) are still validated statically.
 				if cmdName != "" {
-					// The deny list comes first and is checked even for commands
-					// extra_commands allows: it is the one gate those entries do
-					// not lift. A dynamically-named command reaches the runtime
-					// handlers, which re-check it against the expanded argv.
-					if entry, denied := s.deniedCommandWords(cmdName, n.Args[1:]); denied {
-						if fail(layerStatic, ruleCommandDenylist, commandDeniedError(cmdName, entry)) {
-							return false
-						}
-					}
-					// A prompted invocation runs only in an approved call, and
-					// once approved counts as whitelisted.
-					askApproved, askErr := s.checkAsk(ctx, cmdName, wordLits(n.Args[1:]))
-					if fail(layerStatic, ruleCommandAsk, askErr) {
-						return false
-					}
 					// Check whether this command is allowed via extra_commands.
 					// Bare entries (no subcommand restriction) always match.
 					// Restricted entries (e.g. "pnpx prettier") only match when the
@@ -1189,12 +1174,15 @@ func (s *Sandbox) validateWithFunctionsCtx(ctx context.Context, f *syntax.File, 
 					// over the sandbox's own processes (signal_cmds.go);
 					// under --bash-ast-hook-mode the host's would run.
 					signalCmd := processSignalCommands[cmdName] && !staticOnly(ctx)
-					if !s.commandWhitelisted(cmdName) && !inExtra && !declaredFuncs[cmdName] && !jobBuiltin && !signalCmd && !askApproved {
-						// Whitelist and local-binary gates: allowlist-only rules, so
-						// in denylist/open mode this records the finding and moves on.
-						if fail(layerStatic, ruleCommandWhitelist, s.commandNotAllowedErr(cmdName)) {
-							return false
-						}
+					// The deny list comes first and is checked even for commands
+					// extra_commands allows: it is the one gate those entries do
+					// not lift. A dynamically-named command reaches the runtime
+					// handlers, which re-check it against the expanded argv.
+					if err := s.commandGate(ctx, layerStatic, cmdName, wordLits(n.Args[1:]), func() bool {
+						return inExtra || declaredFuncs[cmdName] || jobBuiltin || signalCmd
+					}); err != nil {
+						validationErr = err
+						return false
 					}
 					// Skip per-command validators for commands allowed via extra_commands —
 					// the user has explicitly opted in to those commands — except a
