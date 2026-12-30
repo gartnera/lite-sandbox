@@ -71,6 +71,19 @@ scanning its words. The tickets live in lite-sandbox's cache directory, which is
 protected as the config file: outside the path boundary, and read-only under
 the OS sandbox in `denylist` mode.
 
+A **skills request** is the other bash tool command the MCP server answers
+itself, without the sandbox: a single literal `lite-sandbox skills ...`
+invocation (the same parse as a config request, so a pipe, `&&`, a
+redirection or a variable sends the command to the sandbox, which does not
+allow lite-sandbox in `allowlist` mode). The skill files `install` writes are
+stubs that have the agent run it to load a skill's text. The server runs it
+as a `lite-sandbox skills` subprocess on the host, with no prompt and no
+ticket, as for a read-only config request: it reads the config and prints
+the skill's text, rendered from the text built into the binary and the
+[`skills`](configuration.md#agent-skills) section, and writes nothing. The
+`skills` options change only what the skill tells the agent, never what the
+sandbox enforces, and changing them is a config request like any other.
+
 Sandbox errors name the config change that would lift them, so the agent can
 ask for it. A path-boundary refusal names a `paths allow` entry, but never one
 that would reach what the sandbox refuses on purpose: the home directory or

@@ -1,11 +1,11 @@
 package cmd
 
 import (
-	_ "embed"
 	"fmt"
 	"path/filepath"
 
 	"github.com/gartnera/lite-sandbox/internal/hook"
+	"github.com/gartnera/lite-sandbox/internal/skills"
 	"github.com/gartnera/lite-sandbox/internal/version"
 )
 
@@ -21,7 +21,7 @@ const (
 	// claudePluginCore is the MCP server, the PreToolUse hook that blocks the
 	// built-in Bash and Monitor with a redirect and pre-approves the sandbox
 	// tools, the plan-mode PermissionRequest hook, the usage directive, and
-	// the blocked-command skill: the default install.
+	// the sandbox-guide skill: the default install.
 	claudePluginCore = "lite-sandbox"
 	// claudePluginFileTools confines the built-in file tools to the sandbox's
 	// paths: --with-tool-hook's file tool half.
@@ -36,10 +36,17 @@ const (
 // claudePluginCore make claudePluginMCPToolPrefix.
 const claudePluginServer = "sandbox"
 
-// claudePluginSkill is the core plugin's blocked-command skill.
-//
-//go:embed claude_plugin_skill.md
-var claudePluginSkill string
+// claudePluginSkills are the core plugin's skills, by path relative to the
+// plugin directory: each a stub SKILL.md that has the agent load the skill's
+// text with `lite-sandbox skills <name>` (internal/skills), so it follows the
+// config without a reinstall.
+func claudePluginSkills() map[string][]byte {
+	out := map[string][]byte{}
+	for _, s := range skills.All() {
+		out[filepath.Join("skills", s.Name, "SKILL.md")] = []byte(s.Stub(claudePluginMCPToolPrefix + "bash"))
+	}
+	return out
+}
 
 // claudePlugin is one generated plugin: its name, whether it starts enabled
 // (its manifest's defaultEnabled, which the user's enabledPlugins setting
@@ -161,7 +168,9 @@ func claudePlugins(binPath string, o claudeOptions) ([]claudePlugin, error) {
 				return nil, err
 			}
 			p.files[".mcp.json"] = mcp
-			p.files[filepath.Join("skills", "blocked-command", "SKILL.md")] = []byte(claudePluginSkill)
+			for rel, b := range claudePluginSkills() {
+				p.files[rel] = b
+			}
 		}
 		out = append(out, p)
 	}

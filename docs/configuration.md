@@ -969,6 +969,45 @@ Or use `lite-sandbox config background-long-tasks enable|disable|show`. It can
 be set per directory with the overrides below. It applies to the sandbox's
 `bash` MCP tool, not to an agent's built-in shell under `--bash-ast-hook-mode`.
 
+## Agent skills
+
+lite-sandbox's Claude Code plugin ships a `sandbox-guide` skill: how to work
+within the sandbox's boundaries, what to do when a command is blocked, and
+how to ask for a config change. Its `SKILL.md` is only a stub, the skill's
+description and an instruction to run this with the sandbox bash tool:
+
+```bash
+lite-sandbox skills sandbox-guide
+```
+
+That prints the skill's text as the config sets it up for the project, so
+the options below take effect the next time the agent loads the skill, with
+no reinstall. The MCP server answers the command itself, on the host and
+without a prompt, like a
+[read-only config request](#config-requests-the-agent-runs-lite-sandbox-config-with-your-approval),
+when it is a single `lite-sandbox skills` invocation with literal arguments.
+Run it yourself to see what the agent is told. It is left out of
+`lite-sandbox --help`, being meant for agents.
+
+```yaml
+skills:
+  prefer_no_sandbox: true   # default: false
+```
+
+`prefer_no_sandbox` has the skill steer the agent to ask for a command it
+needs allowed with
+[`--no-sandbox`](#unsandboxed-commands) (run on the host, outside the OS
+sandbox) rather than confined, and to ask for that when the OS sandbox is what
+makes a command fail, rather than granting paths one at a time. Off, the skill
+steers it to a confined allow and to `--no-sandbox` only for a command that
+cannot run confined. Either way, each allow is a config request you approve.
+The options change only what the agent is told, never what the sandbox
+enforces.
+
+Or use `lite-sandbox config skills prefer-no-sandbox enable|disable` and
+`lite-sandbox config skills show`. It can be set per directory with the
+overrides below.
+
 ## Local binary execution
 
 In `allowlist` mode, running a program by path (`./binary`, `../tool`,

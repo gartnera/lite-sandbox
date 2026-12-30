@@ -1,0 +1,96 @@
+package skills
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/gartnera/lite-sandbox/config"
+)
+
+func TestRender(t *testing.T) {
+	on := true
+	def, err := Render(SandboxGuide, &config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pref, err := Render(SandboxGuide, &config.Config{Skills: &config.SkillsConfig{PreferNoSandbox: &on}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{def, pref} {
+		for _, want := range []string{"# Working within lite-sandbox", "## Never work around a rejection", "lite-sandbox config show"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("guide is missing %q", want)
+			}
+		}
+		if strings.Contains(text, "{{") {
+			t.Errorf("guide has unrendered template syntax:\n%s", text)
+		}
+	}
+	if !strings.Contains(def, "only when the command cannot work\n  inside the OS sandbox") || strings.Contains(def, "prefers commands to run on the host") {
+		t.Errorf("default guide should steer to a confined allow:\n%s", def)
+	}
+	if !strings.Contains(pref, "prefers commands to run on the host") || !strings.Contains(pref, "allow <command> --no-sandbox") {
+		t.Errorf("prefer_no_sandbox guide should steer to --no-sandbox:\n%s", pref)
+	}
+	// A nil config renders the defaults.
+	if got, err := Render(SandboxGuide, nil); err != nil || got != def {
+		t.Errorf("Render(nil) = %v, want the default guide", err)
+	}
+	if _, err := Render("blocked-command", nil); err == nil || !strings.Contains(err.Error(), SandboxGuide) {
+		t.Errorf("an unknown skill should be refused, naming the skills: %v", err)
+	}
+}
+
+func TestStub(t *testing.T) {
+	for _, s := range All() {
+		stub := s.Stub("mcp__x__bash")
+		front, body, ok := strings.Cut(strings.TrimPrefix(stub, "---\n"), "\n---\n")
+		if !strings.HasPrefix(stub, "---\n") || !ok {
+			t.Fatalf("%s: stub has no frontmatter: %q", s.Name, stub)
+		}
+		var meta struct{ Name, Description string }
+		if err := yaml.Unmarshal([]byte(front), &meta); err != nil {
+			t.Fatalf("%s: frontmatter does not parse: %v", s.Name, err)
+		}
+		if meta.Name != s.Name || meta.Description != s.Description {
+			t.Errorf("%s: frontmatter = %+v", s.Name, meta)
+		}
+		if !strings.Contains(body, "`mcp__x__bash`") || !strings.Contains(body, "lite-sandbox skills "+s.Name+"\n") {
+			t.Errorf("%s: stub body does not have the agent run the skills command: %q", s.Name, body)
+		}
+		if _, err := Render(s.Name, nil); err != nil {
+			t.Errorf("%s: %v", s.Name, err)
+		}
+	}
+}
+
+func TestParseRequest(t *testing.T) {
+	for _, c := range []struct {
+		command string
+		want    []string
+		ok      bool
+	}{
+		{"lite-sandbox skills sandbox-guide", []string{"sandbox-guide"}, true},
+		{"lite-sandbox skills", []string{}, true},
+		{"/usr/local/bin/lite-sandbox skills 'sandbox-guide'", []string{"sandbox-guide"}, true},
+		{"lite-sandbox skills --help", []string{"--help"}, true},
+		{"lite-sandbox skills sandbox-guide | head", nil, false},
+		{"lite-sandbox skills sandbox-guide > out.md", nil, false},
+		{"lite-sandbox skills $NAME", nil, false},
+		{"lite-sandbox skills sandbox-guide && rm -rf x", nil, false},
+		{"cd /tmp; lite-sandbox skills sandbox-guide", nil, false},
+		{"X=1 lite-sandbox skills sandbox-guide", nil, false},
+		{"lite-sandbox config skills show", nil, false},
+		{"other skills sandbox-guide", nil, false},
+		{"echo skills", nil, false},
+	} {
+		got, ok := ParseRequest(c.command)
+		if ok != c.ok || ok && !slices.Equal(got, c.want) {
+			t.Errorf("ParseRequest(%q) = %q, %v; want %q, %v", c.command, got, ok, c.want, c.ok)
+		}
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gartnera/lite-sandbox/internal/hook"
+	"github.com/gartnera/lite-sandbox/internal/skills"
 )
 
 // TestClaudePluginHook checks the hook under lite-sandbox's Claude Code plugin
@@ -220,8 +221,16 @@ func TestClaudePlugins(t *testing.T) {
 				!slices.Equal(server.Args, want.Args) || server.AlwaysLoad != want.AlwaysLoad {
 				t.Errorf("MCP servers = %+v, want %s: %+v", mcp.MCPServers, claudePluginServer, want)
 			}
-			if string(plugins[0].files[filepath.Join("skills", "blocked-command", "SKILL.md")]) != claudePluginSkill {
-				t.Error("the core plugin is missing its skill")
+			for rel, want := range claudePluginSkills() {
+				if got := plugins[0].files[rel]; string(got) != string(want) {
+					t.Errorf("the core plugin's %s = %q, want %q", rel, got, want)
+				}
+			}
+			stub := string(plugins[0].files[filepath.Join("skills", skills.SandboxGuide, "SKILL.md")])
+			if !strings.Contains(stub, "name: "+skills.SandboxGuide+"\n") ||
+				!strings.Contains(stub, "`"+claudePluginMCPToolPrefix+"bash`") ||
+				!strings.Contains(stub, "lite-sandbox skills "+skills.SandboxGuide) {
+				t.Errorf("the core plugin's skill stub does not have the agent load the skill: %q", stub)
 			}
 			for _, p := range plugins[1:] {
 				if _, ok := p.files[".mcp.json"]; ok {
@@ -249,7 +258,7 @@ func TestInstallClaudePlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(claudeDir, "skills", claudePluginCore)
-	for _, rel := range []string{".claude-plugin/plugin.json", ".mcp.json", "hooks/hooks.json", "skills/blocked-command/SKILL.md"} {
+	for _, rel := range []string{".claude-plugin/plugin.json", ".mcp.json", "hooks/hooks.json", "skills/sandbox-guide/SKILL.md"} {
 		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
 			t.Errorf("missing %s: %v", rel, err)
 		}
