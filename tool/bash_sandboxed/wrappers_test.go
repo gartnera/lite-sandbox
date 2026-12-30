@@ -385,3 +385,22 @@ func TestWrapperLayers(t *testing.T) {
 		t.Errorf("got %d layers of a deep chain, want %d", n, maxBashDepth+1)
 	}
 }
+
+// TestReplaceStringsDepthAcrossFind: walkReplaceStrings counts wrappers and
+// find -exec together, and refuses what is past its depth rather than
+// leaving it unchecked, though each chain of wrappers is short enough.
+func TestReplaceStringsDepthAcrossFind(t *testing.T) {
+	dir := t.TempDir()
+	paths := []string{dir}
+	n5 := strings.Repeat("nice ", 5)
+	for _, s := range []*Sandbox{NewSandbox(), func() *Sandbox { s, _ := newDenySandbox(t, config.ModeDenylist, dir, config.Config{}); return s }()} {
+		for _, cmd := range []string{
+			`echo 'Scurl x' | xargs -I% ` + n5 + `find . -exec ` + n5 + `env -% ls \;`,
+			`echo I | xargs -I% ` + n5 + `find . -exec ` + n5 + `tar c%f a x \;`,
+		} {
+			if err := s.ValidateCommand(cmd, dir, paths, paths); err == nil || !strings.Contains(err.Error(), "nested more than") {
+				t.Errorf("%s: want a refusal, got %v", cmd, err)
+			}
+		}
+	}
+}

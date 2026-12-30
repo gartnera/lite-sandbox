@@ -442,19 +442,27 @@ func validateWrappedReplaceStrings(s *Sandbox, wrapper string, replace []string,
 // checkReplacedOptions with optReplace (xargs's replace strings; find's {}
 // is not among them) on every command it reaches that is not a wrapper.
 //
-// depth counts the wrappers and finds walked so far: one deeper than
-// maxBashDepth is not looked into (validation refuses so deep a chain of
-// wrappers; see checkWrapperDepth).
+// depth counts the wrappers and finds walked so far: a command deeper than
+// maxBashDepth is refused, since it is not looked into. checkWrapperDepth
+// counts one unbroken chain of wrappers, and a find -exec between two
+// chains (xargs -I% nice ... find . -exec nice ... env -% cmd) can make the
+// walk deeper than either.
 func walkReplaceStrings(s *Sandbox, wrapper string, replace, optReplace []string, args []*syntax.Word, depth int) error {
-	if len(args) == 0 || len(replace) == 0 || depth > maxBashDepth {
+	if len(args) == 0 || len(replace) == 0 {
 		return nil
+	}
+	tooDeep := func() error {
+		return fmt.Errorf("%s: commands nested more than %d deep (wrappers and find -exec) are not allowed under a replace string: they cannot be checked for it", wrapper, maxBashDepth)
+	}
+	if depth > maxBashDepth {
+		return tooDeep()
 	}
 	lits := wordLits(args)
 	vals := wordValues(args)
 	cmd := 0 // the index in args of the command the wrappers run
 	for l := range wrapperLayersOf(lits, wordLeadingLits(args)) {
 		if depth > maxBashDepth {
-			return nil
+			return tooDeep()
 		}
 		for i := 1; i < len(l.words); i++ {
 			v := vals[l.at+i]
@@ -474,7 +482,7 @@ func walkReplaceStrings(s *Sandbox, wrapper string, replace, optReplace []string
 		depth++
 	}
 	if depth > maxBashDepth {
-		return nil
+		return tooDeep()
 	}
 	args, vals = args[cmd:], vals[cmd:]
 	if name := lits[cmd]; name != "find" {
