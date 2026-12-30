@@ -988,8 +988,9 @@ without a prompt, like a
 [read-only config request](#config-requests-the-agent-runs-lite-sandbox-config-with-your-approval),
 when it is a single `lite-sandbox skills` invocation with literal arguments.
 Run it yourself to see what the agent is told. It is left out of
-`lite-sandbox --help`, being meant for agents. The plugin's usage directive
-has the agent load the skill before it asks for a config change, and when a
+`lite-sandbox --help`, being meant for agents. Claude Code's usage directive
+(from the plugin, CLAUDE.md, or `launch`, with or without the skill installed)
+has the agent run that command before it asks for a config change, and when a
 program fails on a file outside the project that may be one the OS sandbox
 hides.
 

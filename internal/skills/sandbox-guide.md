@@ -66,8 +66,10 @@ access. A command that succeeds but prints warnings has worked, so that is no
 reason to move up. Use your judgement: skip rungs that clearly won't help (a
 read grant for a program that has to write its cache, say).
 
-Below, `X` is the program that was refused or that failed, and `P` the path it
-needs.
+Below, `X` is the program your command runs by name, and `P` the path it
+needs. When what fails is a program `X` starts (a tool a `make` target runs,
+say), `X` is still the one you ran (`make`): a grant to it reaches the programs
+it starts.
 {{if .PreferNoSandbox}}
 1. **Run the command on the host**:
    `lite-sandbox config commands allow X --no-sandbox`. The user

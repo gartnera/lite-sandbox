@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -665,5 +666,43 @@ func testRunInstallClaudeHonorsConfigDir(t *testing.T, files []string) {
 	}
 	if !detectClaude() {
 		t.Error("detectClaude should see the CLAUDE_CONFIG_DIR directory")
+	}
+}
+
+// TestConfigureCLAUDEMDReplacesSupersededDirective checks that an install
+// over an earlier release's CLAUDE.md rewrites its config request directive
+// in place, keeping the user's own text, instead of adding the new one beside
+// it.
+func TestConfigureCLAUDEMDReplacesSupersededDirective(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "CLAUDE.md")
+	before := "# Mine\n\n" + claudeDirectives[0] + "\n\n" + supersededClaudeDirectives[0] + "\n\nMore of mine.\n"
+	if err := os.WriteFile(path, []byte(before), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := configureCLAUDEMD(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "# Mine\n\n" + claudeDirectives[0] + "\n\n" + claudeDirectives[1] + "\n\nMore of mine.\n"
+	if got := string(data); got != want {
+		t.Errorf("CLAUDE.md =\n%s\nwant\n%s", got, want)
+	}
+
+	// Both the old and the new directive present: the old one goes.
+	if err := os.WriteFile(path, []byte(before+"\n"+claudeDirectives[1]+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := configureCLAUDEMD(dir); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(path)
+	if got := string(data); strings.Contains(got, supersededClaudeDirectives[0]) || strings.Count(got, claudeDirectives[1]) != 1 {
+		t.Errorf("CLAUDE.md should hold the new directive once and not the old one:\n%s", got)
 	}
 }

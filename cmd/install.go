@@ -931,12 +931,46 @@ func asString(v any) string {
 }
 
 func configureCLAUDEMD(claudeDir string) error {
+	path := filepath.Join(claudeDir, "CLAUDE.md")
+	if err := replaceDirectives(path, supersededClaudeDirectives, claudeDirectives[1]); err != nil {
+		return err
+	}
 	for _, d := range claudeDirectives {
-		if err := appendDirectiveOnce(filepath.Join(claudeDir, "CLAUDE.md"), d); err != nil {
+		if err := appendDirectiveOnce(path, d); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// replaceDirectives rewrites each of the old directives found in the
+// instructions file at path to directive, so an install over an earlier
+// release's updates its directive in place rather than adding the new one
+// beside it. A missing file, or one with none of them, is left alone; a
+// second old one found after the first is replaced is removed.
+func replaceDirectives(path string, old []string, directive string) error {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	content := string(data)
+	for _, o := range old {
+		if !strings.Contains(content, o) {
+			continue
+		}
+		if strings.Contains(content, directive) {
+			content = strings.Replace(content, "\n"+o+"\n", "\n", 1)
+			content = strings.Replace(content, o, "", 1)
+		} else {
+			content = strings.Replace(content, o, directive, 1)
+		}
+	}
+	if content == string(data) {
+		return nil
+	}
+	return os.WriteFile(path, []byte(content), 0644)
 }
 
 // appendDirectiveOnce appends directive to the agent instructions file at path
