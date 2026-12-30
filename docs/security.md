@@ -106,12 +106,16 @@ The [`sandbox-guide`](configuration.md#agent-skills) skill, which Claude
 Code's usage directive has the agent read before it asks for a config change,
 can lead the agent to ask for a narrower change than the error names (a path
 granted to one command, an internal grant) or for a path no error named, such
-as one a program failed on inside the OS sandbox. It tells the agent never to
-ask for the paths above, a shared directory such as `~/.config` as a whole, or
-a credential path except for the one program that uses it, and never for an
-allow that would lift the checks on a program's arguments. That is guidance,
-not enforcement: a request the agent works out itself skips the filter on
-named fixes, and the user's approval is what gates it.
+as one a program failed on inside the OS sandbox; with `prefer_no_sandbox`,
+it asks for an allow the error names with `--no-sandbox` added. It tells the
+agent never to ask for the home directory or an ancestor, a shared directory
+such as `~/.config` as a whole, agent configuration, shell startup and other
+autostart files, system directories, a path the user denied, or a credential
+path except for the one program that uses it; and never for an allow the
+error doesn't name that would lift the checks on a program's arguments. That
+is guidance, not enforcement: a request the agent works out itself skips the
+filter on named fixes (and the file tools' refusals always name a `paths
+allow`), so the user's approval is what gates it.
 
 A `commands` entry with `ask: true` uses the same ticket: the hook answers
 `ask` for a bash tool call whose command line runs a prompted command and

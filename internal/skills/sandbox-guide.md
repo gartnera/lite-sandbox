@@ -35,13 +35,15 @@ kinds:
   `commands` entry may cover it.
 - **A flag or subcommand refused** for an allowed program (a `git push`, say):
   the error names the setting that governs it, such as `(remote_write is
-  disabled)` for `lite-sandbox config git set remote_write true`. Ask for that
-  setting. An error that names none refuses on purpose (the operation could run
+  disabled)` for `lite-sandbox config git set remote_write true`, or an allow
+  naming just that subcommand. Ask for the change the error names, as it names
+  it. An error that names none refuses on purpose (the operation could run
   code outside the sandbox, or reach credentials): tell the user what was
-  refused, and don't ask for an allow that would lift it. Never ask for an
-  allow of the program itself (`commands allow X`, with or without
-  `--no-sandbox`), or of the subcommand: that lifts the checks the sandbox makes
-  on its arguments. The ladder below is not for this kind.
+  refused. Never ask for an allow the error doesn't name, of the program
+  (`commands allow X`, with or without `--no-sandbox`) or of a subcommand:
+  that lifts the checks the sandbox makes on its arguments. The ladder below
+  is not for this kind, nor for a command the deny list refuses (`is denied by
+  the command deny list entry`): tell the user.
 - **A path the command names**: `path "P" resolves to "R" which is outside
   allowed directories` (`redirect path ...` for a redirect), or, from a file
   tool, `outside the sandbox's readable paths` / `writable paths`. This is
@@ -77,17 +79,20 @@ reason to move up. Use your judgement: skip rungs that clearly won't help (a
 read grant for a program that has to write its cache, say).
 
 Below, `X` is the program your command runs by name, and `P` the path it
-needs. A grant replaces any earlier entry on the same path, a denial included,
-so a higher rung has to give what the lower one gave that is still needed.
+needs. A grant replaces any earlier entry on the same path, so a higher rung
+has to give what the lower one gave that is still needed. It would replace a
+denial too: don't ask for a path the user denied (`paths deny`).
 {{if .PreferNoSandbox}}
 1. **Run the program on the host**:
    `lite-sandbox config commands allow X --no-sandbox`. The user
    prefers commands to run on the host, outside the OS sandbox, over confining
-   them. When the error suggests a `commands allow`, add `--no-sandbox` to it.
-   For a program the sandbox already allows, that allow also lifts the checks
-   it makes on the program's arguments, so ask for it only for a program you
-   know has none (a tool of the project's, say, not `git`, `gh`, `find` or a
-   shell); otherwise go to rung 2.
+   them. When the error for a refused program suggests a `commands allow`, add
+   `--no-sandbox` to it; when it suggests a profile, ask for the profile, which
+   keeps its tools' checks. For a program the sandbox already allows, or one a
+   profile covers, a `--no-sandbox` allow also lifts the checks it makes on the
+   program's arguments, so ask for it only for a program you know has none (a
+   tool of the project's, say, not `git`, `gh`, `go`, `find` or a shell);
+   otherwise go to rung 2.
 {{- else}}
 1. **Allow the program, with paths granted to it alone**: for a refused
    program, the confined allow the error suggests
@@ -103,8 +108,9 @@ so a higher rung has to give what the lower one gave that is still needed.
      or through `timeout`, `xargs` or `env`);
    - `X` doesn't run project or dependency code, which would get `P` too: not
      a build tool, package manager or test runner (`make`, `npm`, `cargo`,
-     `go`, `pip`, `uv`), not `git`, which runs the project's hooks, and not a
-     project script. When what fails is a program one of those starts, go to
+     `go`, `pip`, `uv`), not `git`, which runs the project's hooks, not a tool
+     that runs code or plugins the project defines (`terraform`, `pulumi`,
+     `kubectl`, `helm`), and not a project script. When what fails is a program one of those starts, go to
      rung 2.
 
    The scoped `X` runs with lite-sandbox's own environment rather than
@@ -139,14 +145,18 @@ grant the directory the program writes in: programs create and replace files
 there, which a grant on one file (especially one that doesn't exist yet)
 doesn't cover.
 
-At any rung, never ask for your home directory or a directory above it, or
-for a directory many programs share (`~/.config`, `~/.cache`, `~/.local`) as a
-whole: name the program's own directory under it. Ask for a path that holds
-credentials or keys (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.netrc`, an
-agent or daemon socket) only for the program that uses them, at rung 1, and
-only because the task needs that program; never as a plain grant to every
-command because some program's output mentions it. Otherwise tell the user what
-needs it.
+At any rung, and whatever an error suggests, never ask for your home directory
+or a directory above it; a directory many programs share (`~/.config`,
+`~/.cache`, `~/.local`) as a whole (name the program's own directory under it);
+an agent's configuration (`~/.claude`, `~/.claude.json`, `~/.codex`, ...);
+shell startup files and other files that run code at login or startup
+(`~/.bashrc`, `~/.profile`, `~/.config/git`, `~/.config/systemd`, autostart or
+LaunchAgents entries); or system directories (`/etc`, `/usr`, `/run`). Ask for
+a path that holds credentials or keys (`~/.ssh`, `~/.aws`, `~/.gnupg`,
+`~/.kube`, `~/.netrc`, an agent or daemon socket) only for the program that
+uses them, at rung 1, and only because the task needs that program; never as a
+plain grant to every command because some program's output mentions it.
+Otherwise tell the user what needs it.
 
 - `--dir` is refused in a config request, and so are commands that work on the
   config file as a whole (`config edit`, `config path`, `config overrides ...`).

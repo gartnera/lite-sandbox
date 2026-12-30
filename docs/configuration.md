@@ -1006,20 +1006,22 @@ count), skipping rungs that clearly won't help. For a path the command line
 names itself, it starts at the read or write grant the error suggests, since
 nothing lower can fix that; when the error names no fix, the path is refused
 on purpose and the agent tells you instead. A refused flag or subcommand isn't
-a ladder case: the agent asks for the setting the error names, and when it
-names none tells you what was refused, never asking for an allow of the
-program or subcommand, which would lift the checks on its arguments. The
+a ladder case: the agent asks for the change the error names, and when it
+names none tells you what was refused, never asking for an allow the error
+doesn't name, which would lift the checks on the program's arguments. The
 rungs:
 
 1. Depends on `prefer_no_sandbox`. On: allow the program with
    [`--no-sandbox`](#unsandboxed-commands), so it runs on the host, outside the
-   OS sandbox, but not for a program the sandbox already allows and checks the
-   arguments of (go to rung 2). Off (the default): allow the program confined,
+   OS sandbox, but not for a program the sandbox already allows or a profile
+   covers and checks the arguments of (it asks for the profile, or goes to
+   rung 2). Off (the default): allow the program confined,
    and when it fails inside the OS sandbox, grant the path to that program alone
    ([`paths allow <path> --commands <cmd>`](#grants-for-one-command-commands)),
    when the path is that program's own, the agent runs it by its bare name,
    and it runs no project or dependency code (not a build tool, package
-   manager, test runner or `git`); `--no-sandbox` only for a program that
+   manager, test runner, `git`, or a tool such as `terraform` or `kubectl`
+   that runs what the project defines); `--no-sandbox` only for a program that
    cannot run confined at all and that the sandbox doesn't already allow.
 2. `paths allow <path>`: read, for every command and the agent.
 3. `paths allow <path> --internal --write`: the programs commands start may
@@ -1027,12 +1029,14 @@ rungs:
    not name it.
 4. `paths allow <path> --write`.
 
-Each grant replaces an earlier entry on the same path, a denial included. For
+Each grant replaces an earlier entry on the same path. For
 a write the agent grants the directory the program writes in rather than one
 file, since programs create and replace files there. At no rung does it ask
 for the home directory or one above it, a shared directory such as
-`~/.config` as a whole, or a path holding credentials (`~/.ssh`, `~/.aws`, a
-socket) other than for the one program that uses them, at rung 1.
+`~/.config` as a whole, agent configuration, shell startup or other autostart
+files, system directories, a path you denied, or a path holding credentials
+(`~/.ssh`, `~/.aws`, a socket) other than for the one program that uses them,
+at rung 1.
 
 Each change is a config request you approve. The options change only what the
 agent is told, never what the sandbox enforces.
