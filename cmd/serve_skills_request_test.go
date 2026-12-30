@@ -9,9 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mark3labs/mcp-go/client"
+	"github.com/mark3labs/mcp-go/mcp"
+
+	"github.com/gartnera/lite-sandbox/config"
 	"github.com/gartnera/lite-sandbox/internal/configrequest"
 	"github.com/gartnera/lite-sandbox/internal/hook"
 	"github.com/gartnera/lite-sandbox/internal/skills"
+	bash_sandboxed "github.com/gartnera/lite-sandbox/tool/bash_sandboxed"
 )
 
 // stubSkillsCommand replaces the `lite-sandbox skills` subprocess and records
@@ -52,6 +57,60 @@ func TestSkillsRequest(t *testing.T) {
 		if want := [][]string{{skills.SandboxGuide}}; !slices.EqualFunc(*runs, want, slices.Equal) {
 			t.Errorf("configRequests %v: runs = %q, want %q", opts.configRequests, *runs, want)
 		}
+	}
+}
+
+// TestSkillsRequestDenyAndAsk checks that the user's commands entries hold for
+// a skills request: one a deny or ask entry matches goes to the sandbox, which
+// refuses it or wants the user's approval, rather than being answered; in open
+// mode, which enforces neither, it is answered as usual.
+func TestSkillsRequestDenyAndAsk(t *testing.T) {
+	isolateConfig(t)
+	isolateConfigRequests(t)
+	runs := stubSkillsCommand(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	no, yes := false, true
+	for _, c := range []struct {
+		name    string
+		cfg     config.Config
+		refusal string // "" when the request is answered
+	}{
+		{"deny bare", config.Config{Commands: []config.CommandEntry{{Command: "lite-sandbox", Allow: &no}}}, "command deny list"},
+		{"deny subcommand", config.Config{Commands: []config.CommandEntry{{Command: "lite-sandbox skills", Allow: &no}}}, "command deny list"},
+		{"ask", config.Config{Commands: []config.CommandEntry{{Command: "lite-sandbox skills", Ask: true}}}, "needs the user's approval"},
+		{"deny in open mode", config.Config{Mode: "open", Commands: []config.CommandEntry{{Command: "lite-sandbox", Allow: &no}}}, ""},
+		{"unrelated deny", config.Config{Commands: []config.CommandEntry{{Command: "lite-sandbox version", Allow: &no}, {Command: "curl", Allow: &yes}}}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			*runs = nil
+			sb := bash_sandboxed.NewSandbox()
+			t.Cleanup(func() { sb.Close() })
+			cfg := c.cfg
+			sb.UpdateConfig(&cfg, cwd)
+			cl, err := client.NewInProcessClient(newMCPServer(sb, serveOptions{configRequests: true}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { cl.Close() })
+			if _, err := cl.Initialize(context.Background(), mcp.InitializeRequest{Params: mcp.InitializeParams{
+				ProtocolVersion: "2024-11-05", ClientInfo: mcp.Implementation{Name: "test-client", Version: "0.0.1"},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			text, isErr := runBash(t, cl, "lite-sandbox skills "+skills.SandboxGuide)
+			if c.refusal == "" {
+				if isErr || len(*runs) != 1 {
+					t.Errorf("got %q (error %v, runs %q), want the request answered", text, isErr, *runs)
+				}
+				return
+			}
+			if !isErr || !strings.Contains(text, c.refusal) || len(*runs) != 0 {
+				t.Errorf("got %q (error %v, runs %q), want the sandbox's %q", text, isErr, *runs, c.refusal)
+			}
+		})
 	}
 }
 

@@ -130,11 +130,11 @@ func Render(name string, cfg *config.Config) (string, error) {
 
 // ParseRequest reports whether command is a skills request: exactly one
 // simple command, `lite-sandbox skills` (under any name this binary is
-// installed as, with or without a path) followed by literal words, which it
-// returns. As with a config request (configrequest.Parse), anything more — a
-// pipeline, a list, a redirection, a substitution, a variable — is not, and
-// goes to the sandbox. The binary that runs is always this one, never the
-// path the command names.
+// installed as, with or without a path) followed by literal words. It
+// returns the command's words, the name as written first. As with a config
+// request (configrequest.Parse), anything more — a pipeline, a list, a
+// redirection, a substitution, a variable — is not, and goes to the sandbox.
+// The binary that runs is always this one, never the path the command names.
 func ParseRequest(command string) ([]string, bool) {
 	if !strings.Contains(command, "skills") {
 		return nil, false // the fast path for every other command
@@ -146,7 +146,7 @@ func ParseRequest(command string) ([]string, bool) {
 	if !slices.Contains(config.SelfCommandNames(), filepath.Base(words[0])) || words[1] != "skills" {
 		return nil, false
 	}
-	return words[2:], true
+	return words, true
 }
 
 // yamlQuote writes s as a YAML double-quoted scalar.

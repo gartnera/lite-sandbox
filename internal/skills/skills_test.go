@@ -74,10 +74,10 @@ func TestParseRequest(t *testing.T) {
 		want    []string
 		ok      bool
 	}{
-		{"lite-sandbox skills sandbox-guide", []string{"sandbox-guide"}, true},
-		{"lite-sandbox skills", []string{}, true},
-		{"/usr/local/bin/lite-sandbox skills 'sandbox-guide'", []string{"sandbox-guide"}, true},
-		{"lite-sandbox skills --help", []string{"--help"}, true},
+		{"lite-sandbox skills sandbox-guide", []string{"lite-sandbox", "skills", "sandbox-guide"}, true},
+		{"lite-sandbox skills", []string{"lite-sandbox", "skills"}, true},
+		{"/usr/local/bin/lite-sandbox skills 'sandbox-guide'", []string{"/usr/local/bin/lite-sandbox", "skills", "sandbox-guide"}, true},
+		{"lite-sandbox skills --help", []string{"lite-sandbox", "skills", "--help"}, true},
 		{"lite-sandbox skills sandbox-guide | head", nil, false},
 		{"lite-sandbox skills sandbox-guide > out.md", nil, false},
 		{"lite-sandbox skills $NAME", nil, false},

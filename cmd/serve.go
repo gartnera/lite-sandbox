@@ -354,8 +354,10 @@ func newMCPServer(sandbox *bash_sandboxed.Sandbox, opts serveOptions) *server.MC
 			return mcp.NewToolResultError("failed to get working directory: " + err.Error()), nil
 		}
 
-		if args, ok := skills.ParseRequest(command); ok {
-			return runSkillsRequest(ctx, cwd, args), nil
+		// A skills request a deny or ask entry covers goes to the sandbox
+		// instead, which refuses it or holds it for the user's approval.
+		if argv, ok := skills.ParseRequest(command); ok && !sandbox.DeniedOrAsked(argv) {
+			return runSkillsRequest(ctx, cwd, argv[2:]), nil
 		}
 		if opts.configRequests {
 			if req, ok := configrequest.Parse(command); ok {

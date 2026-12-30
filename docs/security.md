@@ -82,7 +82,10 @@ ticket, as for a read-only config request: it reads the config and prints
 the skill's text, rendered from the text built into the binary and the
 [`skills`](configuration.md#agent-skills) section, and writes nothing. The
 `skills` options change only what the skill tells the agent, never what the
-sandbox enforces, and changing them is a config request like any other.
+sandbox enforces, and changing them is a config request like any other. A
+`commands` deny or ask entry that matches the invocation (`deny lite-sandbox`)
+still holds: the server leaves such a call to the sandbox, which refuses it or
+asks the user first.
 
 Sandbox errors name the config change that would lift them, so the agent can
 ask for it. A path-boundary refusal names a `paths allow` entry, but never one
