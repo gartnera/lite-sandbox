@@ -36,31 +36,44 @@ func TestCommandGate_Pinned(t *testing.T) {
 		{Command: "ls secret", Allow: &no},
 		{Command: "asker", Ask: true},
 		{Command: "cat", Ask: true},
-		{Command: "fvm", Allow: &yes},
-		{Command: "pnpx prettier", Allow: &yes},
+		{Command: "both x", Allow: &no},
+		{Command: "both", Ask: true},
+		{Command: "eval", Allow: &no},
+		{Command: "type", Ask: true},
+		// Names no machine has installed, so a pass that runs them does
+		// nothing but fail to find them.
+		{Command: "zzfvm", Allow: &yes},
+		{Command: "zzpnpx prettier", Allow: &yes},
 		{Command: "./allowed.sh", Allow: &yes},
+		{Command: "./trusted.sh", Allow: &yes},
 		{Command: "./gradlew build", Allow: &yes},
 	}
 	cases := []string{
-		"frobnicate x",     // denied, not whitelisted
-		"ls secret",        // denied subcommand of a whitelisted command
-		"ls",               // whitelisted
-		"unknowncmd",       // not allowed
-		"asker",            // ask entry, not whitelisted
-		"cat f",            // ask entry on a whitelisted command
-		"fvm x",            // bare extra_commands entry
-		"pnpx prettier .",  // restricted entry, matching
-		"pnpx eslint .",    // restricted entry, not matching
-		"pnpx",             // restricted entry, no positional
-		"./run.sh",         // script path, not allowed by name
-		"./allowed.sh",     // script path a bare allow names
-		"./gradlew build",  // script path a restricted allow names
-		"./gradlew clean",  // ... and one it does not
-		"pkill -0 nomatch", // in-process signal command
-		"jobs",             // job-control builtin
-		"umask",            // job-control builtin
-		"shopt",            // builtin, not whitelisted
-		"f() { :; }; f",    // declared function
+		"frobnicate x",      // denied, not whitelisted
+		"ls secret",         // denied subcommand of a whitelisted command
+		"ls",                // whitelisted
+		"unknowncmd",        // not allowed
+		"asker",             // ask entry, not whitelisted
+		"cat f",             // ask entry on a whitelisted command
+		"both x",            // denied and ask: the deny list comes first
+		"zzfvm x",           // bare extra_commands entry
+		"zzpnpx prettier .", // restricted entry, matching
+		"zzpnpx eslint .",   // restricted entry, not matching
+		"zzpnpx",            // restricted entry, no positional
+		"./run.sh",          // script path, not allowed by name
+		"./allowed.sh",      // script path a bare allow names
+		"./gradlew build",   // script path a restricted allow names
+		"./gradlew clean",   // ... and one it does not
+		"./trusted.sh",      // a trusted script running gated commands
+		"pkill -0 nomatch",  // in-process signal command
+		"jobs",              // job-control builtin
+		"umask",             // job-control builtin
+		"shopt",             // builtin, not whitelisted
+		"eval :",            // denied builtin
+		"builtin eval :",    // ... run by builtin
+		"command eval :",    // ... run by command
+		"type ls",           // ask entry on a whitelisted builtin
+		"f() { :; }; f",     // declared function
 		"unknowncmd() { :; }; unknowncmd",
 	}
 	modes := []config.Mode{config.ModeAllowlist, config.ModeDenylist, config.ModeOpen}
@@ -126,8 +139,13 @@ func runGateCase(t *testing.T, mode config.Mode, lbe, approve bool, entries []co
 		Commands:             entries,
 		LocalBinaryExecution: &config.LocalBinaryExecutionConfig{Enabled: &lbeOn},
 	})
-	for _, name := range []string{"run.sh", "allowed.sh", "gradlew"} {
-		if err := os.WriteFile(filepath.Join(workDir, name), []byte("#!/bin/sh\n:\n"), 0o755); err != nil {
+	for name, body := range map[string]string{
+		"run.sh":     ":",
+		"allowed.sh": ":",
+		"gradlew":    ":",
+		"trusted.sh": "frobnicate x; asker; unknowncmd; ./run.sh",
+	} {
+		if err := os.WriteFile(filepath.Join(workDir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
