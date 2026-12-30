@@ -1,15 +1,28 @@
----
-name: blocked-command
-description: What to do when lite-sandbox blocks or rejects a shell command (a "not allowed", "outside the sandbox's readable/writable paths", "did not pass sandbox validation" or "Blocked by lite-sandbox" error), or when the user asks to allow a command, path, toolchain or host in the sandbox, or to see the sandbox config.
----
+# Working within lite-sandbox
 
-# Working with lite-sandbox when a command is blocked
+Every shell command runs through lite-sandbox's sandboxed bash tool, the one
+that printed this guide. lite-sandbox parses each command and checks the
+programs, flags and paths in it against its config before anything runs, and
+may also run it inside an OS sandbox. A rejection is the sandbox working as
+intended, not a bug to route around.
 
-Every shell command runs through the `mcp__plugin_lite-sandbox_sandbox__bash`
-tool. lite-sandbox parses each command and checks the programs, flags and paths
-in it against its config before anything runs, and may also run it inside an OS
-sandbox. A rejection is the sandbox working as intended, not a bug to route
-around.
+## The sandbox's boundaries
+
+- **Commands**: a program runs only if it is on the sandbox's allowlist (the
+  built-in whitelist, the enabled toolchain profiles, and the config's
+  `commands` entries), and its flags and subcommands pass the checks the
+  sandbox holds it to.
+- **Paths**: commands read and write inside the project (the working
+  directory) and the paths the config grants; everything else is outside the
+  sandbox's readable or writable paths.
+- **The OS sandbox**, when it is on, confines the programs commands start to
+  the same paths, so a program can fail inside it (permission denied, a
+  read-only file system, a missing file) even though the command passed the
+  checks.
+
+Keep work inside these boundaries where you can: write scratch files under the
+project or `$TMPDIR` rather than elsewhere, and prefer a command the sandbox
+already allows over one it doesn't.
 
 ## Read the error first
 
@@ -43,6 +56,19 @@ original command.
 
 - Prefer the narrowest change: a project-scoped change (the default) over
   `--global`, a specific path over a parent directory, read over `--write`.
+{{- if .PreferNoSandbox}}
+- The user prefers commands to run on the host, outside the OS sandbox, over
+  confining them. When a command needs allowing, ask for
+  `lite-sandbox config commands allow <command> --no-sandbox`, adding
+  `--no-sandbox` to an allow the error suggests. When an allowed command fails
+  because the OS sandbox confines it (permission denied, a read-only file
+  system, a file or socket it cannot see), ask to allow it with `--no-sandbox`
+  rather than granting paths one at a time.
+{{- else}}
+- Ask for `--no-sandbox` on a commands allow only when the command cannot work
+  inside the OS sandbox: it runs the command on the host with nothing
+  confining it. An allow without it still runs confined.
+{{- end}}
 - `--dir` is refused in a config request, and so are commands that work on the
   config file as a whole (`config edit`, `config path`, `config overrides ...`).
   Ask the user to run those themselves.

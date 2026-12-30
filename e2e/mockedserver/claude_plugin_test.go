@@ -20,7 +20,8 @@ const claudePluginSandboxTool = "mcp__plugin_lite-sandbox_sandbox__bash"
 //   - default: the lite-sandbox plugin's MCP server is offered on the first
 //     turn (alwaysLoad), its PreToolUse hook blocks the built-in Bash with a
 //     redirect to the plugin's tool name, its SessionStart hook put the
-//     directive, naming that tool, before the model, and its skill is listed;
+//     directive, naming that tool, before the model, its skill is listed,
+//     and the skill's text loads with `lite-sandbox skills`;
 //   - in plan mode, its PermissionRequest hook keeps the sandbox tools
 //     prompt-free;
 //   - --with-tool-hook turns lite-sandbox-file-tools on: a Write outside the
@@ -55,7 +56,11 @@ func TestClaudeCodePlugin(t *testing.T) {
 
 	t.Run("default", func(t *testing.T) {
 		t.Parallel()
-		calls := append([]mockmodel.ToolCall{bash("echo built-in-shell")}, sandboxCalls(claudePluginSandboxTool)...)
+		calls := append([]mockmodel.ToolCall{
+			bash("echo built-in-shell"),
+			// What the skill's stub has the agent run to load its text.
+			{Name: claudePluginSandboxTool, Arguments: map[string]string{"command": "lite-sandbox skills sandbox-guide"}},
+		}, sandboxCalls(claudePluginSandboxTool)...)
 		r := run(t, calls)
 		tools := assertConversation(t, r.output, r.Server, calls, claudePluginSandboxTool, true)
 		if !tools["Bash"] {
@@ -65,8 +70,10 @@ func TestClaudeCodePlugin(t *testing.T) {
 		assertResult(t, results, 0, hookBlockedShell)
 		assertResult(t, results, 0, claudePluginSandboxTool)
 		assertDirective(t, r.Server, "ALWAYS use the "+claudePluginSandboxTool+" tool")
-		// The plugin's skill is listed to the model.
-		assertDirective(t, r.Server, "lite-sandbox:blocked-command")
+		// The plugin's skill is listed to the model, and its text loads
+		// through the sandbox tool without a prompt.
+		assertDirective(t, r.Server, "lite-sandbox:sandbox-guide")
+		assertResult(t, results, 1, "# Working within lite-sandbox")
 	})
 	t.Run("plan mode", func(t *testing.T) {
 		t.Parallel()

@@ -22,6 +22,7 @@ import (
 	"github.com/gartnera/lite-sandbox/internal/configrequest"
 	"github.com/gartnera/lite-sandbox/internal/dockerproxy"
 	"github.com/gartnera/lite-sandbox/internal/incusproxy"
+	"github.com/gartnera/lite-sandbox/internal/skills"
 	"github.com/gartnera/lite-sandbox/internal/sshagent"
 	bash_sandboxed "github.com/gartnera/lite-sandbox/tool/bash_sandboxed"
 )
@@ -108,8 +109,9 @@ func clientRunsTasks(ctx context.Context) bool {
 const agentTaskMetaKey = "com.anthropic/agent-task"
 
 // backgroundAsTask reports whether a bash call runs as an MCP task: a
-// run_in_background call from a client that runs tasks. Config requests never
-// run in the background, so they stay plain calls and are refused at once.
+// run_in_background call from a client that runs tasks. Config and skills
+// requests never run in the background, so they stay plain calls: a config
+// request is refused at once, a skills request answered at once.
 func (o serveOptions) backgroundAsTask(ctx context.Context, request mcp.CallToolRequest) bool {
 	if request.Params.Name != "bash" || !clientRunsTasks(ctx) {
 		return false
@@ -117,6 +119,9 @@ func (o serveOptions) backgroundAsTask(ctx context.Context, request mcp.CallTool
 	args, _ := request.Params.Arguments.(map[string]any)
 	command, background, ok := bashToolArgs(args)
 	if !ok || !background {
+		return false
+	}
+	if _, isSkills := skills.ParseRequest(command); isSkills {
 		return false
 	}
 	if o.configRequests {
@@ -349,6 +354,11 @@ func newMCPServer(sandbox *bash_sandboxed.Sandbox, opts serveOptions) *server.MC
 			return mcp.NewToolResultError("failed to get working directory: " + err.Error()), nil
 		}
 
+		// A skills request a deny or ask entry covers goes to the sandbox
+		// instead, which refuses it or holds it for the user's approval.
+		if argv, ok := skills.ParseRequest(command); ok && !sandbox.DeniedOrAsked(argv) {
+			return runSkillsRequest(ctx, cwd, argv[2:]), nil
+		}
 		if opts.configRequests {
 			if req, ok := configrequest.Parse(command); ok {
 				return runConfigRequest(ctx, sandbox, opts, cwd, req, runInBackground), nil

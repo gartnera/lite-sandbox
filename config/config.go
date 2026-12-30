@@ -520,6 +520,10 @@ type Config struct {
 	// which wake the agent when the command exits; other clients keep the
 	// usual timeouts. Default false.
 	BackgroundLongTasks *bool `yaml:"background_long_tasks,omitempty"`
+	// Skills tunes the text of lite-sandbox's agent skills, which the agent
+	// loads by running `lite-sandbox skills <name>`: how they tell the agent
+	// to work within the sandbox. See SkillsConfig.
+	Skills *SkillsConfig `yaml:"skills,omitempty"`
 	// Overrides change parts of the configuration for specific working
 	// directories. Each entry pairs a path with a subset of config sections that
 	// replace the base for commands run at or under that path; the most specific
@@ -584,6 +588,27 @@ func (c *Config) RejectsRedundantCd() bool {
 		return true
 	}
 	return *c.RejectRedundantCd
+}
+
+// SkillsConfig holds the options of the text lite-sandbox's agent skills
+// print (`lite-sandbox skills <name>`). They change only what the agent is
+// told, never what the sandbox enforces.
+type SkillsConfig struct {
+	// PreferNoSandbox has the skills tell the agent to ask for a command it
+	// needs allowed with --no-sandbox (run on the host, outside the OS
+	// sandbox) rather than confined, and to reach for that when the OS
+	// sandbox is what stops a command. Default false: the guide steers the
+	// agent to the narrowest change, a confined allow.
+	PreferNoSandbox *bool `yaml:"prefer_no_sandbox,omitempty"`
+}
+
+// PrefersNoSandbox returns whether the skills steer the agent toward
+// --no-sandbox allows (default: false). See SkillsConfig.PreferNoSandbox.
+func (c *Config) PrefersNoSandbox() bool {
+	if c == nil || c.Skills == nil || c.Skills.PreferNoSandbox == nil {
+		return false
+	}
+	return *c.Skills.PreferNoSandbox
 }
 
 // LongTaskTimeout is the longest timeout a foreground bash command may have
