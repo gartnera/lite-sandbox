@@ -161,8 +161,8 @@ func shellQuotePath(path string) string {
 // `launch` configures the MCP server, mcp__plugin_lite-sandbox_sandbox__bash
 // when lite-sandbox's Claude Code plugin does. The first points Claude Code
 // at the tool; the second, which tells it how to make config requests
-// (claudeConfigRequestDirective), is a directive of its own so an existing install's CLAUDE.md gains it without
-// the first one being duplicated.
+// (claudeConfigRequestDirective), is a directive of its own so an existing
+// install's CLAUDE.md gains it without the first one being duplicated.
 func claudeDirectivesFor(tool string) []string {
 	return []string{
 		`ALWAYS use the ` + tool + ` tool for running shell commands. The built-in Bash tool is denied and will not run. The sandboxed tool is pre-approved and requires no permission prompts.`,
@@ -180,8 +180,8 @@ func claudeDirectivesFor(tool string) []string {
 // which reads as missing, to the user as missing.
 func claudeConfigRequestDirective(tool string) string {
 	return `If lite-sandbox blocks a command you need, or a program fails on a path outside the project with ` +
-		`"No such file or directory", "Permission denied" or "Read-only file system" (the OS sandbox hides most of ` +
-		"`$HOME`" + `, so a file that exists there reads as missing), run ` + "`lite-sandbox skills " + skills.SandboxGuide + "`" +
+		`"No such file or directory", "Permission denied" or "Read-only file system" (the OS sandbox may hide most ` +
+		`of ` + "`$HOME`" + `, so a file that exists there reads as missing), run ` + "`lite-sandbox skills " + skills.SandboxGuide + "`" +
 		` with ` + tool + `, as a command of its own, before you ask for a ` + "`lite-sandbox config ...`" + ` change or ` +
 		`tell the user the file is missing: it prints which change to ask for, often a narrower one than the error ` +
 		`names. Run each change the same way, as a command of its own: the user is asked to approve it.`

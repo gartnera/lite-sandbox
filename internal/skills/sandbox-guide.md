@@ -27,13 +27,20 @@ prefer a command the sandbox already allows over one it doesn't.
 ## Read the error first
 
 The error names what was refused and, usually, the config change that would
-allow it, as a `lite-sandbox config ...` command. Rejections come in three
+allow it, as a `lite-sandbox config ...` command. Rejections come in four
 kinds:
 
-- **A command refused**: `command "X" is not allowed`, or a flag or subcommand
-  refused for a known program (for example a `git` or `gh` operation), with the
-  setting that governs it. A toolchain profile (`lite-sandbox config profiles
-  ...`) or a `commands` entry may cover it.
+- **A program refused**: `command "X" is not allowed`: `X` isn't on the
+  allowlist. A toolchain profile (`lite-sandbox config profiles ...`) or a
+  `commands` entry may cover it.
+- **A flag or subcommand refused** for an allowed program (a `git push`, a
+  `gh pr merge`): the error names the setting that governs it, such as
+  `(remote_write is disabled)` for `lite-sandbox config git set remote_write
+  true`. Ask for that setting. Only when the error names none, ask for an allow
+  naming just that subcommand (`lite-sandbox config commands allow "gh pr
+  view"`), which also lifts that subcommand's own checks. Never ask for a bare
+  `commands allow X`, with or without `--no-sandbox`: that lifts every check on
+  `X`. The ladder below is not for this kind.
 - **A path the command names**: `path "P" resolves to "R" which is outside
   allowed directories` (`redirect path ...` for a redirect), or, from a file
   tool, `outside the sandbox's readable paths` / `writable paths`. This is
@@ -67,35 +74,46 @@ reason to move up. Use your judgement: skip rungs that clearly won't help (a
 read grant for a program that has to write its cache, say).
 
 Below, `X` is the program your command runs by name, and `P` the path it
-needs. When what fails is a program `X` starts (a tool a `make` target runs,
-say), `X` is still the one you ran (`make`): a grant to it reaches the programs
-it starts.
+needs. A grant replaces any earlier grant on the same path, so a higher rung
+has to give what the lower one gave that is still needed.
 {{if .PreferNoSandbox}}
-1. **Run the command on the host**:
+1. **Run the program on the host**:
    `lite-sandbox config commands allow X --no-sandbox`. The user
    prefers commands to run on the host, outside the OS sandbox, over confining
    them. When the error suggests a `commands allow`, add `--no-sandbox` to it.
 {{- else}}
-1. **Allow the command, with paths granted to it alone**: when `X` itself was
-   refused, the confined allow the error suggests
-   (`lite-sandbox config commands allow X`, or a profile). When `X` fails
-   inside the OS sandbox on `P`, `lite-sandbox config paths allow P --commands X`
-   (with `--write` only if `X` writes `P`): `X` then runs in an OS sandbox
-   worker of its own that can reach `P`, as can the programs `X` starts, while
-   every other command still can't. This only works when the command invokes
-   `X` by its bare name (`X ...`, not `./X`, `/usr/bin/X`, or through
-   `timeout`, `xargs` or `env`); otherwise go to rung 2. Ask for `--no-sandbox`
-   only when the command cannot work inside the OS sandbox at all.
+1. **Allow the program, with paths granted to it alone**: for a refused
+   program, the confined allow the error suggests
+   (`lite-sandbox config commands allow X`, or a profile). When `X` then fails
+   inside the OS sandbox on `P`,
+   `lite-sandbox config paths allow P --commands X` (with `--write` only if `X`
+   writes `P`): `X` runs in an OS sandbox worker of its own that can reach `P`,
+   and `P` is hidden from every other command. Ask for it only when all of these
+   hold, and otherwise go to rung 2:
+   - `P` is what only `X` needs, such as its own config or cache under `$HOME`,
+     not a path other commands use too (they would lose it);
+   - your command runs `X` by its bare name (`X ...`, not `./X`, `/usr/bin/X`,
+     or through `timeout`, `xargs` or `env`);
+   - `X` doesn't run project code (`make`, `npm run`, `git`, which runs the
+     project's hooks, a test runner or a project script), which would get `P`
+     too. When what fails is a program one of those starts, go to rung 2.
+
+   The scoped `X` runs with lite-sandbox's own environment rather than
+   variables you set, and is refused if its binary is somewhere sandboxed
+   commands can write; then go to rung 2 too. Ask for `--no-sandbox` only when
+   the command cannot work inside the OS sandbox at all.
 {{- end}}
 2. **Read**: `lite-sandbox config paths allow P`. Every command, and you, may
    read `P`.
 3. **Internal write**: `lite-sandbox config paths allow P --internal --write`.
-   Programs that commands start may write `P`; you may still only read it.
-4. **Write**: `lite-sandbox config paths allow P --write`.
+   The programs commands start may read and write `P`, but you can't: a path
+   your command line names there is refused.
+4. **Write**: `lite-sandbox config paths allow P --write`. Every command, and
+   you, may read and write `P`.
 
 Where to start:
 
-- **A command refused** or **a failure inside the OS sandbox**: rung 1. If the
+- **A program refused** or **a failure inside the OS sandbox**: rung 1. If the
   command still fails on a path, continue with rung 2 for that path.
 - **A path the command names**: rung 2 if the command reads `P`, rung 4 if it
   writes `P`; the error's suggestion is already that rung (`paths allow P`, or

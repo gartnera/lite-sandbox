@@ -999,28 +999,36 @@ skills:
   prefer_no_sandbox: true   # default: false
 ```
 
-When a command is refused, the skill points the agent at a ladder of config
-requests, as guidance: start low, and move up when the rung below didn't fix
-the failure (warnings in its output don't count), skipping rungs that clearly
-won't help. For a path the command line names itself, it starts at the read
-or write grant the error suggests, since nothing lower can fix that. The rungs:
+When a program is refused or fails inside the OS sandbox, the skill points
+the agent at a ladder of config requests, as guidance: start low, and move up
+when the rung below didn't fix the failure (warnings in its output don't
+count), skipping rungs that clearly won't help. For a path the command line
+names itself, it starts at the read or write grant the error suggests, since
+nothing lower can fix that. A refused flag or subcommand isn't a ladder case:
+the agent asks for the setting the error names (or, when it names none, an
+allow naming just that subcommand), never a bare allow that lifts all of the
+program's checks. The
+rungs:
 
-1. Depends on `prefer_no_sandbox`. On: allow the command with
+1. Depends on `prefer_no_sandbox`. On: allow the program with
    [`--no-sandbox`](#unsandboxed-commands), so it runs on the host, outside the
-   OS sandbox. Off (the default): allow the command confined, and when it fails
-   inside the OS sandbox, grant the path to that command alone
-   ([`paths allow <path> --commands <cmd>`](#grants-for-one-command-commands));
-   `--no-sandbox` only for a command that cannot run confined at all.
-2. `paths allow <path>`: read.
-3. `paths allow <path> --internal --write`: programs commands start may write
-   it; the agent may only read it.
+   OS sandbox. Off (the default): allow the program confined, and when it fails
+   inside the OS sandbox, grant the path to that program alone
+   ([`paths allow <path> --commands <cmd>`](#grants-for-one-command-commands)),
+   when the path is that program's own, the agent runs it by its bare name,
+   and it doesn't run project code; `--no-sandbox` only for a program that
+   cannot run confined at all.
+2. `paths allow <path>`: read, for every command and the agent.
+3. `paths allow <path> --internal --write`: the programs commands start may
+   read and write it; the agent's own command lines may not name it.
 4. `paths allow <path> --write`.
 
-For a write it grants the directory the program writes in rather than one
-file, since programs create and replace files there.
+Each grant replaces an earlier one on the same path. For a write the agent
+grants the directory the program writes in rather than one file, since
+programs create and replace files there.
 
-Each change is a config request you approve. The options change only what the agent is told, never what the sandbox
-enforces.
+Each change is a config request you approve. The options change only what the
+agent is told, never what the sandbox enforces.
 
 Or use `lite-sandbox config skills prefer-no-sandbox enable|disable` and
 `lite-sandbox config skills show`. It can be set per directory with the

@@ -31,8 +31,8 @@ func TestRender(t *testing.T) {
 		}
 	}
 	// Both variants climb the same ladder above rung 1; only rung 1 differs.
-	// The quoted errors must match what the sandbox says (boundary_fix.go,
-	// rules.go), or the agent won't recognise the case.
+	// (That the quoted errors are the sandbox's own is checked in
+	// tool/bash_sandboxed, which emits them.)
 	for _, text := range []string{def, pref} {
 		flat := strings.Join(strings.Fields(text), " ")
 		for _, want := range []string{
@@ -42,19 +42,19 @@ func TestRender(t *testing.T) {
 			"prints warnings has worked, so that is no reason to move up",
 			"Use your judgement: skip rungs that clearly won't help",
 			"For a write, though, grant the directory the program writes in",
-			"`path \"P\" resolves to \"R\" which is outside allowed directories`",
-			"`command \"X\" is not allowed`",
+			"A grant replaces any earlier grant on the same path",
+			"Never ask for a bare `commands allow X`, with or without `--no-sandbox`",
 		} {
 			if !strings.Contains(flat, want) {
 				t.Errorf("guide is missing %q", want)
 			}
 		}
 	}
-	if !strings.Contains(def, "1. **Allow the command, with paths granted to it alone**") ||
-		!strings.Contains(def, "paths allow P --commands X") || strings.Contains(def, "1. **Run the command on the host**") {
+	if !strings.Contains(def, "1. **Allow the program, with paths granted to it alone**") ||
+		!strings.Contains(def, "paths allow P --commands X") || strings.Contains(def, "1. **Run the program on the host**") {
 		t.Errorf("default guide's rung 1 should be a confined allow with command-scoped paths:\n%s", def)
 	}
-	if !strings.Contains(pref, "1. **Run the command on the host**") || !strings.Contains(pref, "commands allow X --no-sandbox") ||
+	if !strings.Contains(pref, "1. **Run the program on the host**") || !strings.Contains(pref, "commands allow X --no-sandbox") ||
 		strings.Contains(pref, "paths allow P --commands X") {
 		t.Errorf("prefer_no_sandbox guide's rung 1 should be --no-sandbox:\n%s", pref)
 	}

@@ -943,11 +943,12 @@ func configureCLAUDEMD(claudeDir string) error {
 	return nil
 }
 
-// replaceDirectives rewrites each of the old directives found in the
-// instructions file at path to directive, so an install over an earlier
-// release's updates its directive in place rather than adding the new one
-// beside it. A missing file, or one with none of them, is left alone; a
-// second old one found after the first is replaced is removed.
+// replaceDirectives rewrites the first copy of any of the old directives in
+// the instructions file at path to directive, and removes every other copy,
+// so an install over an earlier release's updates its directive in place
+// rather than adding the new one beside it. When directive is already there,
+// the old ones are only removed. A missing file, or one with none of them, is
+// left alone.
 func replaceDirectives(path string, old []string, directive string) error {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -956,21 +957,37 @@ func replaceDirectives(path string, old []string, directive string) error {
 		return err
 	}
 	content := string(data)
+	placed := strings.Contains(content, directive)
 	for _, o := range old {
-		if !strings.Contains(content, o) {
-			continue
-		}
-		if strings.Contains(content, directive) {
-			content = strings.Replace(content, "\n"+o+"\n", "\n", 1)
-			content = strings.Replace(content, o, "", 1)
-		} else {
-			content = strings.Replace(content, o, directive, 1)
+		for strings.Contains(content, o) {
+			if !placed {
+				content = strings.Replace(content, o, directive, 1)
+				placed = true
+				continue
+			}
+			content = removeDirective(content, o)
 		}
 	}
 	if content == string(data) {
 		return nil
 	}
 	return os.WriteFile(path, []byte(content), 0644)
+}
+
+// removeDirective removes the first copy of directive from content, with the
+// line break after it and, when it stood in a paragraph of its own, the blank
+// line that set it off.
+func removeDirective(content, directive string) string {
+	i := strings.Index(content, directive)
+	before, after := content[:i], content[i+len(directive):]
+	after = strings.TrimPrefix(strings.TrimPrefix(after, "\r"), "\n")
+	if strings.HasSuffix(before, "\n\n") || strings.HasSuffix(before, "\r\n\r\n") || before == "" {
+		after = strings.TrimPrefix(strings.TrimPrefix(after, "\r"), "\n")
+		if after == "" {
+			before = strings.TrimSuffix(strings.TrimSuffix(before, "\n"), "\r")
+		}
+	}
+	return before + after
 }
 
 // appendDirectiveOnce appends directive to the agent instructions file at path
