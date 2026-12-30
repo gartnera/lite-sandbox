@@ -39,8 +39,8 @@ func TestRender(t *testing.T) {
 			"2. **Read**: `lite-sandbox config paths allow P`",
 			"3. **Internal write**: `lite-sandbox config paths allow P --internal --write`",
 			"4. **Write**: `lite-sandbox config paths allow P --write`",
-			"don't climb because of warnings",
-			"skip a rung only when you are confident it cannot fix the failure",
+			"prints warnings has worked, so that is no reason to move up",
+			"Use your judgement: skip rungs that clearly won't help",
 			"`path \"P\" resolves to \"R\" which is outside allowed directories`",
 			"`command \"X\" is not allowed`",
 		} {

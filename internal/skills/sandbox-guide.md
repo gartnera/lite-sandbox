@@ -58,15 +58,13 @@ Run each change with the sandbox bash tool, **as a command of its own** (no
 user gets a permission prompt showing the command and where it applies, and
 the change runs only if they approve it. Then retry the original command.
 
-### Climb the access ladder one rung at a time
+### Prefer the lowest rung of the access ladder
 
-Ask for the lowest rung that can fix the refusal, and move up only when you
-have applied the rung below and the original command, retried, still fails on
-the same access. A command that succeeds but prints warnings has worked: don't
-climb because of warnings. Ask for one rung at a time. This is a strong
-default, not a formality: skip a rung only when you are confident it cannot fix
-the failure (a read grant for a program that has to write its cache, say), and
-tell the user in a line which rung you skipped and why.
+As a rule of thumb, start with the lowest rung likely to fix the refusal, and
+move up when it didn't: the original command, retried, still fails on the same
+access. A command that succeeds but prints warnings has worked, so that is no
+reason to move up. Use your judgement: skip rungs that clearly won't help (a
+read grant for a program that has to write its cache, say).
 
 Below, `X` is the program that was refused or that failed, and `P` the path it
 needs.

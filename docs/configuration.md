@@ -995,10 +995,10 @@ skills:
   prefer_no_sandbox: true   # default: false
 ```
 
-When a command is refused, the skill has the agent climb a ladder of config
-requests, one rung at a time, moving up only when the rung below has been
-applied and the command still fails on the same access (warnings in its output
-don't count). For a path the command line names itself, it starts at the read
+When a command is refused, the skill points the agent at a ladder of config
+requests, as guidance: start low, and move up when the rung below didn't fix
+the failure (warnings in its output don't count), skipping rungs that clearly
+won't help. For a path the command line names itself, it starts at the read
 or write grant the error suggests, since nothing lower can fix that. The rungs:
 
 1. Depends on `prefer_no_sandbox`. On: allow the command with
@@ -1012,9 +1012,6 @@ or write grant the error suggests, since nothing lower can fix that. The rungs:
    it; the agent may only read it.
 4. `paths allow <path> --write`.
 
-The agent asks for one rung at a time, skips a rung only when it is confident
-that rung can't fix the failure (and says so), and stops climbing when you
-decline one.
 Each change is a config request you approve. The options change only what the agent is told, never what the sandbox
 enforces.
 
