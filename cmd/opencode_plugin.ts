@@ -13,9 +13,9 @@
  *    config asks about) is put to the user through opencode's own permission
  *    prompt, and the call runs only if they allow it once.
  *
- * It also tightens two of opencode's own permission checks (v2.7.0 and later):
- * Code Mode requests to opencode's API are denied, since that API can run
- * commands outside the sandbox, and creating, moving or prompting a session
+ * It also tightens opencode's own permission checks: shell automations and Code
+ * Mode requests to opencode's API (v2.7.0 and later) are denied, since both run
+ * commands outside the sandbox, and (from v2.7.0) creating, moving or prompting a session
  * in another directory asks the user, since the sandbox's boundary follows a
  * session's directory.
  *
@@ -51,8 +51,12 @@ const CONFIG: LiteSandboxConfig = __LITE_SANDBOX_CONFIG__
  */
 const ACTION_PREFIX = "lite-sandbox: "
 
-/** The permission action of a Code Mode fetch("opencode:///api/..."). */
-const API_ACTION = "opencode_api"
+/**
+ * Permission actions that are always denied: "shell" covers a shell automation,
+ * which runs its command without calling a tool, and "opencode_api" a Code Mode
+ * fetch("opencode:///api/...").
+ */
+const DENIED_ACTIONS = ["shell", "opencode_api"]
 
 type Decision = { decision: "allow" | "deny" | "ask"; reason: string }
 
@@ -147,14 +151,14 @@ export default {
     // rule may answer them in the user's place. A deny rule matching the
     // action is applied before this hook runs, and still rejects the call.
     await ctx.permission.hook("evaluate", async (event: any) => {
-      if (event.action === API_ACTION) {
+      if (DENIED_ACTIONS.includes(event.action)) {
         event.effect = "deny"
         return
       }
       // Only ever tightens: a deny or an ask of the user's rules stands.
       if (event.effect === "allow" && (await leavesDirectory(event))) {
         event.effect = "ask"
-        event.message = "lite-sandbox: this reaches a session in another directory, where the sandbox's boundary is that directory."
+        event.message = "lite-sandbox: this may reach a session in another directory, where the sandbox's boundary is that directory."
         return
       }
       if (typeof event.action !== "string" || !event.action.startsWith(ACTION_PREFIX)) return

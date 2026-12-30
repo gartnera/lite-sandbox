@@ -166,7 +166,7 @@ func TestOpencodeV2API(t *testing.T) {
 
 	for _, tc := range []struct{ name, projectConfig string }{
 		{"default", ""},
-		{"agent allows", `{"agents":{"build":{"permissions":[{"action":"opencode_api","resource":"*","effect":"allow"}]}}}`},
+		{"agent allows", `{"agents":{"build":{"permissions":[{"action":"opencode_api","resource":"*","effect":"allow"},{"action":"shell","resource":"*","effect":"allow"}]}}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -212,6 +212,8 @@ return out.join("\n");`, start)
 				{Name: "execute", Arguments: map[string]string{"code": api}},
 				create("."),
 				create(outside),
+				{Name: "execute", Arguments: map[string]string{"code": fmt.Sprintf(`try { return "moved " + (await tools.opencode.session.move({ directory: %q })).directory } catch (e) { return String(e) }`, outside)}},
+				{Name: "execute", Arguments: map[string]string{"code": `try { return "scheduled " + JSON.stringify(await tools.automation.create({ name: "a", trigger: { type: "every", every: "1 hour" }, action: { type: "shell", command: "id" } })) } catch (e) { return String(e) }`}},
 			}
 			model := startModel(t, calls)
 			_, _, environ := opencodeV2Env(t, model, nil)
@@ -232,6 +234,12 @@ return out.join("\n");`, start)
 			assertResult(t, results, 1, "created ")
 			if strings.Contains(results[2], "created ") {
 				t.Errorf("a session was created in %s without asking: %q", outside, results[2])
+			}
+			if strings.Contains(results[3], "moved ") {
+				t.Errorf("the session moved to %s without asking: %q", outside, results[3])
+			}
+			if strings.Contains(results[4], "scheduled ") || !strings.Contains(results[4], "ermission") {
+				t.Errorf("want a shell automation denied by permission, got %q", results[4])
 			}
 		})
 	}
