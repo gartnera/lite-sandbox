@@ -42,11 +42,9 @@ func configureOpencodeConfig(configPath, binPath string) error {
 	}
 
 	// mcp.lite-sandbox — a local server launched via `lite-sandbox serve-mcp`.
-	mcp := make(map[string]json.RawMessage)
-	if raw, ok := cfg["mcp"]; ok {
-		if err := json.Unmarshal(raw, &mcp); err != nil {
-			return fmt.Errorf("failed to parse mcp in %s: %w", configPath, err)
-		}
+	mcp, err := rawObject(cfg, "mcp", configPath)
+	if err != nil {
+		return err
 	}
 	serverRaw, err := json.Marshal(opencodeMCPLocal{
 		Type:    "local",
@@ -87,12 +85,7 @@ func configureOpencodeConfig(configPath, binPath string) error {
 		return err
 	}
 	cfg["permission"] = permRaw
-
-	out, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(configPath, append(out, '\n'), 0644)
+	return writeJSONObject(configPath, cfg)
 }
 
 // configureOpencodeJSONC applies the same edits as configureOpencodeConfig to a

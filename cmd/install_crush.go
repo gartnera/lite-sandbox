@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/gartnera/lite-sandbox/config"
+	"github.com/gartnera/lite-sandbox/internal/hook"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -26,8 +27,8 @@ const crushServerName = "lite-sandbox"
 // either side of the v0.105.0 rename, and may be upgraded without a
 // reinstall. (Crush v0.105.0 also reads the old spelling as the new one, but
 // only while that upgrade path lasts.) A name the running Crush doesn't use
-// matches no tool. Keep in sync with the tools registered in newMCPServer.
-var crushToolPermissions = crushToolNames("bash", "kill_shell", "list_shells")
+// matches no tool.
+var crushToolPermissions = crushToolNames(hook.SandboxMCPTools...)
 
 // crushDeniedTools are Crush's built-in tools that run shell commands outside
 // the sandbox, hidden from the agent with `permissions deny`
@@ -81,11 +82,8 @@ const crushSchemaURL = "https://charm.land/crush.json"
 // crushConfigDir returns Crush's global configuration directory, resolved the
 // way Crush itself does (config.CrushConfigDir).
 func crushConfigDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("failed to get home directory: %w", err)
-	}
-	return config.CrushConfigDir(home), nil
+	home, err := userHome("CRUSH_GLOBAL_CONFIG", "XDG_CONFIG_HOME")
+	return config.CrushConfigDir(home), err
 }
 
 func detectCrush() bool {
@@ -324,12 +322,7 @@ func configureCrushJSON(configPath, binPath string) error {
 	if cfg["permissions"], err = json.Marshal(perms); err != nil {
 		return err
 	}
-
-	out, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(configPath, append(out, '\n'), 0644)
+	return writeJSONObject(configPath, cfg)
 }
 
 // rawObject returns cfg[key] decoded as a JSON object (empty when absent),

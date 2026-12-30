@@ -405,7 +405,7 @@ go 1.21
 		}
 
 		// Check that test passed
-		if !contains(output, "PASS") {
+		if !strings.Contains(output, "PASS") {
 			t.Errorf("expected PASS in test output, got: %s", output)
 		}
 	})
@@ -505,7 +505,7 @@ func TestOSSandboxUvRuntime(t *testing.T) {
 		if err != nil {
 			t.Fatalf("uv run failed: %v, output: %s", err, output)
 		}
-		if !contains(output, "hello from uv") {
+		if !strings.Contains(output, "hello from uv") {
 			t.Errorf("expected greeting in output, got: %s", output)
 		}
 	})
@@ -601,7 +601,7 @@ func TestOSSandboxXcodeProfile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("swift run failed: %v, output: %s", err, output)
 			}
-			if !contains(output, "hello from swift") {
+			if !strings.Contains(output, "hello from swift") {
 				t.Errorf("expected greeting in output, got: %s", output)
 			}
 		})

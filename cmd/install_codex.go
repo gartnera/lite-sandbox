@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/gartnera/lite-sandbox/config"
 )
 
 // installCodex selects the OpenAI Codex CLI install target. Set by the
@@ -37,16 +39,10 @@ const (
 )
 
 // codexHome returns Codex's configuration directory: $CODEX_HOME when set,
-// otherwise ~/.codex. This mirrors how Codex itself resolves its home.
+// otherwise ~/.codex (config.CodexHome, shared with the built-in deny lists).
 func codexHome() (string, error) {
-	if h := os.Getenv("CODEX_HOME"); h != "" {
-		return h, nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("failed to get home directory: %w", err)
-	}
-	return filepath.Join(home, ".codex"), nil
+	home, err := userHome("CODEX_HOME")
+	return config.CodexHome(home), err
 }
 
 // runInstallCodex configures OpenAI Codex CLI to use lite-sandbox. Codex's hook

@@ -18,10 +18,7 @@ import (
 // cl links to the project's .claude/skills, so cl/../x is .claude/x.
 func dotDotFixture(t *testing.T) (proj, outside string) {
 	t.Helper()
-	tmp, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmp := realTempDir(t)
 	proj = filepath.Join(tmp, "proj")
 	outside = filepath.Join(tmp, "outside")
 	for _, d := range []string{filepath.Join(proj, "sub"), filepath.Join(proj, ".claude", "skills"), filepath.Join(outside, "inner")} {

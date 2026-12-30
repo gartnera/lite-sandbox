@@ -903,10 +903,7 @@ bash -c 'echo "child=[${BASH_SOURCE[0]}]"'
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			dir := realTempDir(t)
 			scripts := filepath.Join(dir, "a", "b", "scripts")
 			if err := os.MkdirAll(scripts, 0755); err != nil {
 				t.Fatal(err)

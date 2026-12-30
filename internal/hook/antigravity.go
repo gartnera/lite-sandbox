@@ -85,14 +85,11 @@ const (
 	AntigravityPluginMCPServerName = "lite-sandbox_sandbox"
 )
 
-// AntigravitySandboxMCPTools are the tools lite-sandbox's MCP server serves
-// (keep in sync with newMCPServer). Antigravity declares an eagerly loaded
-// MCP tool to the model as mcp_<server>_<tool> (mcp_lite-sandbox_bash, as
-// the e2e suite observes), so only these exact names are the sandbox's: a
-// prefix match would also take another server's tools (a server named
-// lite-sandbox_x serves mcp_lite-sandbox_x_<tool>, which is also why the
-// plugin's server, lite-sandbox_sandbox, is told apart by its exact name).
-var AntigravitySandboxMCPTools = []string{"bash", "kill_shell", "list_shells"}
+// SandboxMCPTools are the tools lite-sandbox's MCP server serves
+// (newMCPServer; TestListTools checks the two agree). The installers
+// pre-approve them under each agent's naming, and the hooks recognize them by
+// these exact names.
+var SandboxMCPTools = []string{"bash", "kill_shell", "list_shells"}
 
 // AntigravityEagerMCPToolName is the name Antigravity gives a sandbox tool
 // it loads eagerly from the server named server.
@@ -127,7 +124,7 @@ var antigravityWriteTools = []string{
 // whether Antigravity matches the whole name or searches it.
 func AntigravityHookMatcher(server string) string {
 	names := slices.Clone(AntigravityHookTools)
-	for _, t := range AntigravitySandboxMCPTools {
+	for _, t := range SandboxMCPTools {
 		names = append(names, regexp.QuoteMeta(AntigravityEagerMCPToolName(server, t)))
 	}
 	return "^(" + strings.Join(names, "|") + ")$"
@@ -226,15 +223,21 @@ func IsAntigravityTool(name string) bool {
 // IsAntigravitySandboxMCPTool reports whether an Antigravity tool call runs
 // one of lite-sandbox's MCP tools, served under the name server, and which:
 // an eagerly loaded tool under its exact name (AntigravityEagerMCPToolName),
-// or call_mcp_tool naming that server and one of its tools.
+// or call_mcp_tool naming that server and one of its tools. Antigravity
+// declares an eagerly loaded MCP tool to the model as mcp_<server>_<tool>
+// (mcp_lite-sandbox_bash, as the e2e suite observes), so only these exact
+// names are the sandbox's: a prefix match would also take another server's
+// tools (a server named lite-sandbox_x serves mcp_lite-sandbox_x_<tool>,
+// which is also why the plugin's server, lite-sandbox_sandbox, is told apart
+// by its exact name).
 func (e *Event) IsAntigravitySandboxMCPTool(server string) (tool string, ok bool) {
-	for _, t := range AntigravitySandboxMCPTools {
+	for _, t := range SandboxMCPTools {
 		if e.ToolName == AntigravityEagerMCPToolName(server, t) {
 			return t, true
 		}
 	}
 	if in, isCall := e.ToolInput.(*AntigravityMCPCallInput); isCall && in.ServerName == server &&
-		slices.Contains(AntigravitySandboxMCPTools, in.ToolName) {
+		slices.Contains(SandboxMCPTools, in.ToolName) {
 		return in.ToolName, true
 	}
 	return "", false

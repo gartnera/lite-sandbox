@@ -73,11 +73,8 @@ const grokPluginName = "lite-sandbox"
 // grokHome returns Grok Build's configuration directory: $GROK_HOME when set,
 // otherwise ~/.grok (config.GrokHome, shared with the built-in deny lists).
 func grokHome() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil && os.Getenv("GROK_HOME") == "" {
-		return "", fmt.Errorf("failed to get home directory: %w", err)
-	}
-	return config.GrokHome(home), nil
+	home, err := userHome("GROK_HOME")
+	return config.GrokHome(home), err
 }
 
 func detectGrok() bool {

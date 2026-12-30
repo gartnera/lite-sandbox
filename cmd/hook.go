@@ -112,10 +112,6 @@ func isSandboxMCPTool(event *hook.Event, opts hookOptions) bool {
 		strings.HasPrefix(event.ToolName, grokMCPToolPrefix)
 }
 
-// sandboxMCPToolNames are the tools the sandbox's MCP server registers
-// (newMCPServer).
-var sandboxMCPToolNames = []string{"bash", "kill_shell", "list_shells"}
-
 // isClaudePluginMCPTool reports whether name is one of the sandbox's tools
 // under the Claude Code plugin's naming. It matches the tool names exactly
 // rather than the prefix, which another MCP server's tools could share: a
@@ -123,7 +119,7 @@ var sandboxMCPToolNames = []string{"bash", "kill_shell", "list_shells"}
 // a longer name, would otherwise be pre-approved too.
 func isClaudePluginMCPTool(name string) bool {
 	tool, ok := strings.CutPrefix(name, claudePluginMCPToolPrefix)
-	return ok && slices.Contains(sandboxMCPToolNames, tool)
+	return ok && slices.Contains(hook.SandboxMCPTools, tool)
 }
 
 // hookOptions are the hook's flags, fixed by the installer when it registers
@@ -370,10 +366,7 @@ func evaluateTool(event *hook.Event, opts hookOptions) *hook.Decision {
 	if d := denyUninspectableGrokInput(event); d != nil {
 		return d
 	}
-	if d := denyUninspectableOpencodeInput(event); d != nil {
-		return d
-	}
-	if d := denyUninspectableAntigravityInput(event); d != nil {
+	if d := denyUninspectablePluginInput(event); d != nil {
 		return d
 	}
 	if event.IsShellTool() {
@@ -617,39 +610,34 @@ func askReason(prompted []string) string {
 // lenient enough that the call may still run. A read, write or delete that
 // names no path the hook reads (a key it doesn't model, and no resolvedPath)
 // is denied the same way, since unlike a search it has no harmless default.
-// This is the one case the hook fails closed, and only where the mode
-// enforces the checks.
 func denyUninspectableGrokInput(event *hook.Event) *hook.Decision {
 	if !event.FromGrok() || !hook.IsGrokTool(event.ToolName) {
 		return nil
 	}
 	pt, isPath := event.ToolInput.(*hook.PathToolInput)
-	noWritePath := isPath && pt.NeedsPath() && len(pt.PathsWith(event.ResolvedPath)) == 0
-	if !event.ToolInputTruncated && event.ToolInput != nil && !noWritePath {
-		return nil
+	switch {
+	case event.ToolInputTruncated:
+		return denyUninspectable(event, "this %s call is over Grok's 128 KiB hook limit, so its paths cannot be checked. "+
+			"Split it into smaller calls (e.g. write part of the file, then add the rest with edits).")
+	case event.ToolInput == nil:
+		return denyUninspectable(event, "the %s arguments could not be read, so their paths cannot be checked. "+
+			"Pass each path (and the command) as a plain string.")
+	case isPath && pt.NeedsPath() && len(pt.PathsWith(event.ResolvedPath)) == 0:
+		return denyUninspectable(event, "this %s call names no file path the sandbox can check. "+
+			"Pass the file in file_path or path.")
 	}
+	return nil
+}
+
+// denyUninspectable denies a governed tool call whose arguments the hook
+// cannot read, giving reason (a format with one %s for the tool name). This
+// is the one case the hook fails closed, and only where the mode enforces the
+// checks: in open mode it returns nil.
+func denyUninspectable(event *hook.Event, reason string) *hook.Decision {
 	if cfg, _ := config.LoadSettingsForDirectory(eventCWD(event)); cfg.EffectiveMode() == config.ModeOpen {
 		return nil
 	}
-	if event.ToolInputTruncated {
-		return hook.NewDecision(hook.DecisionDeny, fmt.Sprintf(
-			"Blocked by lite-sandbox: this %s call is over Grok's 128 KiB hook limit, so its paths cannot be checked. "+
-				"Split it into smaller calls (e.g. write part of the file, then add the rest with edits).",
-			event.ToolName,
-		))
-	}
-	if noWritePath {
-		return hook.NewDecision(hook.DecisionDeny, fmt.Sprintf(
-			"Blocked by lite-sandbox: this %s call names no file path the sandbox can check. "+
-				"Pass the file in file_path or path.",
-			event.ToolName,
-		))
-	}
-	return hook.NewDecision(hook.DecisionDeny, fmt.Sprintf(
-		"Blocked by lite-sandbox: the %s arguments could not be read, so their paths cannot be checked. "+
-			"Pass each path (and the command) as a plain string.",
-		event.ToolName,
-	))
+	return hook.NewDecision(hook.DecisionDeny, "Blocked by lite-sandbox: "+fmt.Sprintf(reason, event.ToolName))
 }
 
 // opencodeMediaOutputs returns the paths an opencode media tool may write for
@@ -699,48 +687,25 @@ func opencodeMediaOutputs(cwd string, paths []string) []string {
 	return out
 }
 
-// denyUninspectableOpencodeInput blocks a governed opencode tool call whose
-// arguments the hook cannot read (a value of the wrong type, or input that is
-// not an object). The plugin forwards a call before the tool decodes it, and
-// deferring would let the call run unchecked if opencode reads the input
-// some other way, so the hook fails closed here, where the mode enforces the
-// checks. A call opencode would reject anyway loses nothing.
-func denyUninspectableOpencodeInput(event *hook.Event) *hook.Decision {
-	if !event.FromOpencode() || !hook.IsOpencodeTool(event.ToolName) || event.ToolInput != nil {
+// denyUninspectablePluginInput blocks a governed opencode or Antigravity
+// tool call whose arguments the hook cannot read (a value of the wrong type,
+// or input that is not an object). opencode's plugin forwards a call before
+// the tool decodes it, and deferring would let the call run unchecked if the
+// agent reads the input some other way, so the hook fails closed. A call the
+// agent would reject anyway loses nothing. Antigravity's call_mcp_tool is
+// left alone: only a call naming the sandbox server is acted on, and any
+// other is Antigravity's to decide.
+func denyUninspectablePluginInput(event *hook.Event) *hook.Decision {
+	if event.ToolInput != nil {
 		return nil
 	}
-	if cfg, _ := config.LoadSettingsForDirectory(eventCWD(event)); cfg.EffectiveMode() == config.ModeOpen {
+	governed := event.FromOpencode() && hook.IsOpencodeTool(event.ToolName) ||
+		event.FromAntigravity() && hook.IsAntigravityTool(event.ToolName) && event.ToolName != hook.AntigravityToolCallMCPTool
+	if !governed {
 		return nil
 	}
-	return hook.NewDecision(hook.DecisionDeny, fmt.Sprintf(
-		"Blocked by lite-sandbox: the %s arguments could not be read, so their paths cannot be checked. "+
-			"Pass each path as a plain string.",
-		event.ToolName,
-	))
-}
-
-// denyUninspectableAntigravityInput blocks a governed Antigravity tool call
-// whose arguments the hook cannot read (a value of the wrong type, or args
-// that are not an object). Deferring would let the call run unchecked if
-// Antigravity reads the arguments some other way, so the hook fails closed
-// here, where the mode enforces the checks.
-func denyUninspectableAntigravityInput(event *hook.Event) *hook.Decision {
-	if !event.FromAntigravity() || !hook.IsAntigravityTool(event.ToolName) || event.ToolInput != nil {
-		return nil
-	}
-	if event.ToolName == hook.AntigravityToolCallMCPTool {
-		// Only a call naming the sandbox server is acted on; any other is
-		// Antigravity's to decide.
-		return nil
-	}
-	if cfg, _ := config.LoadSettingsForDirectory(eventCWD(event)); cfg.EffectiveMode() == config.ModeOpen {
-		return nil
-	}
-	return hook.NewDecision(hook.DecisionDeny, fmt.Sprintf(
-		"Blocked by lite-sandbox: the %s arguments could not be read, so their paths cannot be checked. "+
-			"Pass each path as a plain string.",
-		event.ToolName,
-	))
+	return denyUninspectable(event, "the %s arguments could not be read, so their paths cannot be checked. "+
+		"Pass each path as a plain string.")
 }
 
 // denyBuiltinBash blocks a built-in shell tool and points the model at the
@@ -882,17 +847,17 @@ func validateBuiltinBash(event *hook.Event) *hook.Decision {
 // paths. A Claude Code write that passes every check is allowed outright
 // (fileWriteApproval).
 func evaluatePathPolicy(event *hook.Event) *hook.Decision {
-	// Codex's apply_patch can touch several files in one call; check every write
-	// target against the writable boundary.
-	if ap, ok := event.ToolInput.(*hook.ApplyPatchInput); ok {
-		return evaluateApplyPatch(event, ap)
-	}
-	// Grok Build's file tools: check every spelling of the target the tool may
-	// open (see PathToolInput.Paths), and the path the daemon route says it
-	// opens.
-	if pt, ok := event.ToolInput.(*hook.PathToolInput); ok {
-		paths := pt.PathsWith(event.ResolvedPath)
-		if pt.Tool() == hook.GrokToolDelete {
+	switch in := event.ToolInput.(type) {
+	case *hook.ApplyPatchInput:
+		// Codex's apply_patch can touch several files in one call; check
+		// every write target against the writable boundary.
+		return evaluateApplyPatch(event, in)
+	case *hook.PathToolInput:
+		// Grok Build's file tools: check every spelling of the target the
+		// tool may open (see PathToolInput.Paths), and the path the daemon
+		// route says it opens.
+		paths := in.PathsWith(event.ResolvedPath)
+		if in.Tool() == hook.GrokToolDelete {
 			// Delete removes the directory entry itself, not what a symlink
 			// there points to, so the directory holding it must be writable:
 			// ~/.bashrc -> <project>/bashrc resolves in bounds but is unlinked
@@ -903,33 +868,28 @@ func evaluatePathPolicy(event *hook.Event) *hook.Decision {
 				}
 			}
 		}
-		return evaluatePaths(event, pt.Describe(), paths, pt.Write())
-	}
-	// Grok Build's image and video tools read the local files they reference.
-	if mi, ok := event.ToolInput.(*hook.MediaInput); ok {
-		return evaluatePaths(event, mi.Describe(), mi.Paths(), false)
-	}
-	// Antigravity's file tools and generate_image's input images.
-	switch in := event.ToolInput.(type) {
+		return evaluatePaths(event, in.Describe(), paths, in.Write())
+	case *hook.MediaInput:
+		// Grok Build's image and video tools read the local files they
+		// reference.
+		return evaluatePaths(event, in.Describe(), in.Paths(), false)
 	case *hook.AntigravityPathInput:
+		// Antigravity's file tools and generate_image's input images.
 		return evaluatePaths(event, in.Describe(), in.Paths(), in.Write())
 	case *hook.AntigravityImageInput:
 		return evaluatePaths(event, in.Describe(), in.Paths(), false)
-	}
-	// pi's file tools.
-	if pt, ok := event.ToolInput.(*hook.PiPathInput); ok {
-		if pt.SpellingUnknown() {
+	case *hook.PiPathInput:
+		// pi's file tools.
+		if in.SpellingUnknown() {
 			reason := fmt.Sprintf("Blocked by lite-sandbox: %s\nThe path has characters pi may read as another file's name "+
-				"(too many combining marks, or ones newer than lite-sandbox knows), so it can't be checked.", pt.Describe())
-			if auditHookFinding(eventCWD(event), pt.Describe(), pt.Path, reason) {
+				"(too many combining marks, or ones newer than lite-sandbox knows), so it can't be checked.", in.Describe())
+			if auditHookFinding(eventCWD(event), in.Describe(), in.Path, reason) {
 				return hook.NewDecision(hook.DecisionDeny, reason)
 			}
 		}
-		return evaluatePaths(event, pt.Describe(), pt.Paths(eventCWD(event)), pt.Write())
-	}
-	// opencode's file tools, patch, and media generation tools.
-	switch in := event.ToolInput.(type) {
+		return evaluatePaths(event, in.Describe(), in.Paths(eventCWD(event)), in.Write())
 	case *hook.OpencodePathInput:
+		// opencode's file tools, patch, and media generation tools.
 		return evaluatePaths(event, in.Describe(), in.Paths(), in.Write())
 	case *hook.OpencodePatchInput:
 		return evaluatePaths(event, in.Describe(), in.Paths(), true)

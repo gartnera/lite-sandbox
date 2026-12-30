@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/gartnera/lite-sandbox/config"
 	"github.com/gartnera/lite-sandbox/internal/hook"
 	"github.com/gartnera/lite-sandbox/internal/selfupdate"
 	"github.com/gartnera/lite-sandbox/internal/shellword"
@@ -22,19 +23,21 @@ var installBashASTHookMode bool
 var installAlwaysLoad bool
 var installPlugin bool
 
-// mcpToolPermissions are the Claude Code permission entries auto-allowed for the
-// lite-sandbox MCP server: the bash tool and its background-process management
-// companions. Keep in sync with the tools registered in newMCPServer.
 // builtinBashPermission is the permission entry for Claude Code's built-in
 // Bash tool, which lite-sandbox denies so shell commands can only run through
 // the sandbox.
 const builtinBashPermission = "Bash"
 
-var mcpToolPermissions = []string{
-	"mcp__lite-sandbox__bash",
-	"mcp__lite-sandbox__kill_shell",
-	"mcp__lite-sandbox__list_shells",
-}
+// mcpToolPermissions are the Claude Code permission entries auto-allowed for the
+// lite-sandbox MCP server: the bash tool and its background-process management
+// companions.
+var mcpToolPermissions = func() []string {
+	out := make([]string, len(hook.SandboxMCPTools))
+	for i, t := range hook.SandboxMCPTools {
+		out[i] = mcpToolPrefix + t
+	}
+	return out
+}()
 
 var installCmd = &cobra.Command{
 	Use:   "install [claude|codex|opencode|crush|grok|pi|agy ...]",
@@ -243,19 +246,26 @@ func claudeConfigDir() (string, error) {
 }
 
 // claudePaths resolves Claude Code's configuration directory and the path of
-// its user config file (mcpServers, sign-in state, ...). Claude Code keeps the
-// latter at ~/.claude.json, but when CLAUDE_CONFIG_DIR is set it moves into
-// that directory as $CLAUDE_CONFIG_DIR/.claude.json, alongside settings.json —
-// both decisions follow from the one environment lookup here.
+// its user config file (config.ClaudeConfigPaths, shared with the built-in
+// deny lists).
 func claudePaths() (claudeDir, userConfigPath string, err error) {
-	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
-		return d, filepath.Join(d, ".claude.json"), nil
-	}
-	home, err := os.UserHomeDir()
+	home, err := userHome("CLAUDE_CONFIG_DIR")
 	if err != nil {
-		return "", "", fmt.Errorf("failed to get home directory: %w", err)
+		return "", "", err
 	}
-	return filepath.Join(home, ".claude"), filepath.Join(home, ".claude.json"), nil
+	claudeDir, userConfigPath = config.ClaudeConfigPaths(home)
+	return claudeDir, userConfigPath, nil
+}
+
+// userHome returns the home directory for one of config's agent directory
+// resolvers. A failed lookup is an error only when none of envs, the
+// variables that move the directory out of the home directory, is set.
+func userHome(envs ...string) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil && !slices.ContainsFunc(envs, func(e string) bool { return os.Getenv(e) != "" }) {
+		return "", fmt.Errorf("failed to get home directory: %w", err)
+	}
+	return home, nil
 }
 
 func detectCodex() bool {

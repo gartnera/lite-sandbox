@@ -3,6 +3,7 @@ package bash_sandboxed
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gartnera/lite-sandbox/config"
@@ -100,7 +101,7 @@ func TestValidateXcodeProfile(t *testing.T) {
 				t.Errorf("unexpected error: %v", err)
 			case tt.errSubstr != "" && err == nil:
 				t.Errorf("expected error containing %q, got nil", tt.errSubstr)
-			case tt.errSubstr != "" && !contains(err.Error(), tt.errSubstr):
+			case tt.errSubstr != "" && !strings.Contains(err.Error(), tt.errSubstr):
 				t.Errorf("expected error containing %q, got %q", tt.errSubstr, err.Error())
 			}
 		})
@@ -192,7 +193,7 @@ func TestXcodeNoSandboxOption(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.validate(f); err == nil || !contains(err.Error(), "-exportArchive is not allowed") {
+		if err := s.validate(f); err == nil || !strings.Contains(err.Error(), "-exportArchive is not allowed") {
 			t.Errorf("no_sandbox=%v: -exportArchive must stay refused, got %v", noSandbox, err)
 		}
 	}

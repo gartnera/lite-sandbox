@@ -532,15 +532,7 @@ func (s *Sandbox) execArgv(ctx context.Context, args []string, useOSSandbox bool
 	if !s.commandWhitelisted(cmdName) && !s.extraAllowsArgs(cmdName, args[1:]) && !bareScript && !signalCmd && !askApproved {
 		// Whitelist and local-binary gates are allowlist-only rules: in
 		// denylist/open mode the finding is audited and the command runs.
-		var gateErr error
-		if isScriptPath(cmdName) {
-			if !s.getConfig().LocalBinaryExecution.IsEnabled() {
-				gateErr = directExecutionNotAllowed(cmdName)
-			}
-		} else {
-			gateErr = commandNotAllowed(cmdName)
-		}
-		if err := s.report(ctx, layerRuntime, ruleCommandWhitelist, gateErr); err != nil {
+		if err := s.report(ctx, layerRuntime, ruleCommandWhitelist, s.commandNotAllowedErr(cmdName)); err != nil {
 			return err
 		}
 	}
@@ -695,7 +687,7 @@ func (s *Sandbox) runtimeArgValidator(ctx context.Context, name string, args []s
 // checkBuiltin is the CallHandler's gate for a builtin about to run (args[0]
 // is its name): the deny list, ask entries, the whitelist, its argument
 // validator, and, for eval, the script it runs (validateEvalText).
-func (s *Sandbox) checkBuiltin(ctx context.Context, args []string, useOSSandbox bool) error {
+func (s *Sandbox) checkBuiltin(ctx context.Context, args []string) error {
 	name := args[0]
 	if entry, denied := s.deniedCommand(name, args[1:]); denied {
 		if err := s.report(ctx, layerRuntime, ruleCommandDenylist, commandDeniedError(name, entry)); err != nil {
@@ -800,11 +792,11 @@ func (s *Sandbox) buildSecurityHandlers(readAllowedPaths, writeAllowedPaths []st
 			// interpreter calling this handler again, so the builtin they
 			// invoke (`builtin eval "$x"`) is checked here as well.
 			if len(args) > 0 && interp.IsBuiltin(args[0]) {
-				if err := s.checkBuiltin(ctx, args, useOSSandbox); err != nil {
+				if err := s.checkBuiltin(ctx, args); err != nil {
 					return nil, err
 				}
 				if inner := invokedBuiltin(args); len(inner) > 0 && inner[0] != args[0] {
-					if err := s.checkBuiltin(ctx, inner, useOSSandbox); err != nil {
+					if err := s.checkBuiltin(ctx, inner); err != nil {
 						return nil, err
 					}
 				}

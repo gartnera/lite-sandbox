@@ -56,7 +56,7 @@ func wordLits(words []*syntax.Word) []string {
 //
 // It resolves the allowed-path sets itself; callers that also run another path
 // pass over the same sets should resolve once with resolvePathSets and call
-// validatePathsResolved instead (see Sandbox.validateFile).
+// validatePathsResolved instead (see Sandbox.validateFileCtx).
 func validatePaths(f *syntax.File, workDir string, readAllowedPaths, writeAllowedPaths []string) error {
 	return validatePathsResolved(f, workDir, resolvePathSets(readAllowedPaths, writeAllowedPaths), false)
 }
@@ -280,7 +280,7 @@ func checkBoundary(orig, path, workDir string, isWrite bool, allowed []resolvedA
 //
 // It resolves the allowed-path sets itself; callers that also run another path
 // pass over the same sets should resolve once with resolvePathSets and call
-// validateRedirectPathsResolved instead (see Sandbox.validateFile).
+// validateRedirectPathsResolved instead (see Sandbox.validateFileCtx).
 func validateRedirectPaths(f *syntax.File, workDir string, readAllowedPaths, writeAllowedPaths []string) error {
 	return validateRedirectPathsResolved(f, workDir, resolvePathSets(readAllowedPaths, writeAllowedPaths), false)
 }

@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/tailscale/hujson"
+
+	"github.com/gartnera/lite-sandbox/config"
 )
 
 // opencodeDirective is appended to the global AGENTS.md so opencode prefers the
@@ -69,17 +71,11 @@ const (
 )
 
 // opencodeConfigDir returns opencode's global configuration directory:
-// $XDG_CONFIG_HOME/opencode when set, otherwise ~/.config/opencode. opencode
-// uses the XDG layout on every platform (including macOS).
+// $XDG_CONFIG_HOME/opencode when set, otherwise ~/.config/opencode
+// (config.OpencodeConfigDir, shared with the built-in deny lists).
 func opencodeConfigDir() (string, error) {
-	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
-		return filepath.Join(x, "opencode"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("failed to get home directory: %w", err)
-	}
-	return filepath.Join(home, ".config", "opencode"), nil
+	home, err := userHome("XDG_CONFIG_HOME")
+	return config.OpencodeConfigDir(home), err
 }
 
 // opencodeV2ConfigDir returns opencode v2's global configuration directory:

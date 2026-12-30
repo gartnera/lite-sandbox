@@ -1,6 +1,7 @@
 package bash_sandboxed
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gartnera/lite-sandbox/config"
@@ -206,7 +207,7 @@ func TestValidateGoArgs(t *testing.T) {
 			if tt.wantErr {
 				if err == nil {
 					t.Errorf("expected error containing %q, got nil", tt.errSubstr)
-				} else if tt.errSubstr != "" && !contains(err.Error(), tt.errSubstr) {
+				} else if tt.errSubstr != "" && !strings.Contains(err.Error(), tt.errSubstr) {
 					t.Errorf("expected error containing %q, got %q", tt.errSubstr, err.Error())
 				}
 			} else {
@@ -265,7 +266,7 @@ func TestValidateGofmtCommand(t *testing.T) {
 			if tt.wantErr {
 				if err == nil {
 					t.Errorf("expected error containing %q, got nil", tt.errSubstr)
-				} else if tt.errSubstr != "" && !contains(err.Error(), tt.errSubstr) {
+				} else if tt.errSubstr != "" && !strings.Contains(err.Error(), tt.errSubstr) {
 					t.Errorf("expected error containing %q, got %q", tt.errSubstr, err.Error())
 				}
 			} else {
@@ -275,17 +276,4 @@ func TestValidateGofmtCommand(t *testing.T) {
 			}
 		})
 	}
-}
-
-func contains(s, substr string) bool {
-	return len(substr) == 0 || len(s) >= len(substr) && (s == substr || len(s) > len(substr) && containsSubstring(s, substr))
-}
-
-func containsSubstring(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
 }

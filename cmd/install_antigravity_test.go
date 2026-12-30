@@ -293,16 +293,6 @@ func TestInstallAntigravityAlias(t *testing.T) {
 
 // TestAntigravityHookMatcher checks the registered matcher covers every
 // governed tool and the sandbox's eager MCP tools, and nothing else.
-func TestAntigravitySandboxMCPToolsInSync(t *testing.T) {
-	var want []string
-	for _, p := range mcpToolPermissions {
-		want = append(want, strings.TrimPrefix(p, mcpToolPrefix))
-	}
-	if !slices.Equal(hook.AntigravitySandboxMCPTools, want) {
-		t.Errorf("hook.AntigravitySandboxMCPTools = %v, the MCP server serves %v", hook.AntigravitySandboxMCPTools, want)
-	}
-}
-
 func TestAntigravityHookMatcher(t *testing.T) {
 	re := regexp.MustCompile(hook.AntigravityHookMatcher("lite-sandbox"))
 	for _, name := range append(slices.Clone(hook.AntigravityHookTools), "mcp_lite-sandbox_bash", "mcp_lite-sandbox_list_shells") {

@@ -321,3 +321,17 @@ func directExecutionNotAllowed(name string) error {
 	const fix = "lite-sandbox config local-binary-execution enable"
 	return tagRuleFix(ruleLocalBinary, name, fix, fmt.Errorf("direct execution of %q is not allowed; the user can enable it with `%s`", name, fix))
 }
+
+// commandNotAllowedErr builds the whitelist-gate error for a command that no
+// allow rule admits: for a path (./script, /path/bin), nil when
+// local_binary_execution is on and directExecutionNotAllowed otherwise; for a
+// name, commandNotAllowed.
+func (s *Sandbox) commandNotAllowedErr(cmdName string) error {
+	if isScriptPath(cmdName) {
+		if !s.getConfig().LocalBinaryExecution.IsEnabled() {
+			return directExecutionNotAllowed(cmdName)
+		}
+		return nil
+	}
+	return commandNotAllowed(cmdName)
+}

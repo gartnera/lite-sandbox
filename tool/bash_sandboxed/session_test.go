@@ -18,10 +18,7 @@ import (
 // whole read and write boundary, capturing the commands' output.
 func newTestSession(t *testing.T, s *Sandbox) (*Session, string, *lockedBuffer) {
 	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := realTempDir(t)
 	var out lockedBuffer
 	sess, err := s.NewSession(dir, []string{dir}, []string{dir}, nil, &out, &out)
 	if err != nil {
@@ -281,10 +278,7 @@ func TestDetachBackgroundStdin(t *testing.T) {
 	if _, err := w.WriteString("typed at the prompt\n"); err != nil {
 		t.Fatal(err)
 	}
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := realTempDir(t)
 	s := newTestSandbox()
 	defer s.Close()
 	var out bytes.Buffer

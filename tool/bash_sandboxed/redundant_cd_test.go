@@ -75,7 +75,7 @@ func TestValidateNoRedundantCd_EmptyWorkDir(t *testing.T) {
 }
 
 // TestRedundantCd_DefaultOnViaValidateCommand confirms the check is wired into
-// the shared validateFile preflight and enabled by default.
+// the shared validateFileCtx preflight and enabled by default.
 func TestRedundantCd_DefaultOnViaValidateCommand(t *testing.T) {
 	workDir := t.TempDir()
 	s := newTestSandbox()
