@@ -48,7 +48,7 @@ func setPreferNoSandbox(on bool) error {
 	if err != nil {
 		return err
 	}
-	// A copy: in a --dir edit the section may be shared with the base config.
+	// A copy: in a --dir edit the section may be shared with the global config.
 	s := config.SkillsConfig{}
 	if cfg.Skills != nil {
 		s = *cfg.Skills

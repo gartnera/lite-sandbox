@@ -131,7 +131,7 @@ func TestSkillsRequestBackground(t *testing.T) {
 
 // TestSkillsCmd checks the hidden `lite-sandbox skills` command the server
 // runs: it renders the skill from the config in effect for the working
-// directory, overrides included.
+// directory, scopes included.
 func TestSkillsCmd(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	t.Setenv("LITE_SANDBOX_CONFIG", cfgPath)
@@ -160,7 +160,7 @@ func TestSkillsCmd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	yaml := "overrides:\n  - path: " + cwd + "\n    skills:\n      prefer_no_sandbox: true\n"
+	yaml := "scopes:\n  - path: " + cwd + "\n    skills:\n      prefer_no_sandbox: true\n"
 	if err := os.WriteFile(cfgPath, []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}
