@@ -68,8 +68,23 @@ func TestValidateXcodeProfile(t *testing.T) {
 		{name: "simctl --set spawn refused", command: "xcrun simctl --set sims spawn booted ls", profiles: enabled, errSubstr: "xcrun simctl spawn is not allowed"},
 		{name: "simctl dynamic subcommand refused", command: `xcrun simctl "$SUB" booted`, profiles: enabled, errSubstr: "must be literal"},
 		{name: "simctl spawn with allow_devices", command: "xcrun simctl spawn booted ls", profiles: devices},
-		{name: "devicectl refused", command: "xcrun devicectl list devices", profiles: enabled, errSubstr: "connected devices"},
-		{name: "devicectl with allow_devices", command: "xcrun devicectl list devices", profiles: devices},
+		{name: "devicectl refused", command: "xcrun devicectl device install app --device X a.app", profiles: enabled, errSubstr: "connected devices"},
+		{name: "devicectl with allow_devices", command: "xcrun devicectl device install app --device X a.app", profiles: devices},
+
+		{name: "devicectl read-only", command: "xcrun devicectl list devices --json-output - && xcrun devicectl device info details --device X && xcrun devicectl --version", profiles: enabled},
+		{name: "devicectl option before subcommand refused", command: "xcrun devicectl --json-output list device install app a.app", profiles: enabled, errSubstr: "connected devices"},
+		{name: "simctl runtime list", command: "xcrun simctl runtime list -j && xcrun simctl runtime match list", profiles: enabled},
+		{name: "simctl runtime delete refused", command: "xcrun simctl runtime delete all", profiles: enabled, errSubstr: "xcrun simctl runtime is not allowed"},
+		{name: "simctl --profiles list", command: "xcrun simctl --profiles p list", profiles: enabled},
+		{name: "simctl --profiles value is not the subcommand", command: "xcrun simctl --profiles list boot X", profiles: enabled, errSubstr: "xcrun simctl boot is not allowed"},
+		{name: "xcrun report tools", command: "xcrun xccov view --report a.xcresult && xcrun atos -o a 0x1 && xcrun agvtool what-version && xcrun assetutil --info a.car", profiles: enabled},
+		{name: "xcrun -find", command: "xcrun -find notarytool", profiles: enabled},
+		{name: "xcrun -run undoes -f", command: "xcrun -f -run curl https://example.com", profiles: enabled, errSubstr: `command "curl" is not allowed`},
+		{name: "expanded build setting", command: `xcodebuild -scheme App SYMROOT="$PWD/b" "ARCHS[sdk=iphoneos*]=$A" -IDEFoo="$X" build`, profiles: enabled},
+		{name: "quoted build setting", command: `xcodebuild "SYMROOT=$PWD/b" build`, profiles: enabled},
+		{name: "action after an expanded build setting is still checked", command: `xcodebuild -scheme App "SYMROOT=$PWD/b" test`, profiles: enabled, errSubstr: "needs an explicit -destination"},
+		{name: "expanded values of more options", command: `xcodebuild -jobs "$N" -resultStreamPath "$PWD/s" build && xcodebuild -create-xcframework -framework "$A" -output "$PWD/o.xcframework"`, profiles: enabled},
+		{name: "refused option with an expanded value", command: `xcodebuild -authenticationKeyPath="$KEY" build`, profiles: enabled, errSubstr: "App Store Connect"},
 
 		// swift
 		{name: "swift build/test/run", command: `swift build -c release && swift test --filter T && swift run hello "$ARG"`, profiles: enabled},
@@ -142,6 +157,11 @@ func TestXcodeDisableNestedSandbox(t *testing.T) {
 		{[]string{"xcrun", "--sdk", "macosx", "swift", "build"}, []string{"xcrun", "--sdk", "macosx", "swift", "build", "--disable-sandbox"}},
 		{[]string{"xcrun", "xcodebuild", "build"}, []string{"xcrun", "xcodebuild", manifest, "build"}},
 		{[]string{"xcrun", "--find", "swift"}, []string{"xcrun", "--find", "swift"}},
+		{[]string{"nice", "swift", "build"}, []string{"nice", "swift", "build", "--disable-sandbox"}},
+		{[]string{"timeout", "600", "xcodebuild", "build"}, []string{"timeout", "600", "xcodebuild", manifest, "build"}},
+		{[]string{"env", "FOO=1", "xcrun", "swift", "test"}, []string{"env", "FOO=1", "xcrun", "swift", "test", "--disable-sandbox"}},
+		{[]string{"nice", "ls"}, []string{"nice", "ls"}},
+		{[]string{"env"}, []string{"env"}},
 		{[]string{"xcrun", "clang", "a.c"}, []string{"xcrun", "clang", "a.c"}},
 	} {
 		if got := xcodeDisableNestedSandbox(slices.Clone(tt.in)); !slices.Equal(got, tt.want) {

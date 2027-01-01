@@ -317,8 +317,9 @@ resolution. When a command runs in the OS sandbox, lite-sandbox therefore
 turns SwiftPM's sandbox off (`--disable-sandbox` for `swift build`/`test`/
 `run`/`package`, `-IDEPackageSupportDisableManifestSandbox=YES` for
 `xcodebuild`), since the OS sandbox already confines the manifest and plugins.
-The flag only reaches the invocation the agent types, so a `swift build` run
-by a Makefile or a build-phase script fails with that error. SwiftPM has no
+The flag also reaches one under a wrapper (`timeout 600 xcodebuild ...`,
+`env FOO=1 swift build`), but only in a command the agent types, so a
+`swift build` run by a Makefile or a build-phase script fails with that error. SwiftPM has no
 environment variable for it.
 
 The `no_sandbox` option (`lite-sandbox config profiles set xcode no_sandbox true`)
@@ -339,8 +340,10 @@ Restrictions:
   the option, `xcodebuild test`/`test-without-building` needs an explicit
   `-destination 'platform=macOS'` (Mac tests run under the OS sandbox),
   `xcrun simctl` allows only the read-only subcommands (`list`, `getenv`,
-  `listapps`, `appinfo`, `get_app_container`, `bootstatus`, `help`), and
-  `xcrun devicectl` is refused. Building for a simulator is always allowed.
+  `listapps`, `appinfo`, `get_app_container`, `bootstatus`, `runtime list`,
+  `runtime match list`, `help`), and `xcrun devicectl` only `list`,
+  `device info`, and `help`, with any options after them. Building for a
+  simulator is always allowed.
 - `xcodebuild -exportArchive`, `-exportNotarizedApp`, `-allowProvisioningUpdates`,
   `-allowProvisioningDeviceRegistration`, and the App Store Connect
   `-authenticationKey*` options are blocked: they act on your developer account
@@ -352,7 +355,7 @@ Restrictions:
   `/usr/bin/curl`), so the tool it runs is validated as if you had typed it:
   `xcrun git push` is refused like `git push`, and `xcrun curl` like `curl`. The
   compilers, linkers, and binary and asset tools of the toolchain (`clang`,
-  `ld`, `lipo`, `actool`, `xcresulttool`, ...) are allowed. `notarytool`,
+  `ld`, `lipo`, `actool`, `xcresulttool`, `xccov`, `atos`, `agvtool`, ...) are allowed. `notarytool`,
   `altool`, `iTMSTransporter`, and `stapler` are blocked.
 - `swift package-registry publish` and `login` need a `commands` entry because
   they use your registry credentials.

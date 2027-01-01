@@ -27,7 +27,7 @@ func commandTable() map[string]commandSpec {
 	fd := commandSpec{validate: validateFdArgs, nonPathArgs: fdNonPathArgs, checkPaths: checkFdPaths}
 	less := commandSpec{validate: validateLessArgs}
 	wrapper := func(name string) commandSpec {
-		return commandSpec{validate: validateWrapperArgs, layout: wrapperSpecs[name].commandLayout}
+		return commandSpec{validate: validateWrapperArgs, layout: wrapperSpecs[name].commandLayout, prepareExec: xcodePrepareExec}
 	}
 	xargs := wrapper("xargs")
 	xargs.replaceStrings = xargsReplaceStrings
