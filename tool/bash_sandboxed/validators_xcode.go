@@ -3,6 +3,7 @@ package bash_sandboxed
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -81,6 +82,43 @@ var xcodebuildValueOptions = map[string]bool{
 	"-packageAuthorizationProvider": true, "-defaultPackageRegistryURL": true,
 	"-packageDependencySCMToRegistryTransformation": true,
 	"-packageFingerprintPolicy":                     true, "-packageSigningEntityPolicy": true,
+	"-jobs": true, "-resultStreamPath": true, "-scmProvider": true,
+	"-enableCodesizeProfile": true, "-codesizeProfileOutputDir": true,
+	"-defaultLanguage": true, "-showComponent": true,
+	"-find-executable": true, "-find-library": true,
+	// -create-xcframework's.
+	"-framework": true, "-library": true, "-headers": true,
+	"-debug-symbols": true, "-output": true,
+}
+
+// xcodebuildAssignment matches the literal start of a build setting
+// (SYMROOT=, ARCHS[sdk=iphoneos*]=) or a user default (-Name=), whose value
+// may be expanded: whatever it expands to, the word is not an action.
+var xcodebuildAssignment = regexp.MustCompile(`^-{0,2}[A-Za-z_][A-Za-z0-9_-]*(\[[^\]]*\])*=`)
+
+// quotedLeadingLit returns the literal text parts start with, looking into
+// quotes: NAME= for both NAME="$X" and "NAME=$X".
+func quotedLeadingLit(parts []syntax.WordPart) string {
+	var b strings.Builder
+	for _, part := range parts {
+		switch p := part.(type) {
+		case *syntax.Lit:
+			b.WriteString(p.Value)
+			continue
+		case *syntax.SglQuoted:
+			if !p.Dollar {
+				b.WriteString(p.Value)
+				continue
+			}
+		case *syntax.DblQuoted:
+			if !p.Dollar {
+				b.WriteString(quotedLeadingLit(p.Parts))
+			}
+		}
+		// An expansion, or a double-quoted part that may hold one.
+		break
+	}
+	return b.String()
 }
 
 // xcodebuildRunActions are the actions that run the tests they build.
@@ -97,7 +135,12 @@ func validateXcodebuildArgs(s *Sandbox, args []*syntax.Word) error {
 	for i := 1; i < len(args); i++ {
 		text, ok := wordLiteral(args[i])
 		if !ok {
-			return fmt.Errorf("xcodebuild options and actions must be literal strings (only an option's value may be expanded)")
+			// The option's name is still checked below. An unquoted value
+			// that splits into more words is checked again once expanded.
+			text = xcodebuildAssignment.FindString(quotedLeadingLit(args[i].Parts))
+			if text == "" {
+				return fmt.Errorf("xcodebuild options and actions must be literal strings (only the value of an option or a build setting may be expanded)")
+			}
 		}
 		if !strings.HasPrefix(text, "-") {
 			// An action or a buildsetting=value.
@@ -211,9 +254,9 @@ func xcrunCommandIndex(lits []string) int {
 		switch {
 		case xcrunValueOptions[lit]:
 			i++
-		case lit == "-f" || lit == "--find":
+		case lit == "-f" || lit == "--find" || lit == "-find":
 			find = true
-		case lit == "-r" || lit == "--run":
+		case lit == "-r" || lit == "--run" || lit == "-run":
 			find = false
 		}
 	}
@@ -238,6 +281,8 @@ var xcrunToolchainTools = map[string]bool{
 	"actool": true, "ibtool": true, "momc": true, "mapc": true,
 	"xcstringstool": true, "metal": true, "metallib": true, "docc": true,
 	"xctest": true, "xcresulttool": true, "xctrace": true,
+	"xccov": true, "atos": true, "agvtool": true, "assetutil": true,
+	"coremlc": true, "swift-symbolgraph-extract": true,
 	"simctl": true, "devicectl": true,
 }
 
@@ -256,8 +301,34 @@ var xcrunRefusedTools = map[string]string{
 var simctlReadOnly = []string{"list", "help", "getenv", "listapps", "appinfo", "get_app_container", "bootstatus"}
 
 // simctlValueOptions are simctl's global options that take a value: --set
-// picks the device set directory.
-var simctlValueOptions = map[string]bool{"--set": true}
+// picks the device set directory, --profiles the device profiles'.
+var simctlValueOptions = map[string]bool{"--set": true, "--profiles": true}
+
+// simctlRuntimeReadOnly reports whether args (simctl's "runtime" first) only
+// lists the installed runtimes or the SDK-to-runtime mapping. The operation
+// must directly follow, so no option's value is read as one.
+func simctlRuntimeReadOnly(args []*syntax.Word) bool {
+	lits := wordLits(args)
+	return hasLeadingWords(lits[1:], "list") || hasLeadingWords(lits[1:], "match", "list")
+}
+
+// devicectlReadOnly reports whether args ("devicectl" first) only reports on
+// connected devices. The subcommand must come first, before any option, so no
+// option's value is read as one.
+func devicectlReadOnly(args []*syntax.Word) bool {
+	lits := wordLits(args)[1:]
+	for _, words := range [][]string{{"list"}, {"device", "info"}, {"help"}, {"--help"}, {"-h"}, {"--version"}} {
+		if hasLeadingWords(lits, words...) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasLeadingWords reports whether lits starts with words.
+func hasLeadingWords(lits []string, words ...string) bool {
+	return len(lits) >= len(words) && slices.Equal(lits[:len(words)], words)
+}
 
 func validateXcrunArgs(s *Sandbox, args []*syntax.Word) error {
 	if err := checkWrapperDepth(args); err != nil {
@@ -293,17 +364,20 @@ func validateXcrunArgs(s *Sandbox, args []*syntax.Word) error {
 		if allowDevices {
 			return nil
 		}
-		sub, _, err := findSubcommand("simctl", args[idx:], simctlValueOptions)
+		sub, subIdx, err := findSubcommand("simctl", args[idx:], simctlValueOptions)
 		if err != nil {
 			return err
 		}
+		if sub == "runtime" && simctlRuntimeReadOnly(args[idx+subIdx:]) {
+			return nil
+		}
 		if sub != "" && !slices.Contains(simctlReadOnly, sub) {
-			return fmt.Errorf("xcrun simctl %s is not allowed: simulators run outside the OS sandbox, so only %s are; the user can allow the rest with `lite-sandbox config profiles set xcode allow_devices true`", sub, strings.Join(simctlReadOnly, ", "))
+			return fmt.Errorf("xcrun simctl %s is not allowed: simulators run outside the OS sandbox, so only %s, and runtime list are; the user can allow the rest with `lite-sandbox config profiles set xcode allow_devices true`", sub, strings.Join(simctlReadOnly, ", "))
 		}
 		return nil
 	case "devicectl":
-		if !allowDevices {
-			return fmt.Errorf("xcrun devicectl is not allowed: it installs and runs code on connected devices; the user can allow it with `lite-sandbox config profiles set xcode allow_devices true`")
+		if !allowDevices && !devicectlReadOnly(args[idx:]) {
+			return fmt.Errorf("this xcrun devicectl command is not allowed: devicectl installs and runs code on connected devices, so only list, device info, and help are, given before any option; the user can allow it with `lite-sandbox config profiles set xcode allow_devices true`")
 		}
 		return nil
 	}
@@ -346,22 +420,20 @@ func validateSwiftArgs(s *Sandbox, args []*syntax.Word) error {
 var swiftPMSubcommands = map[string]bool{"build": true, "test": true, "run": true, "package": true}
 
 // xcodeDisableNestedSandbox rewrites a swift or xcodebuild invocation (bare or
-// under xcrun) that is about to run inside the OS sandbox worker so that it
-// does not try to sandbox package manifests and plugins itself. macOS refuses
+// under wrappers: xcrun, timeout, env, ...) that is about to run inside the OS
+// sandbox worker so that it does not try to sandbox package manifests and
+// plugins itself. macOS refuses
 // to apply a sandbox inside a restrictive one ("sandbox-exec: sandbox_apply:
 // Operation not permitted"), which fails every package resolution; the worker's
 // sandbox already confines the manifest and plugins more than SwiftPM's would.
 // Any other invocation is returned unchanged.
 func xcodeDisableNestedSandbox(args []string) []string {
-	if len(args) == 0 {
+	inner := unwrapWrapperArgs(args)
+	if len(inner) == 0 {
 		return args
 	}
-	if args[0] == "xcrun" {
-		idx := xcrunCommandIndex(args)
-		if idx < 0 {
-			return args
-		}
-		return append(slices.Clone(args[:idx]), xcodeDisableNestedSandbox(args[idx:])...)
+	if at := len(args) - len(inner); at > 0 {
+		return slices.Concat(args[:at], xcodeDisableNestedSandbox(inner))
 	}
 	switch args[0] {
 	case "swift":
@@ -381,7 +453,8 @@ func xcodeDisableNestedSandbox(args []string) []string {
 	return args
 }
 
-// xcodePrepareExec is the prepareExec of swift, xcodebuild, and xcrun:
+// xcodePrepareExec is the prepareExec of swift, xcodebuild, and the wrappers
+// that may run them (xcrun, timeout, env, ...):
 // SwiftPM (under swift and xcodebuild) sandboxes package manifests with a
 // sandbox-exec of its own, which macOS refuses inside the worker's, so turn
 // it off where the worker's sandbox confines them instead.

@@ -597,12 +597,15 @@ func TestOSSandboxXcodeProfile(t *testing.T) {
 			}, tmpDir)
 			defer s.Close()
 
-			output, err := s.Execute(context.Background(), "swift run hello", tmpDir, []string{tmpDir}, []string{tmpDir})
-			if err != nil {
-				t.Fatalf("swift run failed: %v, output: %s", err, output)
-			}
-			if !strings.Contains(output, "hello from swift") {
-				t.Errorf("expected greeting in output, got: %s", output)
+			// Under a wrapper the flag must reach swift too.
+			for _, command := range []string{"swift run hello", "nice swift run hello"} {
+				output, err := s.Execute(context.Background(), command, tmpDir, []string{tmpDir}, []string{tmpDir})
+				if err != nil {
+					t.Fatalf("%s failed: %v, output: %s", command, err, output)
+				}
+				if !strings.Contains(output, "hello from swift") {
+					t.Errorf("%s: expected greeting in output, got: %s", command, output)
+				}
 			}
 		})
 	}
